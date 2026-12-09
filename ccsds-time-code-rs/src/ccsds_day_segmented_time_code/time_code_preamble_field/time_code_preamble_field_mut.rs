@@ -1,0 +1,136 @@
+use crate::ccsds_day_segmented_time_code::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_LENGTH;
+
+pub use crate::ccsds_day_segmented_time_code::time_code_preamble_field::EpochIdentification;
+pub use crate::ccsds_day_segmented_time_code::time_code_preamble_field::LengthOfDaySegment;
+pub use crate::ccsds_day_segmented_time_code::time_code_preamble_field::LengthOfSubmillisecondSegment;
+pub use crate::ccsds_day_segmented_time_code::time_code_preamble_field::TimeCodePreambleFieldError;
+pub use crate::ccsds_day_segmented_time_code::time_code_preamble_field::time_code_preamble_field::TimeCodePreambleField;
+pub use crate::time_code_field::time_code_preamble_field::TimeCodeIdentification;
+pub use crate::time_code_field::time_code_preamble_field::TimeCodePreambleFieldExtension;
+
+/// CCSDS 301.0-B-4 - 3.3.2 P-Field
+pub struct TimeCodePreambleFieldMut<'a> {
+    pub buffer: &'a mut [u8],
+}
+
+impl<'a> TimeCodePreambleFieldMut<'a> {
+    /// CCSDS 301.0-B-4 - 3.3.2 P-Field
+    pub fn new(buffer: &'a mut [u8]) -> Result<Self, TimeCodePreambleFieldError> {
+        if buffer.len() != TIME_CODE_PREAMBLE_FIELD_LENGTH {
+            return Err(TimeCodePreambleFieldError::InvalidLength);
+        }
+
+        Ok(Self { buffer })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.2 P-Field
+    pub fn time_code_preamble_field(&self) -> TimeCodePreambleField<'_> {
+        TimeCodePreambleField { buffer: self.buffer }
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.2 P-Field
+    pub fn set_time_code_preamble_field_extension(&mut self, time_code_preamble_field_extension: TimeCodePreambleFieldExtension) -> Result<(), TimeCodePreambleFieldError> {
+        if time_code_preamble_field_extension != TimeCodePreambleFieldExtension::NotExtended {
+            return Err(TimeCodePreambleFieldError::InvalidTimeCodePreambleFieldExtension);
+        }
+
+        let time_code_preamble_field_extension = u8::from(time_code_preamble_field_extension);
+
+        self.buffer[0] &= !0b10000000;
+        self.buffer[0] |= (time_code_preamble_field_extension << 7) & 0b10000000;
+
+        Ok(())
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.2 P-Field
+    pub fn set_time_code_identification(&mut self, time_code_identification: TimeCodeIdentification) -> Result<(), TimeCodePreambleFieldError> {
+        if time_code_identification != TimeCodeIdentification::CcsdsDaySegmentedTimeCode {
+            return Err(TimeCodePreambleFieldError::InvalidTimeCodeIdentification);
+        }
+
+        let time_code_identification = u8::from(time_code_identification);
+
+        self.buffer[0] &= !0b01110000;
+        self.buffer[0] |= (time_code_identification << 4) & 0b01110000;
+
+        Ok(())
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.2 P-Field
+    pub fn set_epoch_identification(&mut self, epoch_identification: EpochIdentification) {
+        let epoch_identification = u8::from(epoch_identification);
+
+        self.buffer[0] &= !0b00001000;
+        self.buffer[0] |= (epoch_identification << 3) & 0b00001000;
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.2 P-Field
+    pub fn set_length_of_day_segment(&mut self, length_of_day_segment: LengthOfDaySegment) {
+        let length_of_day_segment = u8::from(length_of_day_segment);
+
+        self.buffer[0] &= !0b00000100;
+        self.buffer[0] |= (length_of_day_segment << 2) & 0b00000100;
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.2 P-Field
+    pub fn set_length_of_submillisecond_segment(&mut self, length_of_submillisecond_segment: LengthOfSubmillisecondSegment) -> Result<(), TimeCodePreambleFieldError> {
+        if length_of_submillisecond_segment == LengthOfSubmillisecondSegment::Reserved {
+            return Err(TimeCodePreambleFieldError::InvalidLengthOfSubmillisecondSegment);
+        }
+
+        let length_of_submillisecond_segment = u8::from(length_of_submillisecond_segment);
+
+        self.buffer[0] &= !0b00000011;
+        self.buffer[0] |= length_of_submillisecond_segment & 0b00000011;
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::ccsds_day_segmented_time_code::time_code_preamble_field::TimeCodePreambleFieldError;
+    use crate::ccsds_day_segmented_time_code::time_code_preamble_field::time_code_preamble_field::TimeCodePreambleField;
+    use crate::ccsds_day_segmented_time_code::time_code_preamble_field::time_code_preamble_field_mut::EpochIdentification;
+    use crate::ccsds_day_segmented_time_code::time_code_preamble_field::time_code_preamble_field_mut::LengthOfDaySegment;
+    use crate::ccsds_day_segmented_time_code::time_code_preamble_field::time_code_preamble_field_mut::LengthOfSubmillisecondSegment;
+    use crate::ccsds_day_segmented_time_code::time_code_preamble_field::time_code_preamble_field_mut::TimeCodeIdentification;
+    use crate::ccsds_day_segmented_time_code::time_code_preamble_field::time_code_preamble_field_mut::TimeCodePreambleFieldExtension;
+    use crate::ccsds_day_segmented_time_code::time_code_preamble_field::time_code_preamble_field_mut::TimeCodePreambleFieldMut;
+
+    #[test]
+    fn writes_each_field_in_place() {
+        let mut buffer = [0xFFu8];
+
+        match TimeCodePreambleFieldMut::new(&mut buffer) {
+            Ok(mut time_code_preamble_field) => {
+                assert_eq!(time_code_preamble_field.set_time_code_preamble_field_extension(TimeCodePreambleFieldExtension::NotExtended), Ok(()));
+                assert_eq!(time_code_preamble_field.set_time_code_identification(TimeCodeIdentification::CcsdsDaySegmentedTimeCode), Ok(()));
+                time_code_preamble_field.set_epoch_identification(EpochIdentification::Epoch1958January1);
+                time_code_preamble_field.set_length_of_day_segment(LengthOfDaySegment::SixteenBit);
+                assert_eq!(time_code_preamble_field.set_length_of_submillisecond_segment(LengthOfSubmillisecondSegment::SixteenBit), Ok(()));
+                assert_eq!(time_code_preamble_field.time_code_preamble_field().length_of_submillisecond_segment(), LengthOfSubmillisecondSegment::SixteenBit);
+            },
+            Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
+        }
+
+        assert_eq!(buffer, [0b0100_0001]);
+        assert!(TimeCodePreambleField::new(&buffer).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_values() {
+        let mut buffer = [0u8];
+
+        match TimeCodePreambleFieldMut::new(&mut buffer) {
+            Ok(mut time_code_preamble_field) => {
+                assert_eq!(time_code_preamble_field.set_time_code_preamble_field_extension(TimeCodePreambleFieldExtension::Extended), Err(TimeCodePreambleFieldError::InvalidTimeCodePreambleFieldExtension));
+                assert_eq!(time_code_preamble_field.set_time_code_identification(TimeCodeIdentification::AgencyDefinedTimeCode), Err(TimeCodePreambleFieldError::InvalidTimeCodeIdentification));
+                assert_eq!(time_code_preamble_field.set_length_of_submillisecond_segment(LengthOfSubmillisecondSegment::Reserved), Err(TimeCodePreambleFieldError::InvalidLengthOfSubmillisecondSegment));
+            },
+            Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
+        }
+
+        assert_eq!(TimeCodePreambleFieldMut::new(&mut [0u8; 2]).err(), Some(TimeCodePreambleFieldError::InvalidLength));
+    }
+}
