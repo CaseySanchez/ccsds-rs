@@ -90,6 +90,10 @@ dependencies = [
 [[package]]
 name = "ccsds-tc-rs"
 version = "0.1.0"
+dependencies = [
+ "ccsds-io-rs",
+ "ccsds-sdls-rs",
+]
 
 [[package]]
 name = "ccsds-time-code-rs"

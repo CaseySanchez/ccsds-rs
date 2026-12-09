@@ -1,0 +1,165 @@
+use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_OPERATION_PROCEDURE_IN_EFFECT_MAXIMUM;
+use crate::protocol_data_unit::communications_link_control_word::FARM_B_COUNTER_MAXIMUM;
+use crate::protocol_data_unit::communications_link_control_word::STATUS_FIELD_MAXIMUM;
+use crate::protocol_data_unit::communications_link_control_word::VIRTUAL_CHANNEL_IDENTIFICATION_MAXIMUM;
+use crate::protocol_data_unit::communications_link_control_word::communications_link_control_word::CommunicationsLinkControlWord;
+use crate::protocol_data_unit::communications_link_control_word::validate_communications_link_control_word;
+
+pub use crate::protocol_data_unit::communications_link_control_word::CommunicationsLinkControlWordError;
+
+/// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
+pub struct CommunicationsLinkControlWordMut<'a> {
+    pub buffer: &'a mut [u8],
+}
+
+impl<'a> CommunicationsLinkControlWordMut<'a> {
+    /// CCSDS 232.0-B-4 - 4.2.1.1 General
+    pub fn new(buffer: &'a mut [u8]) -> Result<Self, CommunicationsLinkControlWordError> {
+        if let Err(communications_link_control_word_error) = validate_communications_link_control_word(buffer) {
+            return Err(communications_link_control_word_error);
+        }
+
+        Ok(Self { buffer })
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
+    pub fn communications_link_control_word(&self) -> CommunicationsLinkControlWord<'_> {
+        CommunicationsLinkControlWord { buffer: self.buffer }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.4 Status Field
+    pub fn set_status_field(&mut self, status_field: u8) -> Result<(), CommunicationsLinkControlWordError> {
+        if status_field > STATUS_FIELD_MAXIMUM {
+            return Err(CommunicationsLinkControlWordError::InvalidStatusField);
+        }
+
+        self.buffer[0] &= !0b0001_1100;
+        self.buffer[0] |= (status_field << 2) & 0b0001_1100;
+
+        Ok(())
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.5 COP in Effect
+    pub fn set_communications_operation_procedure_in_effect(&mut self, communications_operation_procedure_in_effect: u8) -> Result<(), CommunicationsLinkControlWordError> {
+        if communications_operation_procedure_in_effect > COMMUNICATIONS_OPERATION_PROCEDURE_IN_EFFECT_MAXIMUM {
+            return Err(CommunicationsLinkControlWordError::InvalidCommunicationsOperationProcedureInEffect);
+        }
+
+        self.buffer[0] &= !0b0000_0011;
+        self.buffer[0] |= communications_operation_procedure_in_effect & 0b0000_0011;
+
+        Ok(())
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.6 Virtual Channel Identification
+    pub fn set_virtual_channel_identification(&mut self, virtual_channel_identification: u8) -> Result<(), CommunicationsLinkControlWordError> {
+        if virtual_channel_identification > VIRTUAL_CHANNEL_IDENTIFICATION_MAXIMUM {
+            return Err(CommunicationsLinkControlWordError::InvalidVirtualChannelIdentification);
+        }
+
+        self.buffer[1] &= !0b1111_1100;
+        self.buffer[1] |= (virtual_channel_identification << 2) & 0b1111_1100;
+
+        Ok(())
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.8.2 No RF Available Flag
+    pub fn set_no_radio_frequency_available_flag(&mut self, no_radio_frequency_available_flag: bool) {
+        self.set_flag(0b1000_0000, no_radio_frequency_available_flag);
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.8.3 No Bit Lock Flag
+    pub fn set_no_bit_lock_flag(&mut self, no_bit_lock_flag: bool) {
+        self.set_flag(0b0100_0000, no_bit_lock_flag);
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.8.4 Lockout Flag
+    pub fn set_lockout_flag(&mut self, lockout_flag: bool) {
+        self.set_flag(0b0010_0000, lockout_flag);
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.8.5 Wait Flag
+    pub fn set_wait_flag(&mut self, wait_flag: bool) {
+        self.set_flag(0b0001_0000, wait_flag);
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.8.6 Retransmit Flag
+    pub fn set_retransmit_flag(&mut self, retransmit_flag: bool) {
+        self.set_flag(0b0000_1000, retransmit_flag);
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.9 FARM-B Counter
+    pub fn set_farm_b_counter(&mut self, farm_b_counter: u8) -> Result<(), CommunicationsLinkControlWordError> {
+        if farm_b_counter > FARM_B_COUNTER_MAXIMUM {
+            return Err(CommunicationsLinkControlWordError::InvalidFarmBCounter);
+        }
+
+        self.buffer[2] &= !0b0000_0110;
+        self.buffer[2] |= (farm_b_counter << 1) & 0b0000_0110;
+
+        Ok(())
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.11 Report Value
+    pub fn set_report_value(&mut self, report_value: u8) {
+        self.buffer[3] = report_value;
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1.8 Flags
+    fn set_flag(&mut self, mask: u8, flag: bool) {
+        if flag {
+            self.buffer[2] |= mask;
+        } else {
+            self.buffer[2] &= !mask;
+        }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::protocol_data_unit::communications_link_control_word::communications_link_control_word_mut::CommunicationsLinkControlWordError;
+    use crate::protocol_data_unit::communications_link_control_word::communications_link_control_word_mut::CommunicationsLinkControlWordMut;
+
+    #[test]
+    fn encodes_fields() {
+        let mut buffer = [0u8; 4];
+
+        let mut communications_link_control_word = match CommunicationsLinkControlWordMut::new(&mut buffer) {
+            Ok(communications_link_control_word) => communications_link_control_word,
+            Err(_) => panic!("invalid communications link control word"),
+        };
+
+        assert_eq!(communications_link_control_word.set_status_field(0b101), Ok(()));
+        assert_eq!(communications_link_control_word.set_communications_operation_procedure_in_effect(0b01), Ok(()));
+        assert_eq!(communications_link_control_word.set_virtual_channel_identification(0b10_1010), Ok(()));
+
+        communications_link_control_word.set_no_radio_frequency_available_flag(true);
+        communications_link_control_word.set_no_bit_lock_flag(true);
+        communications_link_control_word.set_no_bit_lock_flag(false);
+        communications_link_control_word.set_lockout_flag(true);
+        communications_link_control_word.set_wait_flag(false);
+        communications_link_control_word.set_retransmit_flag(true);
+
+        assert_eq!(communications_link_control_word.set_farm_b_counter(0b10), Ok(()));
+
+        communications_link_control_word.set_report_value(0x5A);
+
+        assert_eq!(communications_link_control_word.communications_link_control_word().report_value(), 0x5A);
+        assert_eq!(buffer, [0b0001_0101, 0b1010_1000, 0b1010_1100, 0x5A]);
+    }
+
+    #[test]
+    fn rejects_out_of_range_fields() {
+        let mut buffer = [0u8; 4];
+
+        let mut communications_link_control_word = match CommunicationsLinkControlWordMut::new(&mut buffer) {
+            Ok(communications_link_control_word) => communications_link_control_word,
+            Err(_) => panic!("invalid communications link control word"),
+        };
+
+        assert_eq!(communications_link_control_word.set_status_field(8), Err(CommunicationsLinkControlWordError::InvalidStatusField));
+        assert_eq!(communications_link_control_word.set_communications_operation_procedure_in_effect(4), Err(CommunicationsLinkControlWordError::InvalidCommunicationsOperationProcedureInEffect));
+        assert_eq!(communications_link_control_word.set_virtual_channel_identification(64), Err(CommunicationsLinkControlWordError::InvalidVirtualChannelIdentification));
+        assert_eq!(communications_link_control_word.set_farm_b_counter(4), Err(CommunicationsLinkControlWordError::InvalidFarmBCounter));
+    }
+}
