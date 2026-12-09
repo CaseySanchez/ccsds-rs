@@ -40,6 +40,9 @@ version = "0.1.0"
 [[package]]
 name = "ccsds-sdds-rs"
 version = "0.1.0"
+dependencies = [
+ "ccsds-io-rs",
+]
 
 [[package]]
 name = "ccsds-sdls-rs"
