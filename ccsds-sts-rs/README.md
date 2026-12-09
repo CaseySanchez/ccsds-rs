@@ -6,3 +6,4 @@ Implements the [CCSDS 855.0-M-1 Spacecraft Onboard Interface Services - Subnetwo
 
 | Name | Description |
 | --- | --- |
+| [service](./src/service/) | Implements the TEST.request and TEST.indication primitives (3.2) and the Subnetwork Test Service provider. |
