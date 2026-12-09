@@ -6,3 +6,4 @@ Implements the [CCSDS 853.0-M-1 Spacecraft Onboard Interface Services - Subnetwo
 
 | Name | Description |
 | --- | --- |
+| [service](./src/service/) | Implements the TIME.request, TIME.indication, EVENT.request, and EVENT.indication primitives (3.2) and the Subnetwork Synchronisation Service provider. |
