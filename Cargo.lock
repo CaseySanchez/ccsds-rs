@@ -21,6 +21,9 @@ version = "0.1.0"
 [[package]]
 name = "ccsds-epp-rs"
 version = "0.1.0"
+dependencies = [
+ "ccsds-io-rs",
+]
 
 [[package]]
 name = "ccsds-io-rs"
