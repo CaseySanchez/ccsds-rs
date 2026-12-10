@@ -1,7 +1,7 @@
 pub use crate::protocol_data_unit::security_trailer::SecurityTrailerError;
-pub use crate::protocol_data_unit::security_trailer::security_trailer::SecurityTrailer;
 
-use crate::protocol_data_unit::security_trailer::validate_security_trailer;
+use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH;
+use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH;
 
 /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
 pub struct SecurityTrailerMut<'a> {
@@ -11,16 +11,16 @@ pub struct SecurityTrailerMut<'a> {
 impl<'a> SecurityTrailerMut<'a> {
     /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
     pub fn new(buffer: &'a mut [u8]) -> Result<Self, SecurityTrailerError> {
-        if let Err(security_trailer_error) = validate_security_trailer(buffer) {
-            return Err(security_trailer_error);
+        if !(MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH..=MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH).contains(&buffer.len()) {
+            return Err(SecurityTrailerError::InvalidLength);
         }
 
         Ok(Self { buffer })
     }
 
     /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
-    pub fn security_trailer(&self) -> SecurityTrailer<'_> {
-        SecurityTrailer { buffer: self.buffer }
+    pub fn message_authentication_code(&self) -> &[u8] {
+        self.buffer
     }
 
     /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
@@ -41,7 +41,7 @@ mod test {
         match SecurityTrailerMut::new(&mut buffer) {
             Ok(mut security_trailer) => {
                 security_trailer.message_authentication_code_mut().copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
-                assert_eq!(security_trailer.security_trailer().message_authentication_code(), &[1, 2, 3, 4, 5, 6, 7, 8]);
+                assert_eq!(security_trailer.message_authentication_code(), &[1, 2, 3, 4, 5, 6, 7, 8]);
             },
             Err(security_trailer_error) => panic!("invalid security trailer: {:?}", security_trailer_error),
         }

@@ -44,12 +44,20 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
 
     /// CCSDS 232.0-B-4 - 4.1.2.2 Transfer Frame Version Number
     pub fn transfer_frame_version_number(&self) -> u8 {
-        (self.buffer[0] & 0b1100_0000) >> 6
+        let mut transfer_frame_version_number = 0u8;
+
+        transfer_frame_version_number |= (self.buffer[0] & 0b1100_0000) >> 6;
+
+        transfer_frame_version_number
     }
 
     /// CCSDS 232.0-B-4 - 4.1.2.3.1 Bypass Flag
     pub fn bypass_flag(&self) -> BypassFlag {
-        match BypassFlag::try_from((self.buffer[0] & 0b0010_0000) >> 5) {
+        let mut bypass_flag = 0u8;
+
+        bypass_flag |= (self.buffer[0] & 0b0010_0000) >> 5;
+
+        match BypassFlag::try_from(bypass_flag) {
             Ok(bypass_flag) => bypass_flag,
             Err(_) => unreachable!(),
         }
@@ -57,7 +65,11 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
 
     /// CCSDS 232.0-B-4 - 4.1.2.3.2 Control Command Flag
     pub fn control_command_flag(&self) -> ControlCommandFlag {
-        match ControlCommandFlag::try_from((self.buffer[0] & 0b0001_0000) >> 4) {
+        let mut control_command_flag = 0u8;
+
+        control_command_flag |= (self.buffer[0] & 0b0001_0000) >> 4;
+
+        match ControlCommandFlag::try_from(control_command_flag) {
             Ok(control_command_flag) => control_command_flag,
             Err(_) => unreachable!(),
         }
@@ -70,7 +82,11 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
 
     /// CCSDS 232.0-B-4 - 4.1.2.4 Reserved Spare
     pub fn reserved_spare(&self) -> u8 {
-        (self.buffer[0] & 0b0000_1100) >> 2
+        let mut reserved_spare = 0u8;
+
+        reserved_spare |= (self.buffer[0] & 0b0000_1100) >> 2;
+
+        reserved_spare
     }
 
     /// CCSDS 232.0-B-4 - 4.1.2.5 Spacecraft Identifier
@@ -85,7 +101,11 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
 
     /// CCSDS 232.0-B-4 - 4.1.2.6 Virtual Channel Identifier
     pub fn virtual_channel_identifier(&self) -> u8 {
-        (self.buffer[2] & 0b1111_1100) >> 2
+        let mut virtual_channel_identifier = 0u8;
+
+        virtual_channel_identifier |= (self.buffer[2] & 0b1111_1100) >> 2;
+
+        virtual_channel_identifier
     }
 
     /// CCSDS 232.0-B-4 - 4.1.2.7 Frame Length

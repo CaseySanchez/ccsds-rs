@@ -2,7 +2,6 @@ pub use crate::ccsds_day_segmented_time_code::CcsdsDaySegmentedTimeCodeError;
 pub use crate::ccsds_day_segmented_time_code::time_code_preamble_field::time_code_preamble_field_mut::TimeCodePreambleFieldMut;
 pub use crate::ccsds_day_segmented_time_code::time_specification_field::time_specification_field_mut::TimeSpecificationFieldMut;
 
-use crate::ccsds_day_segmented_time_code::ccsds_day_segmented_time_code::CcsdsDaySegmentedTimeCode;
 use crate::ccsds_day_segmented_time_code::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_LENGTH;
 
 /// CCSDS 301.0-B-4 - 3.3 CCSDS Day Segmented Time Code (CDS)
@@ -14,11 +13,6 @@ pub struct CcsdsDaySegmentedTimeCodeMut<'a> {
 impl<'a> CcsdsDaySegmentedTimeCodeMut<'a> {
     /// CCSDS 301.0-B-4 - 3.3 CCSDS Day Segmented Time Code (CDS)
     pub fn new(buffer: &'a mut [u8]) -> Result<Self, CcsdsDaySegmentedTimeCodeError> {
-        let (length_of_day_segment, length_of_submillisecond_segment) = match CcsdsDaySegmentedTimeCode::new(buffer) {
-            Ok(ccsds_day_segmented_time_code) => (ccsds_day_segmented_time_code.time_code_preamble_field.length_of_day_segment(), ccsds_day_segmented_time_code.time_code_preamble_field.length_of_submillisecond_segment()),
-            Err(ccsds_day_segmented_time_code_error) => return Err(ccsds_day_segmented_time_code_error),
-        };
-
         let (time_code_preamble_field_buffer, time_specification_field_buffer) = match buffer.split_at_mut_checked(TIME_CODE_PREAMBLE_FIELD_LENGTH) {
             Some(buffers) => buffers,
             None => return Err(CcsdsDaySegmentedTimeCodeError::InvalidLength),
@@ -29,7 +23,7 @@ impl<'a> CcsdsDaySegmentedTimeCodeMut<'a> {
             Err(time_code_preamble_field_error) => return Err(CcsdsDaySegmentedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error)),
         };
 
-        let time_specification_field = match TimeSpecificationFieldMut::new(time_specification_field_buffer, length_of_day_segment, length_of_submillisecond_segment) {
+        let time_specification_field = match TimeSpecificationFieldMut::new(time_specification_field_buffer, time_code_preamble_field.length_of_day_segment(), time_code_preamble_field.length_of_submillisecond_segment()) {
             Ok(time_specification_field) => time_specification_field,
             Err(time_specification_field_error) => return Err(CcsdsDaySegmentedTimeCodeError::TimeSpecificationFieldError(time_specification_field_error)),
         };
@@ -39,12 +33,27 @@ impl<'a> CcsdsDaySegmentedTimeCodeMut<'a> {
             time_specification_field,
         })
     }
+
+    /// CCSDS 301.0-B-4 - 3.3 CCSDS Day Segmented Time Code (CDS)
+    pub fn validate(&self) -> Result<(), CcsdsDaySegmentedTimeCodeError> {
+        if let Err(time_code_preamble_field_error) = self.time_code_preamble_field.validate() {
+            return Err(CcsdsDaySegmentedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error));
+        }
+
+        if let Err(time_specification_field_error) = self.time_specification_field.validate() {
+            return Err(CcsdsDaySegmentedTimeCodeError::TimeSpecificationFieldError(time_specification_field_error));
+        }
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod test {
     use crate::ccsds_day_segmented_time_code::CcsdsDaySegmentedTimeCodeError;
     use crate::ccsds_day_segmented_time_code::ccsds_day_segmented_time_code_mut::CcsdsDaySegmentedTimeCodeMut;
+    use crate::ccsds_day_segmented_time_code::time_code_preamble_field::TimeCodePreambleFieldError;
+    use crate::ccsds_day_segmented_time_code::time_specification_field::TimeSpecificationFieldError;
 
     #[test]
     fn writes_time_specification_field_in_place() {
@@ -64,5 +73,12 @@ mod test {
     #[test]
     fn rejects_invalid_time_code() {
         assert_eq!(CcsdsDaySegmentedTimeCodeMut::new(&mut []).err(), Some(CcsdsDaySegmentedTimeCodeError::InvalidLength));
+    }
+
+    #[test]
+    fn rejects_invalid_time_code_through_mutable_view() {
+        assert_eq!(CcsdsDaySegmentedTimeCodeMut::new(&mut []).and_then(|view| view.validate()).err(), Some(CcsdsDaySegmentedTimeCodeError::InvalidLength));
+        assert_eq!(CcsdsDaySegmentedTimeCodeMut::new(&mut [0b0101_0000, 0, 0, 0, 0, 0, 0]).and_then(|view| view.validate()).err(), Some(CcsdsDaySegmentedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidTimeCodeIdentification)));
+        assert_eq!(CcsdsDaySegmentedTimeCodeMut::new(&mut [0b0100_0000, 0, 0, 0, 0, 0]).and_then(|view| view.validate()).err(), Some(CcsdsDaySegmentedTimeCodeError::TimeSpecificationFieldError(TimeSpecificationFieldError::InvalidLength)));
     }
 }

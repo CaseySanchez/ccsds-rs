@@ -1,6 +1,6 @@
 pub use crate::service_data_unit::data_unit::DataUnitError;
 
-use crate::service_data_unit::data_unit::validate_data_unit;
+use crate::service_data_unit::data_unit::DATA_UNIT_MAXIMUM_LENGTH;
 
 /// CCSDS 133.1-B-3 - 3.2.1 Data Unit
 pub struct DataUnitMut<'a> {
@@ -10,8 +10,8 @@ pub struct DataUnitMut<'a> {
 impl<'a> DataUnitMut<'a> {
     /// CCSDS 133.1-B-3 - 3.2.1 Data Unit
     pub fn new(buffer: &'a mut [u8]) -> Result<Self, DataUnitError> {
-        if let Err(data_unit_error) = validate_data_unit(buffer) {
-            return Err(data_unit_error);
+        if buffer.len() as u64 > DATA_UNIT_MAXIMUM_LENGTH {
+            return Err(DataUnitError::InvalidLength);
         }
 
         Ok(Self { buffer })

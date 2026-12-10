@@ -3,7 +3,12 @@ pub use crate::protocol_data_unit::encapsulation_packet::packet_header::packet_h
 
 pub use crate::protocol_data_unit::encapsulation_packet::EncapsulationPacketError;
 
-use crate::protocol_data_unit::encapsulation_packet::validate_encapsulation_packet;
+use core::unreachable;
+
+use crate::protocol_data_unit::encapsulation_packet::ENCAPSULATION_PACKET_MAXIMUM_LENGTH;
+use crate::protocol_data_unit::encapsulation_packet::ENCAPSULATION_PACKET_MINIMUM_LENGTH;
+use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE;
+use crate::protocol_data_unit::encapsulation_packet::packet_header::LengthOfLength;
 
 /// CCSDS 133.1-B-3 - 4.1 Encapsulation Packet
 pub struct EncapsulationPacket<'a> {
@@ -15,9 +20,17 @@ pub struct EncapsulationPacket<'a> {
 impl<'a> EncapsulationPacket<'a> {
     /// CCSDS 133.1-B-3 - 4.1.1 General
     pub fn new(buffer: &'a [u8]) -> Result<Self, EncapsulationPacketError> {
-        let length_of_length = match validate_encapsulation_packet(buffer) {
+        if !(ENCAPSULATION_PACKET_MINIMUM_LENGTH..=ENCAPSULATION_PACKET_MAXIMUM_LENGTH).contains(&(buffer.len() as u64)) {
+            return Err(EncapsulationPacketError::InvalidLength);
+        }
+
+        let mut length_of_length = 0u8;
+
+        length_of_length |= buffer[0] & 0b00000011;
+
+        let length_of_length = match LengthOfLength::try_from(length_of_length) {
             Ok(length_of_length) => length_of_length,
-            Err(encapsulation_packet_error) => return Err(encapsulation_packet_error),
+            Err(_) => unreachable!(),
         };
 
         let (packet_header_buffer, encapsulated_data_field_buffer) = match buffer.split_at_checked(length_of_length.packet_header_length()) {
@@ -44,6 +57,30 @@ impl<'a> EncapsulationPacket<'a> {
             packet_header,
             encapsulated_data_field,
         })
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.1 General
+    pub fn validate(&self) -> Result<(), EncapsulationPacketError> {
+        if let Err(packet_header_error) = self.packet_header.validate() {
+            return Err(EncapsulationPacketError::PacketHeaderError(packet_header_error));
+        }
+
+        let encapsulation_packet_length = self.buffer.len();
+
+        let packet_length = match self.packet_header.packet_length() {
+            Some(packet_length) => packet_length as u64,
+            None => self.packet_header.buffer.len() as u64,
+        };
+
+        if packet_length != encapsulation_packet_length as u64 {
+            return Err(EncapsulationPacketError::PacketLengthMismatch);
+        }
+
+        if self.encapsulated_data_field.is_none() && self.packet_header.encapsulation_protocol_identifier() != ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE {
+            return Err(EncapsulationPacketError::AbsentEncapsulatedDataFieldNotIdle);
+        }
+
+        Ok(())
     }
 }
 
@@ -93,18 +130,12 @@ mod test {
     }
 
     #[test]
-    fn rejects_packet_length_mismatch() {
-        assert_eq!(EncapsulationPacket::new(&[0b1110_0000, 0x00]).err(), Some(EncapsulationPacketError::PacketLengthMismatch));
-        assert_eq!(EncapsulationPacket::new(&[0b1110_1001, 0x04, 0xDE]).err(), Some(EncapsulationPacketError::PacketLengthMismatch));
-    }
-
-    #[test]
-    fn rejects_absent_encapsulated_data_field_not_idle() {
-        assert_eq!(EncapsulationPacket::new(&[0b1110_1001, 0x02]).err(), Some(EncapsulationPacketError::AbsentEncapsulatedDataFieldNotIdle));
-    }
-
-    #[test]
-    fn rejects_invalid_packet_header() {
-        assert_eq!(EncapsulationPacket::new(&[0b0000_0000]).err(), Some(EncapsulationPacketError::PacketHeaderError(PacketHeaderError::InvalidPacketVersionNumber)));
+    fn validates_fields() {
+        assert_eq!(encapsulation_packet(&[0b1110_0000]).validate(), Ok(()));
+        assert_eq!(encapsulation_packet(&[0b1110_1010, 0b0000_0000, 0x00, 0x06, 0xDE, 0xAD]).validate(), Ok(()));
+        assert_eq!(encapsulation_packet(&[0b1110_0000, 0x00]).validate(), Err(EncapsulationPacketError::PacketLengthMismatch));
+        assert_eq!(encapsulation_packet(&[0b1110_1001, 0x04, 0xDE]).validate(), Err(EncapsulationPacketError::PacketLengthMismatch));
+        assert_eq!(encapsulation_packet(&[0b1110_1001, 0x02]).validate(), Err(EncapsulationPacketError::AbsentEncapsulatedDataFieldNotIdle));
+        assert_eq!(encapsulation_packet(&[0b0000_0000]).validate(), Err(EncapsulationPacketError::PacketHeaderError(PacketHeaderError::InvalidPacketVersionNumber)));
     }
 }

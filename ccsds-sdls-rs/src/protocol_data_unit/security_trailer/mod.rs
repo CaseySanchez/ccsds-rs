@@ -12,11 +12,3 @@ pub enum SecurityTrailerError {
     InvalidLength,
 }
 
-/// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
-pub(crate) fn validate_security_trailer(buffer: &[u8]) -> Result<(), SecurityTrailerError> {
-    if !(MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH..=MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH).contains(&buffer.len()) {
-        return Err(SecurityTrailerError::InvalidLength);
-    }
-
-    Ok(())
-}

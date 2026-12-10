@@ -1,8 +1,6 @@
 pub mod time_code_preamble_field;
 pub mod time_code_preamble_field_mut;
 
-use crate::time_code_field::time_code_preamble_field::time_code_preamble_field::TimeCodePreambleField;
-
 pub const TIME_CODE_PREAMBLE_FIELD_OCTET_LENGTH: usize = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,10 +90,3 @@ impl From<TimeCodeIdentification> for u8 {
 
 pub const DETAIL_BITS_MAXIMUM: u8 = 0b1111;
 
-/// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
-pub(crate) fn time_code_preamble_field_octet(buffer: &[u8], octet_index: usize) -> TimeCodePreambleField<'_> {
-    let octet_start = octet_index * TIME_CODE_PREAMBLE_FIELD_OCTET_LENGTH;
-    let octet_end = octet_start + TIME_CODE_PREAMBLE_FIELD_OCTET_LENGTH;
-
-    TimeCodePreambleField { buffer: &buffer[octet_start..octet_end] }
-}

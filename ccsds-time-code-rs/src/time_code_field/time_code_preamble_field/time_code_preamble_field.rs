@@ -44,7 +44,11 @@ impl<'a> TimeCodePreambleField<'a> {
 
     /// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
     pub fn detail_bits(&self) -> u8 {
-        self.buffer[0] & 0b00001111
+        let mut detail_bits = 0u8;
+
+        detail_bits |= self.buffer[0] & 0b00001111;
+
+        detail_bits
     }
 }
 

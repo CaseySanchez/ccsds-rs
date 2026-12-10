@@ -87,10 +87,16 @@ impl<'c> EncapsulationFunction<'c> {
 
         let buffer: &'b [u8] = buffer;
 
-        match EncapsulationPacket::new(&buffer[packet_header_start..encapsulated_data_field_end]) {
-            Ok(encapsulation_packet) => Ok(encapsulation_packet),
-            Err(encapsulation_packet_error) => Err(EncapsulationFunctionError::EncapsulationPacketError(encapsulation_packet_error)),
+        let encapsulation_packet = match EncapsulationPacket::new(&buffer[packet_header_start..encapsulated_data_field_end]) {
+            Ok(encapsulation_packet) => encapsulation_packet,
+            Err(encapsulation_packet_error) => return Err(EncapsulationFunctionError::EncapsulationPacketError(encapsulation_packet_error)),
+        };
+
+        if let Err(encapsulation_packet_error) = encapsulation_packet.validate() {
+            return Err(EncapsulationFunctionError::EncapsulationPacketError(encapsulation_packet_error));
         }
+
+        Ok(encapsulation_packet)
     }
 
     /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header

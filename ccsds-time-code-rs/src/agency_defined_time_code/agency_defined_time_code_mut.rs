@@ -2,7 +2,6 @@ pub use crate::agency_defined_time_code::AgencyDefinedTimeCodeError;
 pub use crate::agency_defined_time_code::time_code_preamble_field::time_code_preamble_field_mut::TimeCodePreambleFieldMut;
 pub use crate::agency_defined_time_code::time_specification_field::time_specification_field_mut::TimeSpecificationFieldMut;
 
-use crate::agency_defined_time_code::agency_defined_time_code::AgencyDefinedTimeCode;
 use crate::agency_defined_time_code::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_LENGTH;
 
 /// CCSDS 301.0-B-4 - 3.6 Agency-Defined Codes
@@ -14,10 +13,6 @@ pub struct AgencyDefinedTimeCodeMut<'a> {
 impl<'a> AgencyDefinedTimeCodeMut<'a> {
     /// CCSDS 301.0-B-4 - 3.6 Agency-Defined Codes
     pub fn new(buffer: &'a mut [u8]) -> Result<Self, AgencyDefinedTimeCodeError> {
-        if let Err(agency_defined_time_code_error) = AgencyDefinedTimeCode::new(buffer) {
-            return Err(agency_defined_time_code_error);
-        }
-
         let (time_code_preamble_field_buffer, time_specification_field_buffer) = match buffer.split_at_mut_checked(TIME_CODE_PREAMBLE_FIELD_LENGTH) {
             Some(buffers) => buffers,
             None => return Err(AgencyDefinedTimeCodeError::InvalidLength),
@@ -38,12 +33,26 @@ impl<'a> AgencyDefinedTimeCodeMut<'a> {
             time_specification_field,
         })
     }
+
+    /// CCSDS 301.0-B-4 - 3.6 Agency-Defined Codes
+    pub fn validate(&self) -> Result<(), AgencyDefinedTimeCodeError> {
+        if let Err(time_code_preamble_field_error) = self.time_code_preamble_field.validate() {
+            return Err(AgencyDefinedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error));
+        }
+
+        if self.time_specification_field.buffer.len() != self.time_code_preamble_field.time_specification_field_length() {
+            return Err(AgencyDefinedTimeCodeError::InvalidLength);
+        }
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod test {
     use crate::agency_defined_time_code::AgencyDefinedTimeCodeError;
     use crate::agency_defined_time_code::agency_defined_time_code_mut::AgencyDefinedTimeCodeMut;
+    use crate::agency_defined_time_code::time_code_preamble_field::TimeCodePreambleFieldError;
 
     #[test]
     fn writes_time_specification_field_in_place() {
@@ -60,5 +69,12 @@ mod test {
     #[test]
     fn rejects_invalid_time_code() {
         assert_eq!(AgencyDefinedTimeCodeMut::new(&mut []).err(), Some(AgencyDefinedTimeCodeError::InvalidLength));
+    }
+
+    #[test]
+    fn rejects_invalid_time_code_through_mutable_view() {
+        assert_eq!(AgencyDefinedTimeCodeMut::new(&mut []).and_then(|view| view.validate()).err(), Some(AgencyDefinedTimeCodeError::InvalidLength));
+        assert_eq!(AgencyDefinedTimeCodeMut::new(&mut [0b0110_0001, 0xAB]).and_then(|view| view.validate()).err(), Some(AgencyDefinedTimeCodeError::InvalidLength));
+        assert_eq!(AgencyDefinedTimeCodeMut::new(&mut [0b0100_0000, 0xAB]).and_then(|view| view.validate()).err(), Some(AgencyDefinedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidTimeCodeIdentification)));
     }
 }

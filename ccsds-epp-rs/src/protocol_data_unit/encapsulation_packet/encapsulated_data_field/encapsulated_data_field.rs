@@ -1,6 +1,7 @@
 pub use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::EncapsulatedDataFieldError;
 
-use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::validate_encapsulated_data_field;
+use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::ENCAPSULATED_DATA_FIELD_MAXIMUM_LENGTH;
+use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::ENCAPSULATED_DATA_FIELD_MINIMUM_LENGTH;
 
 /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
 pub struct EncapsulatedDataField<'a> {
@@ -10,8 +11,8 @@ pub struct EncapsulatedDataField<'a> {
 impl<'a> EncapsulatedDataField<'a> {
     /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
     pub fn new(buffer: &'a [u8]) -> Result<Self, EncapsulatedDataFieldError> {
-        if let Err(encapsulated_data_field_error) = validate_encapsulated_data_field(buffer) {
-            return Err(encapsulated_data_field_error);
+        if !(ENCAPSULATED_DATA_FIELD_MINIMUM_LENGTH..=ENCAPSULATED_DATA_FIELD_MAXIMUM_LENGTH).contains(&(buffer.len() as u64)) {
+            return Err(EncapsulatedDataFieldError::InvalidLength);
         }
 
         Ok(Self { buffer })

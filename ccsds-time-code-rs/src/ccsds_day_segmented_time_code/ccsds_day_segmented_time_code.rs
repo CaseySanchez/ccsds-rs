@@ -33,6 +33,19 @@ impl<'a> CcsdsDaySegmentedTimeCode<'a> {
             time_specification_field,
         })
     }
+
+    /// CCSDS 301.0-B-4 - 3.3 CCSDS Day Segmented Time Code (CDS)
+    pub fn validate(&self) -> Result<(), CcsdsDaySegmentedTimeCodeError> {
+        if let Err(time_code_preamble_field_error) = self.time_code_preamble_field.validate() {
+            return Err(CcsdsDaySegmentedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error));
+        }
+
+        if let Err(time_specification_field_error) = self.time_specification_field.validate() {
+            return Err(CcsdsDaySegmentedTimeCodeError::TimeSpecificationFieldError(time_specification_field_error));
+        }
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -58,8 +71,8 @@ mod test {
 
     #[test]
     fn rejects_invalid_time_code() {
-        assert_eq!(CcsdsDaySegmentedTimeCode::new(&[]).err(), Some(CcsdsDaySegmentedTimeCodeError::InvalidLength));
-        assert_eq!(CcsdsDaySegmentedTimeCode::new(&[0b0101_0000, 0, 0, 0, 0, 0, 0]).err(), Some(CcsdsDaySegmentedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidTimeCodeIdentification)));
-        assert_eq!(CcsdsDaySegmentedTimeCode::new(&[0b0100_0000, 0, 0, 0, 0, 0]).err(), Some(CcsdsDaySegmentedTimeCodeError::TimeSpecificationFieldError(TimeSpecificationFieldError::InvalidLength)));
+        assert_eq!(CcsdsDaySegmentedTimeCode::new(&[]).and_then(|view| view.validate()).err(), Some(CcsdsDaySegmentedTimeCodeError::InvalidLength));
+        assert_eq!(CcsdsDaySegmentedTimeCode::new(&[0b0101_0000, 0, 0, 0, 0, 0, 0]).and_then(|view| view.validate()).err(), Some(CcsdsDaySegmentedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidTimeCodeIdentification)));
+        assert_eq!(CcsdsDaySegmentedTimeCode::new(&[0b0100_0000, 0, 0, 0, 0, 0]).and_then(|view| view.validate()).err(), Some(CcsdsDaySegmentedTimeCodeError::TimeSpecificationFieldError(TimeSpecificationFieldError::InvalidLength)));
     }
 }

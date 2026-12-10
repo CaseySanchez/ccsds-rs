@@ -1,8 +1,6 @@
 pub mod packet_header;
 pub mod packet_header_mut;
 
-use core::unreachable;
-
 /// CCSDS 133.1-B-3 - 4.1.2.2 Packet Version Number
 pub const PACKET_VERSION_NUMBER_ENCAPSULATION_PACKET: u8 = 0b111;
 
@@ -116,45 +114,4 @@ impl LengthOfLength {
         }
     }
 
-    /// CCSDS 133.1-B-3 - 4.1.2.4 Length of Length
-    pub(crate) fn from_packet_header_octet(octet: u8) -> Self {
-        match LengthOfLength::try_from(octet & 0b00000011) {
-            Ok(length_of_length) => length_of_length,
-            Err(_) => unreachable!(),
-        }
-    }
-}
-
-/// CCSDS 133.1-B-3 - 4.1.2.1 General
-pub(crate) fn validate_packet_header(buffer: &[u8]) -> Result<LengthOfLength, PacketHeaderError> {
-    let first_octet = match buffer.first() {
-        Some(first_octet) => *first_octet,
-        None => return Err(PacketHeaderError::InvalidLength),
-    };
-
-    let length_of_length = LengthOfLength::from_packet_header_octet(first_octet);
-
-    if buffer.len() != length_of_length.packet_header_length() {
-        return Err(PacketHeaderError::InvalidLength);
-    }
-
-    if (first_octet & 0b11100000) >> 5 != PACKET_VERSION_NUMBER_ENCAPSULATION_PACKET {
-        return Err(PacketHeaderError::InvalidPacketVersionNumber);
-    }
-
-    let encapsulation_protocol_identifier = (first_octet & 0b00011100) >> 2;
-
-    if length_of_length == LengthOfLength::Absent && encapsulation_protocol_identifier != ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE {
-        return Err(PacketHeaderError::InvalidEncapsulationProtocolIdentifier);
-    }
-
-    if encapsulation_protocol_identifier == ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED && !length_of_length.user_defined_field_present() {
-        return Err(PacketHeaderError::InvalidEncapsulationProtocolIdentifier);
-    }
-
-    if length_of_length.user_defined_field_present() && encapsulation_protocol_identifier != ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED && buffer[1] & 0b00001111 != 0 {
-        return Err(PacketHeaderError::InvalidEncapsulationProtocolIdentifierExtension);
-    }
-
-    Ok(length_of_length)
 }

@@ -1,4 +1,7 @@
-use crate::ccsds_unsegmented_time_code::time_specification_field::validate_time_specification_field;
+use crate::ccsds_unsegmented_time_code::time_specification_field::BASIC_TIME_UNIT_LENGTH_MAXIMUM;
+use crate::ccsds_unsegmented_time_code::time_specification_field::BASIC_TIME_UNIT_LENGTH_MINIMUM;
+use crate::ccsds_unsegmented_time_code::time_specification_field::FRACTIONAL_TIME_UNIT_LENGTH_MAXIMUM;
+use crate::ccsds_unsegmented_time_code::time_specification_field::FRACTIONAL_TIME_UNIT_LENGTH_MINIMUM;
 
 pub use crate::ccsds_unsegmented_time_code::time_specification_field::TimeSpecificationFieldError;
 
@@ -11,8 +14,16 @@ pub struct TimeSpecificationField<'a> {
 impl<'a> TimeSpecificationField<'a> {
     /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
     pub fn new(buffer: &'a [u8], basic_time_unit_length: usize, fractional_time_unit_length: usize) -> Result<Self, TimeSpecificationFieldError> {
-        if let Err(time_specification_field_error) = validate_time_specification_field(buffer, basic_time_unit_length, fractional_time_unit_length) {
-            return Err(time_specification_field_error);
+        if !(BASIC_TIME_UNIT_LENGTH_MINIMUM..=BASIC_TIME_UNIT_LENGTH_MAXIMUM).contains(&basic_time_unit_length) {
+            return Err(TimeSpecificationFieldError::InvalidBasicTimeUnitLength);
+        }
+
+        if !(FRACTIONAL_TIME_UNIT_LENGTH_MINIMUM..=FRACTIONAL_TIME_UNIT_LENGTH_MAXIMUM).contains(&fractional_time_unit_length) {
+            return Err(TimeSpecificationFieldError::InvalidFractionalTimeUnitLength);
+        }
+
+        if buffer.len() != basic_time_unit_length + fractional_time_unit_length {
+            return Err(TimeSpecificationFieldError::InvalidLength);
         }
 
         Ok(Self { buffer, basic_time_unit_length })
@@ -26,7 +37,8 @@ impl<'a> TimeSpecificationField<'a> {
         let mut basic_time_unit = 0u64;
 
         for octet in &self.buffer[basic_time_unit_start..basic_time_unit_end] {
-            basic_time_unit = (basic_time_unit << 8) | *octet as u64;
+            basic_time_unit <<= 8;
+            basic_time_unit |= *octet as u64;
         }
 
         basic_time_unit
@@ -40,7 +52,8 @@ impl<'a> TimeSpecificationField<'a> {
         let mut fractional_time_unit = 0u128;
 
         for octet in &self.buffer[fractional_time_unit_start..fractional_time_unit_end] {
-            fractional_time_unit = (fractional_time_unit << 8) | *octet as u128;
+            fractional_time_unit <<= 8;
+            fractional_time_unit |= *octet as u128;
         }
 
         fractional_time_unit

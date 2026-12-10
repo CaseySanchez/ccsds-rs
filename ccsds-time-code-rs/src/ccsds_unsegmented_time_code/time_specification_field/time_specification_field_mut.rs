@@ -1,7 +1,9 @@
-use crate::ccsds_unsegmented_time_code::time_specification_field::validate_time_specification_field;
+use crate::ccsds_unsegmented_time_code::time_specification_field::BASIC_TIME_UNIT_LENGTH_MAXIMUM;
+use crate::ccsds_unsegmented_time_code::time_specification_field::BASIC_TIME_UNIT_LENGTH_MINIMUM;
+use crate::ccsds_unsegmented_time_code::time_specification_field::FRACTIONAL_TIME_UNIT_LENGTH_MAXIMUM;
+use crate::ccsds_unsegmented_time_code::time_specification_field::FRACTIONAL_TIME_UNIT_LENGTH_MINIMUM;
 
 pub use crate::ccsds_unsegmented_time_code::time_specification_field::TimeSpecificationFieldError;
-pub use crate::ccsds_unsegmented_time_code::time_specification_field::time_specification_field::TimeSpecificationField;
 
 /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
 pub struct TimeSpecificationFieldMut<'a> {
@@ -12,21 +14,55 @@ pub struct TimeSpecificationFieldMut<'a> {
 impl<'a> TimeSpecificationFieldMut<'a> {
     /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
     pub fn new(buffer: &'a mut [u8], basic_time_unit_length: usize, fractional_time_unit_length: usize) -> Result<Self, TimeSpecificationFieldError> {
-        if let Err(time_specification_field_error) = validate_time_specification_field(buffer, basic_time_unit_length, fractional_time_unit_length) {
-            return Err(time_specification_field_error);
+        if !(BASIC_TIME_UNIT_LENGTH_MINIMUM..=BASIC_TIME_UNIT_LENGTH_MAXIMUM).contains(&basic_time_unit_length) {
+            return Err(TimeSpecificationFieldError::InvalidBasicTimeUnitLength);
+        }
+
+        if !(FRACTIONAL_TIME_UNIT_LENGTH_MINIMUM..=FRACTIONAL_TIME_UNIT_LENGTH_MAXIMUM).contains(&fractional_time_unit_length) {
+            return Err(TimeSpecificationFieldError::InvalidFractionalTimeUnitLength);
+        }
+
+        if buffer.len() != basic_time_unit_length + fractional_time_unit_length {
+            return Err(TimeSpecificationFieldError::InvalidLength);
         }
 
         Ok(Self { buffer, basic_time_unit_length })
     }
 
     /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
-    pub fn time_specification_field(&self) -> TimeSpecificationField<'_> {
-        TimeSpecificationField {
-            buffer: self.buffer,
-            basic_time_unit_length: self.basic_time_unit_length,
+    pub fn basic_time_unit(&self) -> u64 {
+        let basic_time_unit_start = 0usize;
+        let basic_time_unit_end = basic_time_unit_start + self.basic_time_unit_length;
+
+        let mut basic_time_unit = 0u64;
+
+        for octet in &self.buffer[basic_time_unit_start..basic_time_unit_end] {
+            basic_time_unit <<= 8;
+            basic_time_unit |= *octet as u64;
         }
+
+        basic_time_unit
     }
 
+    /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
+    pub fn fractional_time_unit(&self) -> u128 {
+        let fractional_time_unit_start = self.basic_time_unit_length;
+        let fractional_time_unit_end = self.buffer.len();
+
+        let mut fractional_time_unit = 0u128;
+
+        for octet in &self.buffer[fractional_time_unit_start..fractional_time_unit_end] {
+            fractional_time_unit <<= 8;
+            fractional_time_unit |= *octet as u128;
+        }
+
+        fractional_time_unit
+    }
+
+    /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
+    pub fn fractional_time_unit_length(&self) -> usize {
+        self.buffer.len() - self.basic_time_unit_length
+    }
     /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
     pub fn set_basic_time_unit(&mut self, basic_time_unit: u64) -> Result<(), TimeSpecificationFieldError> {
         let basic_time_unit_bits = 8 * self.basic_time_unit_length as u32;
@@ -82,7 +118,7 @@ mod test {
             Ok(mut time_specification_field) => {
                 assert_eq!(time_specification_field.set_basic_time_unit(0x010203), Ok(()));
                 assert_eq!(time_specification_field.set_fractional_time_unit(0xABCD), Ok(()));
-                assert_eq!(time_specification_field.time_specification_field().basic_time_unit(), 0x010203);
+                assert_eq!(time_specification_field.basic_time_unit(), 0x010203);
             },
             Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
         }

@@ -23,10 +23,6 @@ impl<'a> AgencyDefinedTimeCode<'a> {
             Err(time_code_preamble_field_error) => return Err(AgencyDefinedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error)),
         };
 
-        if time_specification_field_buffer.len() != time_code_preamble_field.time_specification_field_length() {
-            return Err(AgencyDefinedTimeCodeError::InvalidLength);
-        }
-
         let time_specification_field = match TimeSpecificationField::new(time_specification_field_buffer) {
             Ok(time_specification_field) => time_specification_field,
             Err(time_specification_field_error) => return Err(AgencyDefinedTimeCodeError::TimeSpecificationFieldError(time_specification_field_error)),
@@ -36,6 +32,19 @@ impl<'a> AgencyDefinedTimeCode<'a> {
             time_code_preamble_field,
             time_specification_field,
         })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.6 Agency-Defined Codes
+    pub fn validate(&self) -> Result<(), AgencyDefinedTimeCodeError> {
+        if let Err(time_code_preamble_field_error) = self.time_code_preamble_field.validate() {
+            return Err(AgencyDefinedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error));
+        }
+
+        if self.time_specification_field.buffer.len() != self.time_code_preamble_field.time_specification_field_length() {
+            return Err(AgencyDefinedTimeCodeError::InvalidLength);
+        }
+
+        Ok(())
     }
 }
 
@@ -57,8 +66,8 @@ mod test {
 
     #[test]
     fn rejects_invalid_time_code() {
-        assert_eq!(AgencyDefinedTimeCode::new(&[]).err(), Some(AgencyDefinedTimeCodeError::InvalidLength));
-        assert_eq!(AgencyDefinedTimeCode::new(&[0b0110_0001, 0xAB]).err(), Some(AgencyDefinedTimeCodeError::InvalidLength));
-        assert_eq!(AgencyDefinedTimeCode::new(&[0b0100_0000, 0xAB]).err(), Some(AgencyDefinedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidTimeCodeIdentification)));
+        assert_eq!(AgencyDefinedTimeCode::new(&[]).and_then(|view| view.validate()).err(), Some(AgencyDefinedTimeCodeError::InvalidLength));
+        assert_eq!(AgencyDefinedTimeCode::new(&[0b0110_0001, 0xAB]).and_then(|view| view.validate()).err(), Some(AgencyDefinedTimeCodeError::InvalidLength));
+        assert_eq!(AgencyDefinedTimeCode::new(&[0b0100_0000, 0xAB]).and_then(|view| view.validate()).err(), Some(AgencyDefinedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidTimeCodeIdentification)));
     }
 }

@@ -2,8 +2,11 @@ pub use crate::ccsds_unsegmented_time_code::CcsdsUnsegmentedTimeCodeError;
 pub use crate::ccsds_unsegmented_time_code::time_code_preamble_field::time_code_preamble_field_mut::TimeCodePreambleFieldMut;
 pub use crate::ccsds_unsegmented_time_code::time_specification_field::time_specification_field_mut::TimeSpecificationFieldMut;
 
-use crate::ccsds_unsegmented_time_code::ccsds_unsegmented_time_code::CcsdsUnsegmentedTimeCode;
-use crate::ccsds_unsegmented_time_code::time_code_preamble_field_end;
+use core::unreachable;
+
+use crate::ccsds_unsegmented_time_code::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_LENGTH_MAXIMUM;
+use crate::ccsds_unsegmented_time_code::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM;
+use crate::time_code_field::time_code_preamble_field::TimeCodePreambleFieldExtension;
 
 /// CCSDS 301.0-B-4 - 3.2 CCSDS Unsegmented Time Code (CUC)
 pub struct CcsdsUnsegmentedTimeCodeMut<'a> {
@@ -14,14 +17,18 @@ pub struct CcsdsUnsegmentedTimeCodeMut<'a> {
 impl<'a> CcsdsUnsegmentedTimeCodeMut<'a> {
     /// CCSDS 301.0-B-4 - 3.2 CCSDS Unsegmented Time Code (CUC)
     pub fn new(buffer: &'a mut [u8]) -> Result<Self, CcsdsUnsegmentedTimeCodeError> {
-        let (basic_time_unit_length, fractional_time_unit_length) = match CcsdsUnsegmentedTimeCode::new(buffer) {
-            Ok(ccsds_unsegmented_time_code) => (ccsds_unsegmented_time_code.time_code_preamble_field.basic_time_unit_length(), ccsds_unsegmented_time_code.time_code_preamble_field.fractional_time_unit_length()),
-            Err(ccsds_unsegmented_time_code_error) => return Err(ccsds_unsegmented_time_code_error),
-        };
+        if buffer.is_empty() {
+            return Err(CcsdsUnsegmentedTimeCodeError::InvalidLength);
+        }
 
-        let time_code_preamble_field_end = match time_code_preamble_field_end(buffer) {
-            Ok(time_code_preamble_field_end) => time_code_preamble_field_end,
-            Err(ccsds_unsegmented_time_code_error) => return Err(ccsds_unsegmented_time_code_error),
+        let mut time_code_preamble_field_extension = 0u8;
+
+        time_code_preamble_field_extension |= (buffer[0] & 0b10000000) >> 7;
+
+        let time_code_preamble_field_end = match TimeCodePreambleFieldExtension::try_from(time_code_preamble_field_extension) {
+            Ok(TimeCodePreambleFieldExtension::NotExtended) => TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM,
+            Ok(TimeCodePreambleFieldExtension::Extended) => TIME_CODE_PREAMBLE_FIELD_LENGTH_MAXIMUM,
+            Err(_) => unreachable!(),
         };
 
         let (time_code_preamble_field_buffer, time_specification_field_buffer) = match buffer.split_at_mut_checked(time_code_preamble_field_end) {
@@ -34,7 +41,7 @@ impl<'a> CcsdsUnsegmentedTimeCodeMut<'a> {
             Err(time_code_preamble_field_error) => return Err(CcsdsUnsegmentedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error)),
         };
 
-        let time_specification_field = match TimeSpecificationFieldMut::new(time_specification_field_buffer, basic_time_unit_length, fractional_time_unit_length) {
+        let time_specification_field = match TimeSpecificationFieldMut::new(time_specification_field_buffer, time_code_preamble_field.basic_time_unit_length(), time_code_preamble_field.fractional_time_unit_length()) {
             Ok(time_specification_field) => time_specification_field,
             Err(time_specification_field_error) => return Err(CcsdsUnsegmentedTimeCodeError::TimeSpecificationFieldError(time_specification_field_error)),
         };
@@ -44,12 +51,23 @@ impl<'a> CcsdsUnsegmentedTimeCodeMut<'a> {
             time_specification_field,
         })
     }
+
+    /// CCSDS 301.0-B-4 - 3.2 CCSDS Unsegmented Time Code (CUC)
+    pub fn validate(&self) -> Result<(), CcsdsUnsegmentedTimeCodeError> {
+        if let Err(time_code_preamble_field_error) = self.time_code_preamble_field.validate() {
+            return Err(CcsdsUnsegmentedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error));
+        }
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod test {
     use crate::ccsds_unsegmented_time_code::CcsdsUnsegmentedTimeCodeError;
     use crate::ccsds_unsegmented_time_code::ccsds_unsegmented_time_code_mut::CcsdsUnsegmentedTimeCodeMut;
+    use crate::ccsds_unsegmented_time_code::time_code_preamble_field::TimeCodePreambleFieldError;
+    use crate::ccsds_unsegmented_time_code::time_specification_field::TimeSpecificationFieldError;
 
     #[test]
     fn writes_time_specification_field_in_place() {
@@ -69,5 +87,13 @@ mod test {
     #[test]
     fn rejects_invalid_time_code() {
         assert_eq!(CcsdsUnsegmentedTimeCodeMut::new(&mut []).err(), Some(CcsdsUnsegmentedTimeCodeError::InvalidLength));
+    }
+
+    #[test]
+    fn rejects_invalid_time_code_through_mutable_view() {
+        assert_eq!(CcsdsUnsegmentedTimeCodeMut::new(&mut []).and_then(|view| view.validate()).err(), Some(CcsdsUnsegmentedTimeCodeError::InvalidLength));
+        assert_eq!(CcsdsUnsegmentedTimeCodeMut::new(&mut [0b1001_0000]).and_then(|view| view.validate()).err(), Some(CcsdsUnsegmentedTimeCodeError::InvalidLength));
+        assert_eq!(CcsdsUnsegmentedTimeCodeMut::new(&mut [0b0100_0000, 0x00]).and_then(|view| view.validate()).err(), Some(CcsdsUnsegmentedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidTimeCodeIdentification)));
+        assert_eq!(CcsdsUnsegmentedTimeCodeMut::new(&mut [0b0001_0000, 0x00, 0x00]).and_then(|view| view.validate()).err(), Some(CcsdsUnsegmentedTimeCodeError::TimeSpecificationFieldError(TimeSpecificationFieldError::InvalidLength)));
     }
 }

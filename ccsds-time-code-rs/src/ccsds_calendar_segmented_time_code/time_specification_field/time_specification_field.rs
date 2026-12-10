@@ -1,3 +1,4 @@
+use crate::ccsds_calendar_segmented_time_code::time_code_preamble_field::RESOLUTION_MAXIMUM;
 use crate::ccsds_calendar_segmented_time_code::time_specification_field::CALENDAR_SEGMENT_LENGTH;
 use crate::ccsds_calendar_segmented_time_code::time_specification_field::DAY_OF_MONTH_SEGMENT_LENGTH;
 use crate::ccsds_calendar_segmented_time_code::time_specification_field::DAY_OF_YEAR_SEGMENT_LENGTH;
@@ -8,8 +9,6 @@ use crate::ccsds_calendar_segmented_time_code::time_specification_field::SECOND_
 use crate::ccsds_calendar_segmented_time_code::time_specification_field::SUBSECOND_SEGMENT_LENGTH;
 use crate::ccsds_calendar_segmented_time_code::time_specification_field::TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM;
 use crate::ccsds_calendar_segmented_time_code::time_specification_field::YEAR_SEGMENT_LENGTH;
-use crate::ccsds_calendar_segmented_time_code::time_specification_field::decode_binary_coded_decimal;
-use crate::ccsds_calendar_segmented_time_code::time_specification_field::time_specification_field_length;
 use crate::range_of_segment_counters::validate_day_of_month;
 use crate::range_of_segment_counters::validate_day_of_year;
 use crate::range_of_segment_counters::validate_hour_of_day;
@@ -30,29 +29,22 @@ pub struct TimeSpecificationField<'a> {
 impl<'a> TimeSpecificationField<'a> {
     /// CCSDS 301.0-B-4 - 3.4.1 T-Field
     pub fn new(buffer: &'a [u8], calendar_variation_flag: CalendarVariationFlag, resolution: u8) -> Result<Self, TimeSpecificationFieldError> {
-        let time_specification_field_length = match time_specification_field_length(resolution) {
-            Ok(time_specification_field_length) => time_specification_field_length,
-            Err(time_specification_field_error) => return Err(time_specification_field_error),
-        };
+        if resolution > RESOLUTION_MAXIMUM {
+            return Err(TimeSpecificationFieldError::InvalidResolution);
+        }
 
-        if buffer.len() != time_specification_field_length {
+        if buffer.len() != TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM + resolution as usize * SUBSECOND_SEGMENT_LENGTH {
             return Err(TimeSpecificationFieldError::InvalidLength);
         }
 
-        let time_specification_field = Self {
+        Ok(Self {
             buffer,
             calendar_variation_flag,
-        };
-
-        if let Err(time_specification_field_error) = time_specification_field.validate() {
-            return Err(time_specification_field_error);
-        }
-
-        Ok(time_specification_field)
+        })
     }
 
     /// CCSDS 301.0-B-4 - Annex A Range of Segment Counters for Segmented Time Codes
-    fn validate(&self) -> Result<(), TimeSpecificationFieldError> {
+    pub fn validate(&self) -> Result<(), TimeSpecificationFieldError> {
         let year = match self.year() {
             Ok(year) => year,
             Err(time_specification_field_error) => return Err(time_specification_field_error),
@@ -143,7 +135,7 @@ impl<'a> TimeSpecificationField<'a> {
         let year_start = 0usize;
         let year_end = year_start + YEAR_SEGMENT_LENGTH;
 
-        decode_binary_coded_decimal(&self.buffer[year_start..year_end])
+        self.decode_binary_coded_decimal(year_start, year_end)
     }
 
     /// CCSDS 301.0-B-4 - 3.4.1.1 Month of Year/Day of Month Calendar Variation
@@ -155,7 +147,7 @@ impl<'a> TimeSpecificationField<'a> {
         let month_of_year_start = YEAR_SEGMENT_LENGTH;
         let month_of_year_end = month_of_year_start + MONTH_OF_YEAR_SEGMENT_LENGTH;
 
-        match decode_binary_coded_decimal(&self.buffer[month_of_year_start..month_of_year_end]) {
+        match self.decode_binary_coded_decimal(month_of_year_start, month_of_year_end) {
             Ok(month_of_year) => Ok(Some(month_of_year as u8)),
             Err(time_specification_field_error) => Err(time_specification_field_error),
         }
@@ -170,7 +162,7 @@ impl<'a> TimeSpecificationField<'a> {
         let day_of_month_start = YEAR_SEGMENT_LENGTH + MONTH_OF_YEAR_SEGMENT_LENGTH;
         let day_of_month_end = day_of_month_start + DAY_OF_MONTH_SEGMENT_LENGTH;
 
-        match decode_binary_coded_decimal(&self.buffer[day_of_month_start..day_of_month_end]) {
+        match self.decode_binary_coded_decimal(day_of_month_start, day_of_month_end) {
             Ok(day_of_month) => Ok(Some(day_of_month as u8)),
             Err(time_specification_field_error) => Err(time_specification_field_error),
         }
@@ -189,7 +181,7 @@ impl<'a> TimeSpecificationField<'a> {
             return Err(TimeSpecificationFieldError::InvalidDayOfYear);
         }
 
-        match decode_binary_coded_decimal(&self.buffer[day_of_year_start..day_of_year_end]) {
+        match self.decode_binary_coded_decimal(day_of_year_start, day_of_year_end) {
             Ok(day_of_year) => Ok(Some(day_of_year)),
             Err(time_specification_field_error) => Err(time_specification_field_error),
         }
@@ -200,7 +192,7 @@ impl<'a> TimeSpecificationField<'a> {
         let hour_of_day_start = YEAR_SEGMENT_LENGTH + CALENDAR_SEGMENT_LENGTH;
         let hour_of_day_end = hour_of_day_start + HOUR_OF_DAY_SEGMENT_LENGTH;
 
-        match decode_binary_coded_decimal(&self.buffer[hour_of_day_start..hour_of_day_end]) {
+        match self.decode_binary_coded_decimal(hour_of_day_start, hour_of_day_end) {
             Ok(hour_of_day) => Ok(hour_of_day as u8),
             Err(time_specification_field_error) => Err(time_specification_field_error),
         }
@@ -211,7 +203,7 @@ impl<'a> TimeSpecificationField<'a> {
         let minute_of_hour_start = YEAR_SEGMENT_LENGTH + CALENDAR_SEGMENT_LENGTH + HOUR_OF_DAY_SEGMENT_LENGTH;
         let minute_of_hour_end = minute_of_hour_start + MINUTE_OF_HOUR_SEGMENT_LENGTH;
 
-        match decode_binary_coded_decimal(&self.buffer[minute_of_hour_start..minute_of_hour_end]) {
+        match self.decode_binary_coded_decimal(minute_of_hour_start, minute_of_hour_end) {
             Ok(minute_of_hour) => Ok(minute_of_hour as u8),
             Err(time_specification_field_error) => Err(time_specification_field_error),
         }
@@ -222,7 +214,7 @@ impl<'a> TimeSpecificationField<'a> {
         let second_of_minute_start = YEAR_SEGMENT_LENGTH + CALENDAR_SEGMENT_LENGTH + HOUR_OF_DAY_SEGMENT_LENGTH + MINUTE_OF_HOUR_SEGMENT_LENGTH;
         let second_of_minute_end = second_of_minute_start + SECOND_OF_MINUTE_SEGMENT_LENGTH;
 
-        match decode_binary_coded_decimal(&self.buffer[second_of_minute_start..second_of_minute_end]) {
+        match self.decode_binary_coded_decimal(second_of_minute_start, second_of_minute_end) {
             Ok(second_of_minute) => Ok(second_of_minute as u8),
             Err(time_specification_field_error) => Err(time_specification_field_error),
         }
@@ -237,10 +229,28 @@ impl<'a> TimeSpecificationField<'a> {
         let subsecond_start = TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM + index as usize * SUBSECOND_SEGMENT_LENGTH;
         let subsecond_end = subsecond_start + SUBSECOND_SEGMENT_LENGTH;
 
-        match decode_binary_coded_decimal(&self.buffer[subsecond_start..subsecond_end]) {
+        match self.decode_binary_coded_decimal(subsecond_start, subsecond_end) {
             Ok(subsecond) => Ok(subsecond as u8),
             Err(time_specification_field_error) => Err(time_specification_field_error),
         }
+    }
+
+    /// CCSDS 301.0-B-4 - 3.4.1 T-Field
+    fn decode_binary_coded_decimal(&self, binary_coded_decimal_start: usize, binary_coded_decimal_end: usize) -> Result<u16, TimeSpecificationFieldError> {
+        let mut value = 0u16;
+
+        for octet in &self.buffer[binary_coded_decimal_start..binary_coded_decimal_end] {
+            let high_digit = (octet & 0b11110000) >> 4;
+            let low_digit = octet & 0b00001111;
+
+            if high_digit > 9 || low_digit > 9 {
+                return Err(TimeSpecificationFieldError::InvalidBinaryCodedDecimal);
+            }
+
+            value = value * 100 + (high_digit as u16) * 10 + low_digit as u16;
+        }
+
+        Ok(value)
     }
 }
 
@@ -301,14 +311,14 @@ mod test {
         ];
 
         for (buffer, calendar_variation_flag, time_specification_field_error) in cases {
-            assert_eq!(TimeSpecificationField::new(&buffer, calendar_variation_flag, 0).err(), Some(time_specification_field_error));
+            assert_eq!(TimeSpecificationField::new(&buffer, calendar_variation_flag, 0).and_then(|view| view.validate()).err(), Some(time_specification_field_error));
         }
     }
 
     #[test]
     fn rejects_invalid_length_and_subsecond() {
-        assert_eq!(TimeSpecificationField::new(&[0; 7], CalendarVariationFlag::DayOfYear, 7).err(), Some(TimeSpecificationFieldError::InvalidResolution));
-        assert_eq!(TimeSpecificationField::new(&[0; 8], CalendarVariationFlag::DayOfYear, 0).err(), Some(TimeSpecificationFieldError::InvalidLength));
-        assert_eq!(TimeSpecificationField::new(&[0x20, 0x23, 0x01, 0x01, 0x00, 0x00, 0x00, 0xA0], CalendarVariationFlag::MonthOfYearDayOfMonth, 1).err(), Some(TimeSpecificationFieldError::InvalidBinaryCodedDecimal));
+        assert_eq!(TimeSpecificationField::new(&[0; 7], CalendarVariationFlag::DayOfYear, 7).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidResolution));
+        assert_eq!(TimeSpecificationField::new(&[0; 8], CalendarVariationFlag::DayOfYear, 0).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidLength));
+        assert_eq!(TimeSpecificationField::new(&[0x20, 0x23, 0x01, 0x01, 0x00, 0x00, 0x00, 0xA0], CalendarVariationFlag::MonthOfYearDayOfMonth, 1).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidBinaryCodedDecimal));
     }
 }

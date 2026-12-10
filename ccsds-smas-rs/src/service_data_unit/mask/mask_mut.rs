@@ -1,5 +1,3 @@
-pub use crate::service_data_unit::mask::mask::Mask;
-
 /// CCSDS 852.0-M-1 - 3.1.8 Mask
 pub struct MaskMut<'a> {
     pub buffer: &'a mut [u8],
@@ -9,11 +7,6 @@ impl<'a> MaskMut<'a> {
     /// CCSDS 852.0-M-1 - 3.1.8 Mask
     pub fn new(buffer: &'a mut [u8]) -> Self {
         Self { buffer }
-    }
-
-    /// CCSDS 852.0-M-1 - 3.1.8 Mask
-    pub fn mask(&self) -> Mask<'_> {
-        Mask { buffer: self.buffer }
     }
 }
 
@@ -28,6 +21,6 @@ mod test {
 
         mask.buffer.copy_from_slice(&[0xBE, 0xEF]);
 
-        assert_eq!(mask.mask().buffer, &[0xBE, 0xEF]);
+        assert_eq!(mask.buffer, &[0xBE, 0xEF]);
     }
 }

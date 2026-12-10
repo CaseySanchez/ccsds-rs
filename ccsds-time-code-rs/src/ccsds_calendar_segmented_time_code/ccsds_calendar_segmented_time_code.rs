@@ -33,13 +33,25 @@ impl<'a> CcsdsCalendarSegmentedTimeCode<'a> {
             time_specification_field,
         })
     }
+
+    /// CCSDS 301.0-B-4 - 3.4 CCSDS Calendar Segmented Time Code (CCS)
+    pub fn validate(&self) -> Result<(), CcsdsCalendarSegmentedTimeCodeError> {
+        if let Err(time_code_preamble_field_error) = self.time_code_preamble_field.validate() {
+            return Err(CcsdsCalendarSegmentedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error));
+        }
+
+        if let Err(time_specification_field_error) = self.time_specification_field.validate() {
+            return Err(CcsdsCalendarSegmentedTimeCodeError::TimeSpecificationFieldError(time_specification_field_error));
+        }
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod test {
     use crate::ccsds_calendar_segmented_time_code::CcsdsCalendarSegmentedTimeCodeError;
     use crate::ccsds_calendar_segmented_time_code::ccsds_calendar_segmented_time_code::CcsdsCalendarSegmentedTimeCode;
-    use crate::ccsds_calendar_segmented_time_code::time_code_preamble_field::TimeCodePreambleFieldError;
     use crate::ccsds_calendar_segmented_time_code::time_specification_field::TimeSpecificationFieldError;
 
     #[test]
@@ -57,8 +69,8 @@ mod test {
 
     #[test]
     fn rejects_invalid_time_code() {
-        assert_eq!(CcsdsCalendarSegmentedTimeCode::new(&[]).err(), Some(CcsdsCalendarSegmentedTimeCodeError::InvalidLength));
-        assert_eq!(CcsdsCalendarSegmentedTimeCode::new(&[0b0101_0111, 0, 0, 0, 0, 0, 0, 0]).err(), Some(CcsdsCalendarSegmentedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidResolution)));
-        assert_eq!(CcsdsCalendarSegmentedTimeCode::new(&[0b0101_0000, 0x19, 0x88, 0x13, 0x01, 0, 0, 0]).err(), Some(CcsdsCalendarSegmentedTimeCodeError::TimeSpecificationFieldError(TimeSpecificationFieldError::InvalidMonthOfYear)));
+        assert_eq!(CcsdsCalendarSegmentedTimeCode::new(&[]).and_then(|view| view.validate()).err(), Some(CcsdsCalendarSegmentedTimeCodeError::InvalidLength));
+        assert_eq!(CcsdsCalendarSegmentedTimeCode::new(&[0b0101_0111, 0, 0, 0, 0, 0, 0, 0]).and_then(|view| view.validate()).err(), Some(CcsdsCalendarSegmentedTimeCodeError::TimeSpecificationFieldError(TimeSpecificationFieldError::InvalidResolution)));
+        assert_eq!(CcsdsCalendarSegmentedTimeCode::new(&[0b0101_0000, 0x19, 0x88, 0x13, 0x01, 0, 0, 0]).and_then(|view| view.validate()).err(), Some(CcsdsCalendarSegmentedTimeCodeError::TimeSpecificationFieldError(TimeSpecificationFieldError::InvalidMonthOfYear)));
     }
 }

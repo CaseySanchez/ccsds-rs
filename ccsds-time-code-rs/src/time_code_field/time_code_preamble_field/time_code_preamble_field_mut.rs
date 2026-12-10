@@ -1,10 +1,11 @@
+use core::unreachable;
+
 use crate::time_code_field::time_code_preamble_field::DETAIL_BITS_MAXIMUM;
 use crate::time_code_field::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_OCTET_LENGTH;
 
 pub use crate::time_code_field::time_code_preamble_field::TimeCodeIdentification;
 pub use crate::time_code_field::time_code_preamble_field::TimeCodePreambleFieldError;
 pub use crate::time_code_field::time_code_preamble_field::TimeCodePreambleFieldExtension;
-pub use crate::time_code_field::time_code_preamble_field::time_code_preamble_field::TimeCodePreambleField;
 
 /// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
 pub struct TimeCodePreambleFieldMut<'a> {
@@ -22,10 +23,34 @@ impl<'a> TimeCodePreambleFieldMut<'a> {
     }
 
     /// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
-    pub fn time_code_preamble_field(&self) -> TimeCodePreambleField<'_> {
-        TimeCodePreambleField { buffer: self.buffer }
+    pub fn time_code_preamble_field_extension(&self) -> TimeCodePreambleFieldExtension {
+        let mut time_code_preamble_field_extension = 0u8;
+
+        time_code_preamble_field_extension |= (self.buffer[0] & 0b10000000) >> 7;
+
+        match TimeCodePreambleFieldExtension::try_from(time_code_preamble_field_extension) {
+            Ok(time_code_preamble_field_extension) => time_code_preamble_field_extension,
+            Err(_) => unreachable!(),
+        }
     }
 
+    /// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
+    pub fn time_code_identification(&self) -> TimeCodeIdentification {
+        let mut time_code_identification = 0u8;
+
+        time_code_identification |= (self.buffer[0] & 0b01110000) >> 4;
+
+        TimeCodeIdentification::from(time_code_identification)
+    }
+
+    /// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
+    pub fn detail_bits(&self) -> u8 {
+        let mut detail_bits = 0u8;
+
+        detail_bits |= self.buffer[0] & 0b00001111;
+
+        detail_bits
+    }
     /// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
     pub fn set_time_code_preamble_field_extension(&mut self, time_code_preamble_field_extension: TimeCodePreambleFieldExtension) {
         let time_code_preamble_field_extension = u8::from(time_code_preamble_field_extension);
@@ -72,7 +97,7 @@ mod test {
                 time_code_preamble_field.set_time_code_identification(TimeCodeIdentification::CcsdsCalendarSegmentedTimeCode);
                 assert_eq!(time_code_preamble_field.set_detail_bits(0b0110), Ok(()));
                 assert_eq!(time_code_preamble_field.set_detail_bits(0b10000), Err(TimeCodePreambleFieldError::InvalidDetailBits));
-                assert_eq!(time_code_preamble_field.time_code_preamble_field().time_code_identification(), TimeCodeIdentification::CcsdsCalendarSegmentedTimeCode);
+                assert_eq!(time_code_preamble_field.time_code_identification(), TimeCodeIdentification::CcsdsCalendarSegmentedTimeCode);
             },
             Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
         }

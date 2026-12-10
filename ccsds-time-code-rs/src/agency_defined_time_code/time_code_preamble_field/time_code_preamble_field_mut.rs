@@ -1,8 +1,9 @@
+use core::unreachable;
+
 use crate::agency_defined_time_code::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_LENGTH;
 use crate::agency_defined_time_code::time_code_preamble_field::TIME_SPECIFICATION_FIELD_LENGTH_MINUS_ONE_MAXIMUM;
 
 pub use crate::agency_defined_time_code::time_code_preamble_field::TimeCodePreambleFieldError;
-pub use crate::agency_defined_time_code::time_code_preamble_field::time_code_preamble_field::TimeCodePreambleField;
 pub use crate::time_code_field::time_code_preamble_field::TimeCodeIdentification;
 pub use crate::time_code_field::time_code_preamble_field::TimeCodePreambleFieldExtension;
 
@@ -22,10 +23,52 @@ impl<'a> TimeCodePreambleFieldMut<'a> {
     }
 
     /// CCSDS 301.0-B-4 - 3.6.2 P-Field
-    pub fn time_code_preamble_field(&self) -> TimeCodePreambleField<'_> {
-        TimeCodePreambleField { buffer: self.buffer }
+    pub fn validate(&self) -> Result<(), TimeCodePreambleFieldError> {
+        if self.time_code_preamble_field_extension() != TimeCodePreambleFieldExtension::NotExtended {
+            return Err(TimeCodePreambleFieldError::InvalidTimeCodePreambleFieldExtension);
+        }
+
+        if self.time_code_identification() != TimeCodeIdentification::AgencyDefinedTimeCode {
+            return Err(TimeCodePreambleFieldError::InvalidTimeCodeIdentification);
+        }
+
+        Ok(())
     }
 
+    /// CCSDS 301.0-B-4 - 3.6.2 P-Field
+    pub fn time_code_preamble_field_extension(&self) -> TimeCodePreambleFieldExtension {
+        let mut time_code_preamble_field_extension = 0u8;
+
+        time_code_preamble_field_extension |= (self.buffer[0] & 0b10000000) >> 7;
+
+        match TimeCodePreambleFieldExtension::try_from(time_code_preamble_field_extension) {
+            Ok(time_code_preamble_field_extension) => time_code_preamble_field_extension,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 301.0-B-4 - 3.6.2 P-Field
+    pub fn time_code_identification(&self) -> TimeCodeIdentification {
+        let mut time_code_identification = 0u8;
+
+        time_code_identification |= (self.buffer[0] & 0b01110000) >> 4;
+
+        TimeCodeIdentification::from(time_code_identification)
+    }
+
+    /// CCSDS 301.0-B-4 - 3.6.2 P-Field
+    pub fn time_specification_field_length_minus_one(&self) -> u8 {
+        let mut time_specification_field_length_minus_one = 0u8;
+
+        time_specification_field_length_minus_one |= self.buffer[0] & 0b00001111;
+
+        time_specification_field_length_minus_one
+    }
+
+    /// CCSDS 301.0-B-4 - 3.6.2 P-Field
+    pub fn time_specification_field_length(&self) -> usize {
+        self.time_specification_field_length_minus_one() as usize + 1
+    }
     /// CCSDS 301.0-B-4 - 3.6.2 P-Field
     pub fn set_time_code_preamble_field_extension(&mut self, time_code_preamble_field_extension: TimeCodePreambleFieldExtension) -> Result<(), TimeCodePreambleFieldError> {
         if time_code_preamble_field_extension != TimeCodePreambleFieldExtension::NotExtended {
@@ -84,7 +127,7 @@ mod test {
                 assert_eq!(time_code_preamble_field.set_time_code_preamble_field_extension(TimeCodePreambleFieldExtension::NotExtended), Ok(()));
                 assert_eq!(time_code_preamble_field.set_time_code_identification(TimeCodeIdentification::AgencyDefinedTimeCode), Ok(()));
                 assert_eq!(time_code_preamble_field.set_time_specification_field_length_minus_one(3), Ok(()));
-                assert_eq!(time_code_preamble_field.time_code_preamble_field().time_specification_field_length(), 4);
+                assert_eq!(time_code_preamble_field.time_specification_field_length(), 4);
             },
             Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
         }
@@ -105,5 +148,12 @@ mod test {
             },
             Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
         }
+    }
+
+    #[test]
+    fn rejects_invalid_time_code_preamble_field_through_mutable_view() {
+        assert_eq!(TimeCodePreambleFieldMut::new(&mut []).and_then(|view| view.validate()).err(), Some(TimeCodePreambleFieldError::InvalidLength));
+        assert_eq!(TimeCodePreambleFieldMut::new(&mut [0b1110_0000]).and_then(|view| view.validate()).err(), Some(TimeCodePreambleFieldError::InvalidTimeCodePreambleFieldExtension));
+        assert_eq!(TimeCodePreambleFieldMut::new(&mut [0b0111_0000]).and_then(|view| view.validate()).err(), Some(TimeCodePreambleFieldError::InvalidTimeCodeIdentification));
     }
 }

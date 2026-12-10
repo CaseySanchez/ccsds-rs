@@ -10,7 +10,6 @@ use crate::function::sequence_number_accepted;
 use crate::function::sequence_number_octets;
 use crate::protocol_data_unit::security_header::SECURITY_PARAMETER_INDEX_LENGTH;
 use crate::protocol_data_unit::security_header::security_header::SecurityHeader;
-use crate::protocol_data_unit::security_header::security_header::security_parameter_index;
 use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH;
 use crate::protocol_data_unit::security_trailer::security_trailer::SecurityTrailer;
 use crate::service::security_association_management_service::LENGTH_INITIALIZATION_VECTOR_MAXIMUM;
@@ -42,10 +41,15 @@ where
         let security_parameter_index_start = security_header_start;
         let security_parameter_index_end = security_parameter_index_start + SECURITY_PARAMETER_INDEX_LENGTH;
 
-        let received_security_parameter_index = match transfer_frame.get(security_parameter_index_start..security_parameter_index_end) {
-            Some(buffer) => security_parameter_index(buffer),
+        let security_parameter_index = match transfer_frame.get(security_parameter_index_start..security_parameter_index_end) {
+            Some(security_parameter_index) => security_parameter_index,
             None => return Err(ProcessSecurityFunctionError::InvalidLength),
         };
+
+        let mut received_security_parameter_index = 0u16;
+
+        received_security_parameter_index |= (security_parameter_index[0] as u16) << 8;
+        received_security_parameter_index |= security_parameter_index[1] as u16;
 
         let security_association = match self.security_association_data_base.security_association_mut(received_security_parameter_index) {
             Some(security_association) if security_association.active && security_association.security_association_context.iter().any(|context| context.matches(global_virtual_channel_identifier, global_multiplexer_access_point_identifier)) => security_association,
@@ -77,6 +81,10 @@ where
 
         let (received_sequence_number_end, pad_length) = match SecurityHeader::new(&transfer_frame[security_header_start..security_header_end], security_header_lengths) {
             Ok(security_header) => {
+                if let Err(security_header_error) = security_header.validate() {
+                    return Err(ProcessSecurityFunctionError::SecurityHeaderError(security_header_error));
+                }
+
                 initialization_vector[initialization_vector_start..initialization_vector_end].copy_from_slice(security_header.initialization_vector());
 
                 let sequence_number = if security_association.sequence_number_in_initialization_vector() {

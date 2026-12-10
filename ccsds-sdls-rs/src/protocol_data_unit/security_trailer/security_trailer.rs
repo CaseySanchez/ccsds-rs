@@ -1,6 +1,7 @@
 pub use crate::protocol_data_unit::security_trailer::SecurityTrailerError;
 
-use crate::protocol_data_unit::security_trailer::validate_security_trailer;
+use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH;
+use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH;
 
 /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
 pub struct SecurityTrailer<'a> {
@@ -10,8 +11,8 @@ pub struct SecurityTrailer<'a> {
 impl<'a> SecurityTrailer<'a> {
     /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
     pub fn new(buffer: &'a [u8]) -> Result<Self, SecurityTrailerError> {
-        if let Err(security_trailer_error) = validate_security_trailer(buffer) {
-            return Err(security_trailer_error);
+        if !(MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH..=MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH).contains(&buffer.len()) {
+            return Err(SecurityTrailerError::InvalidLength);
         }
 
         Ok(Self { buffer })

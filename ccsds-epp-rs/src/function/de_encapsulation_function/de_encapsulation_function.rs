@@ -122,6 +122,10 @@ impl<'c, SpaceDataLinkProtocolChannel: PartialEq> DeEncapsulationFunction<'c, Sp
             Err(encapsulation_packet_error) => return Err(DeEncapsulationFunctionError::EncapsulationPacketError(encapsulation_packet_error)),
         };
 
+        if let Err(encapsulation_packet_error) = encapsulation_packet.validate() {
+            return Err(DeEncapsulationFunctionError::EncapsulationPacketError(encapsulation_packet_error));
+        }
+
         let encapsulation_protocol_identifier = encapsulation_packet.packet_header.encapsulation_protocol_identifier();
 
         if encapsulation_protocol_identifier == ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE {

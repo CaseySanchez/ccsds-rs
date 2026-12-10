@@ -1,11 +1,14 @@
+use core::unreachable;
+
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_MAXIMUM;
-use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_MAXIMUM;
+use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED;
+use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::PACKET_VERSION_NUMBER_ENCAPSULATION_PACKET;
+use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::USER_DEFINED_FIELD_MAXIMUM;
 
 pub use crate::protocol_data_unit::encapsulation_packet::packet_header::LengthOfLength;
 pub use crate::protocol_data_unit::encapsulation_packet::packet_header::PacketHeaderError;
-pub use crate::protocol_data_unit::encapsulation_packet::packet_header::packet_header::PacketHeader;
 
 /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
 pub struct PacketHeaderMut<'a> {
@@ -22,9 +25,150 @@ impl<'a> PacketHeaderMut<'a> {
         Ok(Self { buffer })
     }
 
-    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
-    pub fn packet_header(&self) -> PacketHeader<'_> {
-        PacketHeader { buffer: self.buffer }
+    /// CCSDS 133.1-B-3 - 4.1.2.1 General
+    pub fn validate(&self) -> Result<(), PacketHeaderError> {
+        let length_of_length = self.length_of_length();
+
+        if self.buffer.len() != length_of_length.packet_header_length() {
+            return Err(PacketHeaderError::InvalidLength);
+        }
+
+        if self.packet_version_number() != PACKET_VERSION_NUMBER_ENCAPSULATION_PACKET {
+            return Err(PacketHeaderError::InvalidPacketVersionNumber);
+        }
+
+        let encapsulation_protocol_identifier = self.encapsulation_protocol_identifier();
+
+        if length_of_length == LengthOfLength::Absent && encapsulation_protocol_identifier != ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE {
+            return Err(PacketHeaderError::InvalidEncapsulationProtocolIdentifier);
+        }
+
+        if encapsulation_protocol_identifier == ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED && !length_of_length.user_defined_field_present() {
+            return Err(PacketHeaderError::InvalidEncapsulationProtocolIdentifier);
+        }
+
+        if let Some(encapsulation_protocol_identifier_extension) = self.encapsulation_protocol_identifier_extension()
+            && encapsulation_protocol_identifier != ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED
+            && encapsulation_protocol_identifier_extension != 0
+        {
+            return Err(PacketHeaderError::InvalidEncapsulationProtocolIdentifierExtension);
+        }
+
+        Ok(())
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2.2 Packet Version Number
+    pub fn packet_version_number(&self) -> u8 {
+        let mut packet_version_number = 0u8;
+
+        packet_version_number |= (self.buffer[0] & 0b11100000) >> 5;
+
+        packet_version_number
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2.3 Encapsulation Protocol ID
+    pub fn encapsulation_protocol_identifier(&self) -> u8 {
+        let mut encapsulation_protocol_identifier = 0u8;
+
+        encapsulation_protocol_identifier |= (self.buffer[0] & 0b00011100) >> 2;
+
+        encapsulation_protocol_identifier
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2.4 Length of Length
+    pub fn length_of_length(&self) -> LengthOfLength {
+        let mut length_of_length = 0u8;
+
+        length_of_length |= self.buffer[0] & 0b00000011;
+
+        match LengthOfLength::try_from(length_of_length) {
+            Ok(length_of_length) => length_of_length,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2.5 User Defined Field
+    pub fn user_defined_field(&self) -> Option<u8> {
+        if !self.length_of_length().user_defined_field_present() {
+            return None;
+        }
+
+        let octet = match self.buffer.get(1) {
+            Some(octet) => *octet,
+            None => return None,
+        };
+
+        let mut user_defined_field = 0u8;
+
+        user_defined_field |= (octet & 0b11110000) >> 4;
+
+        Some(user_defined_field)
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2.6 Encapsulation Protocol ID Extension
+    pub fn encapsulation_protocol_identifier_extension(&self) -> Option<u8> {
+        if !self.length_of_length().user_defined_field_present() {
+            return None;
+        }
+
+        let octet = match self.buffer.get(1) {
+            Some(octet) => *octet,
+            None => return None,
+        };
+
+        let mut encapsulation_protocol_identifier_extension = 0u8;
+
+        encapsulation_protocol_identifier_extension |= octet & 0b00001111;
+
+        Some(encapsulation_protocol_identifier_extension)
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2.7 CCSDS Defined Field
+    pub fn ccsds_defined_field(&self) -> Option<u16> {
+        if !self.length_of_length().ccsds_defined_field_present() {
+            return None;
+        }
+
+        let ccsds_defined_field_start = 2usize;
+        let ccsds_defined_field_end = ccsds_defined_field_start + 2;
+
+        let octets = match self.buffer.get(ccsds_defined_field_start..ccsds_defined_field_end) {
+            Some(octets) => octets,
+            None => return None,
+        };
+
+        let mut ccsds_defined_field = 0u16;
+
+        ccsds_defined_field |= (octets[0] as u16) << 8;
+        ccsds_defined_field |= octets[1] as u16;
+
+        Some(ccsds_defined_field)
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2.8 Packet Length
+    pub fn packet_length(&self) -> Option<u32> {
+        let length_of_length = self.length_of_length();
+
+        if length_of_length == LengthOfLength::Absent {
+            return None;
+        }
+
+        let packet_length_end = length_of_length.packet_header_length();
+        let packet_length_start = packet_length_end - length_of_length.packet_length_field_length();
+
+        let octets = match self.buffer.get(packet_length_start..packet_length_end) {
+            Some(octets) => octets,
+            None => return None,
+        };
+
+        let mut packet_length = 0u32;
+
+        for octet in octets {
+            packet_length <<= 8;
+            packet_length |= *octet as u32;
+        }
+
+        Some(packet_length)
     }
 
     /// CCSDS 133.1-B-3 - 4.1.2.2 Packet Version Number
@@ -67,7 +211,7 @@ impl<'a> PacketHeaderMut<'a> {
 
     /// CCSDS 133.1-B-3 - 4.1.2.5 User Defined Field
     pub fn set_user_defined_field(&mut self, user_defined_field: u8) -> Result<(), PacketHeaderError> {
-        if !self.packet_header().length_of_length().user_defined_field_present() {
+        if !self.length_of_length().user_defined_field_present() {
             return Err(PacketHeaderError::InvalidLength);
         }
 
@@ -83,7 +227,7 @@ impl<'a> PacketHeaderMut<'a> {
 
     /// CCSDS 133.1-B-3 - 4.1.2.6 Encapsulation Protocol ID Extension
     pub fn set_encapsulation_protocol_identifier_extension(&mut self, encapsulation_protocol_identifier_extension: u8) -> Result<(), PacketHeaderError> {
-        if !self.packet_header().length_of_length().user_defined_field_present() {
+        if !self.length_of_length().user_defined_field_present() {
             return Err(PacketHeaderError::InvalidLength);
         }
 
@@ -99,7 +243,7 @@ impl<'a> PacketHeaderMut<'a> {
 
     /// CCSDS 133.1-B-3 - 4.1.2.7 CCSDS Defined Field
     pub fn set_ccsds_defined_field(&mut self, ccsds_defined_field: u16) -> Result<(), PacketHeaderError> {
-        if !self.packet_header().length_of_length().ccsds_defined_field_present() {
+        if !self.length_of_length().ccsds_defined_field_present() {
             return Err(PacketHeaderError::InvalidLength);
         }
 
@@ -111,7 +255,7 @@ impl<'a> PacketHeaderMut<'a> {
 
     /// CCSDS 133.1-B-3 - 4.1.2.8 Packet Length
     pub fn set_packet_length(&mut self, packet_length: u32) -> Result<(), PacketHeaderError> {
-        let length_of_length = self.packet_header().length_of_length();
+        let length_of_length = self.length_of_length();
 
         if length_of_length == LengthOfLength::Absent {
             return Err(PacketHeaderError::InvalidLength);
@@ -138,7 +282,6 @@ impl<'a> PacketHeaderMut<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::encapsulation_packet::packet_header::PacketHeaderError;
-    use crate::protocol_data_unit::encapsulation_packet::packet_header::packet_header::PacketHeader;
     use crate::protocol_data_unit::encapsulation_packet::packet_header::packet_header_mut::LengthOfLength;
     use crate::protocol_data_unit::encapsulation_packet::packet_header::packet_header_mut::PacketHeaderMut;
 
@@ -155,12 +298,19 @@ mod test {
                 assert_eq!(packet_header.set_encapsulation_protocol_identifier_extension(0b0011), Ok(()));
                 assert_eq!(packet_header.set_ccsds_defined_field(0), Ok(()));
                 assert_eq!(packet_header.set_packet_length(0x0102_0304), Ok(()));
+                assert_eq!(packet_header.packet_version_number(), 0b111);
+                assert_eq!(packet_header.encapsulation_protocol_identifier(), 0b110);
+                assert_eq!(packet_header.length_of_length(), LengthOfLength::FourOctets);
+                assert_eq!(packet_header.user_defined_field(), Some(0b1001));
+                assert_eq!(packet_header.encapsulation_protocol_identifier_extension(), Some(0b0011));
+                assert_eq!(packet_header.ccsds_defined_field(), Some(0));
+                assert_eq!(packet_header.packet_length(), Some(0x0102_0304));
+                assert_eq!(packet_header.validate(), Ok(()));
             },
             Err(packet_header_error) => panic!("invalid packet header: {:?}", packet_header_error),
         }
 
         assert_eq!(buffer, [0b1111_1011, 0b1001_0011, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04]);
-        assert!(PacketHeader::new(&buffer).is_ok());
     }
 
     #[test]

@@ -2,7 +2,11 @@ pub use crate::ccsds_unsegmented_time_code::CcsdsUnsegmentedTimeCodeError;
 pub use crate::ccsds_unsegmented_time_code::time_code_preamble_field::time_code_preamble_field::TimeCodePreambleField;
 pub use crate::ccsds_unsegmented_time_code::time_specification_field::time_specification_field::TimeSpecificationField;
 
-use crate::ccsds_unsegmented_time_code::time_code_preamble_field_end;
+use core::unreachable;
+
+use crate::ccsds_unsegmented_time_code::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_LENGTH_MAXIMUM;
+use crate::ccsds_unsegmented_time_code::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM;
+use crate::time_code_field::time_code_preamble_field::TimeCodePreambleFieldExtension;
 
 /// CCSDS 301.0-B-4 - 3.2 CCSDS Unsegmented Time Code (CUC)
 pub struct CcsdsUnsegmentedTimeCode<'a> {
@@ -13,9 +17,18 @@ pub struct CcsdsUnsegmentedTimeCode<'a> {
 impl<'a> CcsdsUnsegmentedTimeCode<'a> {
     /// CCSDS 301.0-B-4 - 3.2 CCSDS Unsegmented Time Code (CUC)
     pub fn new(buffer: &'a [u8]) -> Result<Self, CcsdsUnsegmentedTimeCodeError> {
-        let time_code_preamble_field_end = match time_code_preamble_field_end(buffer) {
-            Ok(time_code_preamble_field_end) => time_code_preamble_field_end,
-            Err(ccsds_unsegmented_time_code_error) => return Err(ccsds_unsegmented_time_code_error),
+        if buffer.is_empty() {
+            return Err(CcsdsUnsegmentedTimeCodeError::InvalidLength);
+        }
+
+        let mut time_code_preamble_field_extension = 0u8;
+
+        time_code_preamble_field_extension |= (buffer[0] & 0b10000000) >> 7;
+
+        let time_code_preamble_field_end = match TimeCodePreambleFieldExtension::try_from(time_code_preamble_field_extension) {
+            Ok(TimeCodePreambleFieldExtension::NotExtended) => TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM,
+            Ok(TimeCodePreambleFieldExtension::Extended) => TIME_CODE_PREAMBLE_FIELD_LENGTH_MAXIMUM,
+            Err(_) => unreachable!(),
         };
 
         let (time_code_preamble_field_buffer, time_specification_field_buffer) = match buffer.split_at_checked(time_code_preamble_field_end) {
@@ -37,6 +50,15 @@ impl<'a> CcsdsUnsegmentedTimeCode<'a> {
             time_code_preamble_field,
             time_specification_field,
         })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.2 CCSDS Unsegmented Time Code (CUC)
+    pub fn validate(&self) -> Result<(), CcsdsUnsegmentedTimeCodeError> {
+        if let Err(time_code_preamble_field_error) = self.time_code_preamble_field.validate() {
+            return Err(CcsdsUnsegmentedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error));
+        }
+
+        Ok(())
     }
 }
 
@@ -75,9 +97,9 @@ mod test {
 
     #[test]
     fn rejects_invalid_time_code() {
-        assert_eq!(CcsdsUnsegmentedTimeCode::new(&[]).err(), Some(CcsdsUnsegmentedTimeCodeError::InvalidLength));
-        assert_eq!(CcsdsUnsegmentedTimeCode::new(&[0b1001_0000]).err(), Some(CcsdsUnsegmentedTimeCodeError::InvalidLength));
-        assert_eq!(CcsdsUnsegmentedTimeCode::new(&[0b0100_0000, 0x00]).err(), Some(CcsdsUnsegmentedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidTimeCodeIdentification)));
-        assert_eq!(CcsdsUnsegmentedTimeCode::new(&[0b0001_0000, 0x00, 0x00]).err(), Some(CcsdsUnsegmentedTimeCodeError::TimeSpecificationFieldError(TimeSpecificationFieldError::InvalidLength)));
+        assert_eq!(CcsdsUnsegmentedTimeCode::new(&[]).and_then(|view| view.validate()).err(), Some(CcsdsUnsegmentedTimeCodeError::InvalidLength));
+        assert_eq!(CcsdsUnsegmentedTimeCode::new(&[0b1001_0000]).and_then(|view| view.validate()).err(), Some(CcsdsUnsegmentedTimeCodeError::InvalidLength));
+        assert_eq!(CcsdsUnsegmentedTimeCode::new(&[0b0100_0000, 0x00]).and_then(|view| view.validate()).err(), Some(CcsdsUnsegmentedTimeCodeError::TimeCodePreambleFieldError(TimeCodePreambleFieldError::InvalidTimeCodeIdentification)));
+        assert_eq!(CcsdsUnsegmentedTimeCode::new(&[0b0001_0000, 0x00, 0x00]).and_then(|view| view.validate()).err(), Some(CcsdsUnsegmentedTimeCodeError::TimeSpecificationFieldError(TimeSpecificationFieldError::InvalidLength)));
     }
 }
