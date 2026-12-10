@@ -103,6 +103,10 @@ impl<'c> PacketReception<'c> {
             Err(space_packet_error) => return Err(PacketReceptionError::SpacePacketError(space_packet_error)),
         };
 
+        if let Err(space_packet_error) = space_packet.validate() {
+            return Err(PacketReceptionError::SpacePacketError(space_packet_error));
+        }
+
         let application_process_identifier = space_packet.packet_primary_header.packet_identification().application_process_identifier();
 
         let service_access_point = match self.service_access_points.iter_mut().find(|service_access_point| service_access_point.application_process_identifier() == application_process_identifier) {

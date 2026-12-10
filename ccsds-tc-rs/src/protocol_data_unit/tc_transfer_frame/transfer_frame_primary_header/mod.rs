@@ -140,75 +140,12 @@ impl TransferFrameType {
     }
 }
 
-/// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
-pub(crate) fn validate_transfer_frame_primary_header(buffer: &[u8]) -> Result<(), TransferFramePrimaryHeaderError> {
-    if buffer.len() != TRANSFER_FRAME_PRIMARY_HEADER_LENGTH {
-        return Err(TransferFramePrimaryHeaderError::InvalidLength);
-    }
-
-    if (buffer[0] & 0b1100_0000) >> 6 != TRANSFER_FRAME_VERSION_NUMBER_VERSION_1 {
-        return Err(TransferFramePrimaryHeaderError::InvalidTransferFrameVersionNumber);
-    }
-
-    if (buffer[0] & 0b0000_1100) >> 2 != RESERVED_SPARE {
-        return Err(TransferFramePrimaryHeaderError::InvalidReservedSpare);
-    }
-
-    if (buffer[0] & 0b0011_0000) >> 4 == 0b01 {
-        return Err(TransferFramePrimaryHeaderError::ReservedBypassFlagAndControlCommandFlag);
-    }
-
-    Ok(())
-}
-
-/// CCSDS 232.0-B-4 - 4.1.2.3.1 Bypass Flag
-pub(crate) fn bypass_flag(buffer: &[u8]) -> BypassFlag {
-    match BypassFlag::try_from((buffer[0] & 0b0010_0000) >> 5) {
-        Ok(bypass_flag) => bypass_flag,
-        Err(_) => unreachable!(),
-    }
-}
-
-/// CCSDS 232.0-B-4 - 4.1.2.3.2 Control Command Flag
-pub(crate) fn control_command_flag(buffer: &[u8]) -> ControlCommandFlag {
-    match ControlCommandFlag::try_from((buffer[0] & 0b0001_0000) >> 4) {
-        Ok(control_command_flag) => control_command_flag,
-        Err(_) => unreachable!(),
-    }
-}
-
-/// CCSDS 232.0-B-4 - 4.1.2.5 Spacecraft Identifier
-pub(crate) fn spacecraft_identifier(buffer: &[u8]) -> u16 {
-    let mut spacecraft_identifier = 0u16;
-
-    spacecraft_identifier |= ((buffer[0] & 0b0000_0011) as u16) << 8;
-    spacecraft_identifier |= buffer[1] as u16;
-
-    spacecraft_identifier
-}
-
-/// CCSDS 232.0-B-4 - 4.1.2.6 Virtual Channel Identifier
-pub(crate) fn virtual_channel_identifier(buffer: &[u8]) -> u8 {
-    (buffer[2] & 0b1111_1100) >> 2
-}
-
-/// CCSDS 232.0-B-4 - 4.1.2.7 Frame Length
-pub(crate) fn frame_length(buffer: &[u8]) -> u16 {
-    let mut frame_length = 0u16;
-
-    frame_length |= ((buffer[2] & 0b0000_0011) as u16) << 8;
-    frame_length |= buffer[3] as u16;
-
-    frame_length
-}
-
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::BypassFlag;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::ControlCommandFlag;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TransferFrameType;
-    use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::validate_transfer_frame_primary_header;
 
     #[test]
     fn interprets_bypass_and_control_command_flags() {
@@ -218,14 +155,5 @@ mod test {
         assert_eq!(TransferFrameType::new(BypassFlag::TypeB, ControlCommandFlag::TypeC), Ok(TransferFrameType::TypeBC));
         assert_eq!(TransferFrameType::TypeBC.bypass_flag(), BypassFlag::TypeB);
         assert_eq!(TransferFrameType::TypeBC.control_command_flag(), ControlCommandFlag::TypeC);
-    }
-
-    #[test]
-    fn rejects_invalid_headers() {
-        assert_eq!(validate_transfer_frame_primary_header(&[0u8; 4]), Err(TransferFramePrimaryHeaderError::InvalidLength));
-        assert_eq!(validate_transfer_frame_primary_header(&[0b0100_0000, 0, 0, 0, 0]), Err(TransferFramePrimaryHeaderError::InvalidTransferFrameVersionNumber));
-        assert_eq!(validate_transfer_frame_primary_header(&[0b0000_0100, 0, 0, 0, 0]), Err(TransferFramePrimaryHeaderError::InvalidReservedSpare));
-        assert_eq!(validate_transfer_frame_primary_header(&[0b0001_0000, 0, 0, 0, 0]), Err(TransferFramePrimaryHeaderError::ReservedBypassFlagAndControlCommandFlag));
-        assert_eq!(validate_transfer_frame_primary_header(&[0b0011_0011, 0xFF, 0xFF, 0xFF, 0xFF]), Ok(()));
     }
 }

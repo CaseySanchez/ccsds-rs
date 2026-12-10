@@ -1,5 +1,6 @@
 use core::unreachable;
 
+use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::APPLICATION_PROCESS_IDENTIFIER_IDLE;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PACKET_IDENTIFICATION_LENGTH;
 
 pub use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PacketIdentificationError;
@@ -19,6 +20,15 @@ impl<'a> PacketIdentification<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
+    pub fn validate(&self) -> Result<(), PacketIdentificationError> {
+        if self.application_process_identifier() == APPLICATION_PROCESS_IDENTIFIER_IDLE && self.secondary_header_flag() == SecondaryHeaderFlag::Present {
+            return Err(PacketIdentificationError::IdlePacketSecondaryHeader);
+        }
+
+        Ok(())
     }
 
     /// CCSDS 133.0-B-2 - 4.1.3.3.2 Packet Type
@@ -58,6 +68,7 @@ impl<'a> PacketIdentification<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PacketIdentificationError;
     use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::packet_identification::PacketIdentification;
     use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::packet_identification::PacketType;
     use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::packet_identification::SecondaryHeaderFlag;
@@ -104,5 +115,21 @@ mod test {
         let buffer = [0u8; 3];
 
         assert!(PacketIdentification::new(&buffer).is_err());
+    }
+
+    #[test]
+    fn validates_idle_packet_secondary_header_flag() {
+        let cases = [
+            ([0b0000_0111, 0b1111_1111], Ok(())),
+            ([0b0000_1111, 0b1111_1111], Err(PacketIdentificationError::IdlePacketSecondaryHeader)),
+            ([0b0000_1111, 0b1111_1110], Ok(())),
+        ];
+
+        for (buffer, expected) in cases {
+            match PacketIdentification::new(&buffer) {
+                Ok(packet_identification) => assert_eq!(packet_identification.validate(), expected),
+                Err(_) => panic!("invalid packet identification length"),
+            }
+        }
     }
 }

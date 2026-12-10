@@ -1,4 +1,7 @@
-use crate::protocol_data_unit::communications_link_control_word::validate_communications_link_control_word;
+use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH;
+use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_LINK_CONTROL_WORD_VERSION_NUMBER;
+use crate::protocol_data_unit::communications_link_control_word::CONTROL_WORD_TYPE;
+use crate::protocol_data_unit::communications_link_control_word::RESERVED_SPARE;
 
 pub use crate::protocol_data_unit::communications_link_control_word::CommunicationsLinkControlWordError;
 
@@ -10,11 +13,28 @@ pub struct CommunicationsLinkControlWord<'a> {
 impl<'a> CommunicationsLinkControlWord<'a> {
     /// CCSDS 232.0-B-4 - 4.2.1.1 General
     pub fn new(buffer: &'a [u8]) -> Result<Self, CommunicationsLinkControlWordError> {
-        if let Err(communications_link_control_word_error) = validate_communications_link_control_word(buffer) {
-            return Err(communications_link_control_word_error);
+        if buffer.len() != COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH {
+            return Err(CommunicationsLinkControlWordError::InvalidLength);
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
+    pub fn validate(&self) -> Result<(), CommunicationsLinkControlWordError> {
+        if self.control_word_type() != CONTROL_WORD_TYPE {
+            return Err(CommunicationsLinkControlWordError::InvalidControlWordType);
+        }
+
+        if self.communications_link_control_word_version_number() != COMMUNICATIONS_LINK_CONTROL_WORD_VERSION_NUMBER {
+            return Err(CommunicationsLinkControlWordError::InvalidCommunicationsLinkControlWordVersionNumber);
+        }
+
+        if self.buffer[1] & 0b0000_0011 != RESERVED_SPARE || self.buffer[2] & 0b0000_0001 != 0 {
+            return Err(CommunicationsLinkControlWordError::InvalidReservedSpare);
+        }
+
+        Ok(())
     }
 
     /// CCSDS 232.0-B-4 - 4.2.1.2 Control Word Type
@@ -107,7 +127,25 @@ mod test {
     }
 
     #[test]
-    fn rejects_invalid_control_word_type() {
-        assert!(matches!(CommunicationsLinkControlWord::new(&[0x80, 0, 0, 0]), Err(CommunicationsLinkControlWordError::InvalidControlWordType)));
+    fn rejects_invalid_length() {
+        assert!(matches!(CommunicationsLinkControlWord::new(&[0x01, 0x00, 0x00]), Err(CommunicationsLinkControlWordError::InvalidLength)));
+    }
+
+    #[test]
+    fn validates_fields() {
+        let cases = [
+            ([0x01, 0x00, 0x00, 0x00], Ok(())),
+            ([0x81, 0x00, 0x00, 0x00], Err(CommunicationsLinkControlWordError::InvalidControlWordType)),
+            ([0x21, 0x00, 0x00, 0x00], Err(CommunicationsLinkControlWordError::InvalidCommunicationsLinkControlWordVersionNumber)),
+            ([0x01, 0x01, 0x00, 0x00], Err(CommunicationsLinkControlWordError::InvalidReservedSpare)),
+            ([0x01, 0x00, 0x01, 0x00], Err(CommunicationsLinkControlWordError::InvalidReservedSpare)),
+        ];
+
+        for (buffer, expected) in cases {
+            match CommunicationsLinkControlWord::new(&buffer) {
+                Ok(communications_link_control_word) => assert_eq!(communications_link_control_word.validate(), expected),
+                Err(_) => panic!("invalid communications link control word length"),
+            }
+        }
     }
 }

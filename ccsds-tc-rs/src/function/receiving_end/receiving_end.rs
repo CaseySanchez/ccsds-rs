@@ -331,7 +331,7 @@ mod test {
     use crate::function::virtual_channel_demultiplexing_function::virtual_channel_demultiplexing_function::VirtualChannelDemultiplexingFunction;
     use crate::function::virtual_channel_reception_function::VirtualChannelReceptionFunctionError;
     use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::FRAME_ERROR_CONTROL_FIELD_LENGTH;
-    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_encoding_procedure;
+    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_mut::FrameErrorControlFieldMut;
     use crate::service::ServiceType;
     use crate::service::test::TestParameters;
     use crate::service::test::global_virtual_channel_identifier;
@@ -472,9 +472,13 @@ mod test {
 
         let protected_start = second_transfer_frame_start;
         let protected_end = second_frame_error_control_field_start;
-        let frame_error_control_field = frame_error_control_field_encoding_procedure(&tampered.buffer[protected_start..protected_end]);
+        let protected_length = protected_end - protected_start;
+        let (protected, frame_error_control_field) = tampered.buffer[protected_start..second_frame_error_control_field_end].split_at_mut(protected_length);
 
-        tampered.buffer[second_frame_error_control_field_start..second_frame_error_control_field_end].copy_from_slice(&frame_error_control_field.to_be_bytes());
+        match FrameErrorControlFieldMut::new(frame_error_control_field) {
+            Ok(mut frame_error_control_field) => frame_error_control_field.frame_error_control_field_encoding_procedure(protected),
+            Err(_) => panic!("invalid frame error control field"),
+        }
 
         assert_eq!(receiving_end.receive_sync(&mut corrupted.buffer[received_start..received_end], &mut recorder), Ok(()));
         assert_eq!(recorder.count, 1);

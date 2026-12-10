@@ -77,6 +77,10 @@ impl<'c, 'b> MasterChannelMultiplexingFunction<'c, 'b> {
             Err(tc_transfer_frame_error) => return Err(MasterChannelMultiplexingFunctionError::TcTransferFrameError(tc_transfer_frame_error)),
         };
 
+        if let Err(tc_transfer_frame_error) = tc_transfer_frame.validate() {
+            return Err(MasterChannelMultiplexingFunctionError::TcTransferFrameError(tc_transfer_frame_error));
+        }
+
         let master_channel_identifier = MasterChannelIdentifier {
             transfer_frame_version_number: tc_transfer_frame.transfer_frame_primary_header.transfer_frame_version_number(),
             spacecraft_identifier: tc_transfer_frame.transfer_frame_primary_header.spacecraft_identifier(),
@@ -111,10 +115,16 @@ mod test {
     use crate::function::test::block_on;
     use crate::function::test::transfer_frames;
     use crate::function::test::virtual_channel_frame;
-    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_decoding_procedure;
     use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrame;
     use crate::service::MasterChannelIdentifier;
     use crate::service::master_channel_frame_service::master_channel_frame_request::MasterChannelFrameRequest;
+
+    fn frame_error_control_field_decoding_procedure(transfer_frame: &[u8]) -> u16 {
+        match TcTransferFrame::new(transfer_frame, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.frame_error_control_field_decoding_procedure(),
+            Err(_) => panic!("invalid tc transfer frame"),
+        }
+    }
 
     fn all_frames_generation() -> AllFramesGenerationFunction<'static> {
         match AllFramesGenerationFunction::new::<Infallible>(physical_channel(true)) {

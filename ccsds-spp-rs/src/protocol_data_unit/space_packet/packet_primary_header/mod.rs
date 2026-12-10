@@ -4,12 +4,15 @@ pub mod packet_sequence_control;
 pub mod packet_primary_header;
 pub mod packet_primary_header_mut;
 
+use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PacketIdentificationError;
+
 pub const PACKET_PRIMARY_HEADER_LENGTH: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PacketPrimaryHeaderError {
     InvalidLength,
     InvalidPacketVersionNumber,
+    PacketIdentificationError(PacketIdentificationError),
 }
 
 pub const PACKET_VERSION_NUMBER_VERSION_1: u8 = 0b000;

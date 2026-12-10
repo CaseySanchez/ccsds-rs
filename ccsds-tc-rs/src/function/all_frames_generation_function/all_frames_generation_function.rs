@@ -4,7 +4,7 @@ use ccsds_io_rs::sync_sender::SyncSender;
 use crate::function::ChannelCodingRequest;
 use crate::function::managed_parameters::PhysicalChannelManagedParameters;
 use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::FRAME_ERROR_CONTROL_FIELD_LENGTH;
-use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_encoding_procedure;
+use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_mut::FrameErrorControlFieldMut;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
 
 pub use crate::function::all_frames_generation_function::AllFramesGenerationFunctionError;
@@ -74,13 +74,19 @@ impl<'c> AllFramesGenerationFunction<'c> {
         }
 
         if self.physical_channel.presence_of_frame_error_control {
-            let frame_error_control_field_end = transfer_frame.len();
-            let frame_error_control_field_start = frame_error_control_field_end - FRAME_ERROR_CONTROL_FIELD_LENGTH;
-            let encoded_start = 0usize;
-            let encoded_end = frame_error_control_field_start;
-            let frame_error_control_field = frame_error_control_field_encoding_procedure(&transfer_frame[encoded_start..encoded_end]);
+            let frame_error_control_field_start = transfer_frame.len() - FRAME_ERROR_CONTROL_FIELD_LENGTH;
 
-            transfer_frame[frame_error_control_field_start..frame_error_control_field_end].copy_from_slice(&frame_error_control_field.to_be_bytes());
+            let (encoded, frame_error_control_field) = match transfer_frame.split_at_mut_checked(frame_error_control_field_start) {
+                Some(buffers) => buffers,
+                None => return Err(AllFramesGenerationFunctionError::InvalidTransferFrameLength),
+            };
+
+            let mut frame_error_control_field = match FrameErrorControlFieldMut::new(frame_error_control_field) {
+                Ok(frame_error_control_field) => frame_error_control_field,
+                Err(_) => return Err(AllFramesGenerationFunctionError::InvalidTransferFrameLength),
+            };
+
+            frame_error_control_field.frame_error_control_field_encoding_procedure(encoded);
         }
 
         Ok(())
@@ -104,7 +110,14 @@ mod test {
     use crate::function::all_frames_generation_function::all_frames_generation_function::AllFramesGenerationFunctionError;
     use crate::function::managed_parameters::ManagedParametersError;
     use crate::function::managed_parameters::test::physical_channel;
-    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_decoding_procedure;
+    use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrame;
+
+    fn frame_error_control_field_decoding_procedure(transfer_frame: &[u8]) -> u16 {
+        match TcTransferFrame::new(transfer_frame, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.frame_error_control_field_decoding_procedure(),
+            Err(_) => panic!("invalid tc transfer frame"),
+        }
+    }
 
     #[derive(Default)]
     struct RecordingSender {

@@ -1,7 +1,7 @@
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::TRANSFER_FRAME_DATA_FIELD_MAXIMUM_LENGTH;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::control_command::ControlCommand;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::frame_data_unit_mut::FrameDataUnitMut;
-use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::transfer_frame_data_field::TransferFrameDataField;
+use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::frame_data_unit::FrameDataUnit;
 
 pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::TransferFrameDataFieldError;
 
@@ -20,9 +20,20 @@ impl<'a> TransferFrameDataFieldMut<'a> {
         Ok(Self { buffer })
     }
 
-    /// CCSDS 232.0-B-4 - 4.1.3 Transfer Frame Data Field
-    pub fn transfer_frame_data_field(&self) -> TransferFrameDataField<'_> {
-        TransferFrameDataField { buffer: self.buffer }
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn frame_data_unit(&self, presence_of_segment_header: bool) -> Result<FrameDataUnit<'_>, TransferFrameDataFieldError> {
+        match FrameDataUnit::new(self.buffer, presence_of_segment_header) {
+            Ok(frame_data_unit) => Ok(frame_data_unit),
+            Err(frame_data_unit_error) => Err(TransferFrameDataFieldError::FrameDataUnitError(frame_data_unit_error)),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.3 Control Commands
+    pub fn control_command(&self) -> Result<ControlCommand, TransferFrameDataFieldError> {
+        match ControlCommand::decode(self.buffer) {
+            Ok(control_command) => Ok(control_command),
+            Err(control_command_error) => Err(TransferFrameDataFieldError::ControlCommandError(control_command_error)),
+        }
     }
 
     /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
@@ -63,7 +74,7 @@ mod test {
 
         assert_eq!(transfer_frame_data_field.set_control_command(ControlCommand::Unlock), Err(TransferFrameDataFieldError::InvalidLength));
         assert_eq!(transfer_frame_data_field.set_control_command(ControlCommand::SetReceiverFrameSequenceNumber(9)), Ok(()));
-        assert_eq!(transfer_frame_data_field.transfer_frame_data_field().control_command(), Ok(ControlCommand::SetReceiverFrameSequenceNumber(9)));
+        assert_eq!(transfer_frame_data_field.control_command(), Ok(ControlCommand::SetReceiverFrameSequenceNumber(9)));
     }
 
     #[test]
@@ -81,5 +92,20 @@ mod test {
         }
 
         assert_eq!(buffer, [1, 2]);
+    }
+
+    #[test]
+    fn reads_frame_data_unit_and_validates() {
+        let mut buffer = [0b1100_0101, 0xAA];
+
+        let transfer_frame_data_field = match TransferFrameDataFieldMut::new(&mut buffer) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field,
+            Err(_) => panic!("invalid transfer frame data field"),
+        };
+
+        match transfer_frame_data_field.frame_data_unit(true) {
+            Ok(frame_data_unit) => assert_eq!(frame_data_unit.user_data, &[0xAA]),
+            Err(_) => panic!("invalid frame data unit"),
+        }
     }
 }

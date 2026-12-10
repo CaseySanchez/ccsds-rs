@@ -80,6 +80,10 @@ impl<'c, 'b> VirtualChannelMultiplexingFunction<'c, 'b> {
             Err(tc_transfer_frame_error) => return Err(VirtualChannelMultiplexingFunctionError::TcTransferFrameError(tc_transfer_frame_error)),
         };
 
+        if let Err(tc_transfer_frame_error) = tc_transfer_frame.validate() {
+            return Err(VirtualChannelMultiplexingFunctionError::TcTransferFrameError(tc_transfer_frame_error));
+        }
+
         let global_virtual_channel_identifier = virtual_channel_frame_request.global_virtual_channel_identifier;
 
         if GlobalVirtualChannelIdentifier::from_transfer_frame_primary_header(&tc_transfer_frame.transfer_frame_primary_header) != global_virtual_channel_identifier || global_virtual_channel_identifier.master_channel_identifier.transfer_frame_version_number != self.all_frames_generation.physical_channel.transfer_frame_version_number {
@@ -117,10 +121,16 @@ mod test {
     use crate::function::test::virtual_channel_frame;
     use crate::function::virtual_channel_multiplexing_function::VirtualChannelMultiplexingFunctionError;
     use crate::function::virtual_channel_multiplexing_function::virtual_channel_multiplexing_function::VirtualChannelMultiplexingFunction;
-    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_decoding_procedure;
     use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrame;
     use crate::service::test::global_virtual_channel_identifier;
     use crate::service::virtual_channel_frame_service::virtual_channel_frame_request::VirtualChannelFrameRequest;
+
+    fn frame_error_control_field_decoding_procedure(transfer_frame: &[u8]) -> u16 {
+        match TcTransferFrame::new(transfer_frame, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.frame_error_control_field_decoding_procedure(),
+            Err(_) => panic!("invalid tc transfer frame"),
+        }
+    }
 
     fn all_frames_generation() -> AllFramesGenerationFunction<'static> {
         match AllFramesGenerationFunction::new::<Infallible>(physical_channel(true)) {

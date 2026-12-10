@@ -1,5 +1,6 @@
 use core::unreachable;
 
+use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::APPLICATION_PROCESS_IDENTIFIER_IDLE;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PACKET_IDENTIFICATION_LENGTH;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::APPLICATION_PROCESS_IDENTIFIER_MAXIMUM;
 
@@ -20,6 +21,15 @@ impl<'a> PacketIdentificationMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
+    pub fn validate(&self) -> Result<(), PacketIdentificationError> {
+        if self.application_process_identifier() == APPLICATION_PROCESS_IDENTIFIER_IDLE && self.secondary_header_flag() == SecondaryHeaderFlag::Present {
+            return Err(PacketIdentificationError::IdlePacketSecondaryHeader);
+        }
+
+        Ok(())
     }
 
     /// CCSDS 133.0-B-2 - 4.1.3.3.2 Packet Type
@@ -134,5 +144,21 @@ mod test {
 
         assert_eq!(packet_identification.set_application_process_identifier(0x800), Err(PacketIdentificationError::InvalidApplicationProcessIdentifier));
         assert_eq!(buffer, [0b0000_0000, 0b0000_0000]);
+    }
+
+    #[test]
+    fn validates_idle_packet_secondary_header_flag() {
+        let cases = [
+            ([0b0000_0111, 0b1111_1111], Ok(())),
+            ([0b0000_1111, 0b1111_1111], Err(PacketIdentificationError::IdlePacketSecondaryHeader)),
+            ([0b0000_1111, 0b1111_1110], Ok(())),
+        ];
+
+        for (mut buffer, expected) in cases {
+            match PacketIdentificationMut::new(&mut buffer) {
+                Ok(packet_identification) => assert_eq!(packet_identification.validate(), expected),
+                Err(_) => panic!("invalid packet identification length"),
+            }
+        }
     }
 }

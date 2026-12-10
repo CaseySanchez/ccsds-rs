@@ -23,6 +23,7 @@ use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header:
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header_mut::TransferFramePrimaryHeaderMut;
 use crate::service::GlobalMultiplexerAccessPointIdentifier;
 use crate::service::GlobalVirtualChannelIdentifier;
+use crate::service::MasterChannelIdentifier;
 use crate::service::ServiceType;
 use crate::service::TcSpaceDataLinkProtocolParameters;
 use crate::service::communications_operation_procedure_management_service::directive_request::DirectiveRequest;
@@ -492,6 +493,10 @@ where
             Err(tc_transfer_frame_error) => return Err(VirtualChannelGenerationFunctionError::TcTransferFrameError(tc_transfer_frame_error)),
         };
 
+        if let Err(tc_transfer_frame_error) = tc_transfer_frame.validate() {
+            return Err(VirtualChannelGenerationFunctionError::TcTransferFrameError(tc_transfer_frame_error));
+        }
+
         let frame_sequence_number = match self.frame_operation_procedure.frame_operation_procedure(&tc_transfer_frame, service_data_unit_identifier) {
             Ok(Some(frame_sequence_number)) => frame_sequence_number,
             Ok(None) => return Ok(None),
@@ -510,7 +515,12 @@ where
             return Err(VirtualChannelGenerationFunctionError::TransferFrameBufferTooSmall);
         }
 
-        if let Err(tc_transfer_frame_error) = TcTransferFrame::new(transfer_frame, self.all_frames_generation.physical_channel.presence_of_frame_error_control) {
+        let tc_transfer_frame = match TcTransferFrame::new(transfer_frame, self.all_frames_generation.physical_channel.presence_of_frame_error_control) {
+            Ok(tc_transfer_frame) => tc_transfer_frame,
+            Err(tc_transfer_frame_error) => return Err(VirtualChannelGenerationFunctionError::TcTransferFrameError(tc_transfer_frame_error)),
+        };
+
+        if let Err(tc_transfer_frame_error) = tc_transfer_frame.validate() {
             return Err(VirtualChannelGenerationFunctionError::TcTransferFrameError(tc_transfer_frame_error));
         }
 
@@ -538,9 +548,17 @@ where
 
         transfer_frame_primary_header.set_frame_sequence_number(frame_sequence_number);
 
-        let transfer_frame_primary_header = transfer_frame_primary_header.transfer_frame_primary_header();
-        let global_virtual_channel_identifier = GlobalVirtualChannelIdentifier::from_transfer_frame_primary_header(&transfer_frame_primary_header);
-        let transfer_frame_type = transfer_frame_primary_header.transfer_frame_type();
+        let global_virtual_channel_identifier = GlobalVirtualChannelIdentifier {
+            master_channel_identifier: MasterChannelIdentifier {
+                transfer_frame_version_number: transfer_frame_primary_header.transfer_frame_version_number(),
+                spacecraft_identifier: transfer_frame_primary_header.spacecraft_identifier(),
+            },
+            virtual_channel_identifier: transfer_frame_primary_header.virtual_channel_identifier(),
+        };
+        let transfer_frame_type = match transfer_frame_primary_header.transfer_frame_type() {
+            Ok(transfer_frame_type) => transfer_frame_type,
+            Err(transfer_frame_primary_header_error) => return Err(VirtualChannelGenerationFunctionError::TransferFramePrimaryHeaderError(transfer_frame_primary_header_error)),
+        };
 
         let virtual_channel = match self.virtual_channel(&global_virtual_channel_identifier) {
             Some(virtual_channel) => virtual_channel,
@@ -628,7 +646,6 @@ mod test {
     use crate::function::virtual_channel_generation_function::SegmentHeaderParameters;
     use crate::function::virtual_channel_generation_function::VirtualChannelGenerationFunctionError;
     use crate::function::virtual_channel_generation_function::virtual_channel_generation_function::VirtualChannelGenerationFunction;
-    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_decoding_procedure;
     use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrame;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::control_command::ControlCommand;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::SequenceFlags;
@@ -641,6 +658,13 @@ mod test {
     use crate::service::test::global_virtual_channel_identifier;
     use crate::service::virtual_channel_access_service::virtual_channel_access_request::VirtualChannelAccessRequest;
     use crate::service_data_unit::virtual_channel_access_service_data_unit::virtual_channel_access_service_data_unit::VirtualChannelAccessServiceDataUnit;
+
+    fn frame_error_control_field_decoding_procedure(transfer_frame: &[u8]) -> u16 {
+        match TcTransferFrame::new(transfer_frame, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.frame_error_control_field_decoding_procedure(),
+            Err(_) => panic!("invalid tc transfer frame"),
+        }
+    }
 
     struct TruncatingSecurity;
 
@@ -750,7 +774,7 @@ mod test {
                 Err(tc_transfer_frame_error) => panic!("{:?}", tc_transfer_frame_error),
             };
 
-            assert_eq!(tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type(), transfer_frame_type);
+            assert_eq!(tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type(), Ok(transfer_frame_type));
             assert_eq!(tc_transfer_frame.transfer_frame_primary_header.virtual_channel_identifier(), virtual_channel_identifier);
             assert_eq!(tc_transfer_frame.transfer_frame_primary_header.frame_sequence_number(), frame_sequence_number);
             assert_eq!(&transfer_frame[prefix_start..prefix_end], &prefix[prefix_start..prefix_end]);
@@ -841,7 +865,7 @@ mod test {
                 Err(tc_transfer_frame_error) => panic!("{:?}", tc_transfer_frame_error),
             };
 
-            assert_eq!(tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type(), TransferFrameType::TypeBC);
+            assert_eq!(tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type(), Ok(TransferFrameType::TypeBC));
             assert_eq!(tc_transfer_frame.transfer_frame_data_field.control_command(), Ok(ControlCommand::Unlock));
         }
     }

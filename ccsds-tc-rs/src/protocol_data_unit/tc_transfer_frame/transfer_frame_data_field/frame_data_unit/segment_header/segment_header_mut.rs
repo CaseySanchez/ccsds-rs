@@ -1,6 +1,5 @@
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::MULTIPLEXER_ACCESS_POINT_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::SEGMENT_HEADER_LENGTH;
-use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::segment_header::SegmentHeader;
 
 pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::SegmentHeaderError;
 pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::SequenceFlags;
@@ -20,9 +19,17 @@ impl<'a> SegmentHeaderMut<'a> {
         Ok(Self { buffer })
     }
 
-    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
-    pub fn segment_header(&self) -> SegmentHeader<'_> {
-        SegmentHeader { buffer: self.buffer }
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2.2 Sequence Flags
+    pub fn sequence_flags(&self) -> SequenceFlags {
+        match SequenceFlags::try_from((self.buffer[0] & 0b1100_0000) >> 6) {
+            Ok(sequence_flags) => sequence_flags,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2.3 Multiplexer Access Point Identifier
+    pub fn multiplexer_access_point_identifier(&self) -> u8 {
+        self.buffer[0] & 0b0011_1111
     }
 
     /// CCSDS 232.0-B-4 - 4.1.3.2.2.2 Sequence Flags
@@ -65,7 +72,8 @@ mod test {
 
         assert_eq!(segment_header.set_multiplexer_access_point_identifier(0b10_1010), Ok(()));
         assert_eq!(segment_header.set_multiplexer_access_point_identifier(64), Err(SegmentHeaderError::InvalidMultiplexerAccessPointIdentifier));
-        assert_eq!(segment_header.segment_header().sequence_flags(), SequenceFlags::LastPortion);
+        assert_eq!(segment_header.sequence_flags(), SequenceFlags::LastPortion);
+        assert_eq!(segment_header.multiplexer_access_point_identifier(), 0b10_1010);
         assert_eq!(buffer, [0b1010_1010]);
     }
 }

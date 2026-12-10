@@ -1,5 +1,3 @@
-use crate::service_data_unit::virtual_channel_access_service_data_unit::virtual_channel_access_service_data_unit::VirtualChannelAccessServiceDataUnit;
-
 /// CCSDS 232.0-B-4 - 3.2.4 Virtual Channel Access Service Data Unit (VCA_SDU)
 pub struct VirtualChannelAccessServiceDataUnitMut<'a> {
     pub buffer: &'a mut [u8],
@@ -9,11 +7,6 @@ impl<'a> VirtualChannelAccessServiceDataUnitMut<'a> {
     /// CCSDS 232.0-B-4 - 3.2.4 Virtual Channel Access Service Data Unit (VCA_SDU)
     pub fn new(buffer: &'a mut [u8]) -> Self {
         Self { buffer }
-    }
-
-    /// CCSDS 232.0-B-4 - 3.2.4 Virtual Channel Access Service Data Unit (VCA_SDU)
-    pub fn virtual_channel_access_service_data_unit(&self) -> VirtualChannelAccessServiceDataUnit<'_> {
-        VirtualChannelAccessServiceDataUnit { buffer: self.buffer }
     }
 }
 
@@ -28,6 +21,6 @@ mod test {
 
         virtual_channel_access_service_data_unit.buffer.copy_from_slice(&[0xBE, 0xEF]);
 
-        assert_eq!(virtual_channel_access_service_data_unit.virtual_channel_access_service_data_unit().buffer, &[0xBE, 0xEF]);
+        assert_eq!(virtual_channel_access_service_data_unit.buffer, &[0xBE, 0xEF]);
     }
 }

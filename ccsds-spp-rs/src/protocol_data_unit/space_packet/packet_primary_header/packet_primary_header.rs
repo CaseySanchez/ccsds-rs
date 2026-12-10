@@ -24,6 +24,19 @@ impl<'a> PacketPrimaryHeader<'a> {
         Ok(Self { buffer })
     }
 
+    /// CCSDS 133.0-B-2 - 4.1.3 Packet Primary Header
+    pub fn validate(&self) -> Result<(), PacketPrimaryHeaderError> {
+        if self.packet_version_number() != PacketVersionNumber::Version1 {
+            return Err(PacketPrimaryHeaderError::InvalidPacketVersionNumber);
+        }
+
+        if let Err(packet_identification_error) = self.packet_identification().validate() {
+            return Err(PacketPrimaryHeaderError::PacketIdentificationError(packet_identification_error));
+        }
+
+        Ok(())
+    }
+
     /// CCSDS 133.0-B-2 - 4.1.3.2 Packet Version Number
     pub fn packet_version_number(&self) -> PacketVersionNumber {
         let mut packet_version_number = 0u8;
@@ -62,6 +75,8 @@ impl<'a> PacketPrimaryHeader<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::space_packet::packet_primary_header::PacketPrimaryHeaderError;
+    use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PacketIdentificationError;
     use crate::protocol_data_unit::space_packet::packet_primary_header::packet_primary_header::PacketPrimaryHeader;
     use crate::protocol_data_unit::space_packet::packet_primary_header::packet_primary_header::PacketVersionNumber;
 
@@ -116,5 +131,21 @@ mod test {
         let buffer = [0u8; 7];
 
         assert!(PacketPrimaryHeader::new(&buffer).is_err());
+    }
+
+    #[test]
+    fn validates_fields() {
+        let cases = [
+            ([0x01, 0x23, 0xC0, 0x00, 0x00, 0x00], Ok(())),
+            ([0x21, 0x23, 0xC0, 0x00, 0x00, 0x00], Err(PacketPrimaryHeaderError::InvalidPacketVersionNumber)),
+            ([0x0F, 0xFF, 0xC0, 0x00, 0x00, 0x00], Err(PacketPrimaryHeaderError::PacketIdentificationError(PacketIdentificationError::IdlePacketSecondaryHeader))),
+        ];
+
+        for (buffer, expected) in cases {
+            match PacketPrimaryHeader::new(&buffer) {
+                Ok(packet_primary_header) => assert_eq!(packet_primary_header.validate(), expected),
+                Err(_) => panic!("invalid primary header length"),
+            }
+        }
     }
 }

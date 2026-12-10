@@ -5,6 +5,7 @@ use crate::function::managed_parameters::PhysicalChannelManagedParameters;
 use crate::function::managed_parameters::PresenceOfSegmentHeader;
 use crate::function::managed_parameters::VirtualChannelManagedParameters;
 use crate::function::virtual_channel_generation_function::SegmentHeaderParameters;
+use crate::protocol_data_unit::tc_transfer_frame::TcTransferFrameError;
 use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::FRAME_ERROR_CONTROL_FIELD_LENGTH;
 use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrame;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::SEGMENT_HEADER_LENGTH;
@@ -66,6 +67,10 @@ where
                 Err(tc_transfer_frame_error) => return Err(VirtualChannelReceptionFunctionError::TcTransferFrameError(tc_transfer_frame_error)),
             };
 
+            if let Err(tc_transfer_frame_error) = tc_transfer_frame.validate() {
+                return Err(VirtualChannelReceptionFunctionError::TcTransferFrameError(tc_transfer_frame_error));
+            }
+
             let global_virtual_channel_identifier = GlobalVirtualChannelIdentifier::from_transfer_frame_primary_header(&tc_transfer_frame.transfer_frame_primary_header);
 
             let virtual_channel = match virtual_channels.iter().find(|virtual_channel| virtual_channel.matches(&global_virtual_channel_identifier)) {
@@ -78,7 +83,10 @@ where
                 Err(frame_acceptance_and_reporting_mechanism_error) => return Err(VirtualChannelReceptionFunctionError::FrameAcceptanceAndReportingMechanismError(frame_acceptance_and_reporting_mechanism_error)),
             };
 
-            let transfer_frame_type = tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type();
+            let transfer_frame_type = match tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type() {
+                Ok(transfer_frame_type) => transfer_frame_type,
+                Err(transfer_frame_primary_header_error) => return Err(VirtualChannelReceptionFunctionError::TcTransferFrameError(TcTransferFrameError::TransferFramePrimaryHeaderError(transfer_frame_primary_header_error))),
+            };
             let presence_of_segment_header = matches!(virtual_channel.presence_of_segment_header, PresenceOfSegmentHeader::Present { .. });
 
             let segment_header = if presence_of_segment_header && transfer_frame_type != TransferFrameType::TypeBC {

@@ -1,7 +1,11 @@
 use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field::FrameErrorControlField;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::transfer_frame_data_field::TransferFrameDataField;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header::TransferFramePrimaryHeader;
-use crate::protocol_data_unit::tc_transfer_frame::validate_tc_transfer_frame;
+use crate::protocol_data_unit::tc_transfer_frame::TC_TRANSFER_FRAME_MAXIMUM_LENGTH;
+use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::FRAME_ERROR_CONTROL_FIELD_LENGTH;
+use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::GENERATING_POLYNOMIAL;
+use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::PRESETTING_POLYNOMIAL;
 
 pub use crate::protocol_data_unit::tc_transfer_frame::TcTransferFrameError;
 
@@ -16,17 +20,18 @@ pub struct TcTransferFrame<'a> {
 impl<'a> TcTransferFrame<'a> {
     /// CCSDS 232.0-B-4 - 4.1.1 TC Transfer Frame
     pub fn new(buffer: &'a [u8], presence_of_frame_error_control_field: bool) -> Result<Self, TcTransferFrameError> {
-        let tc_transfer_frame_layout = match validate_tc_transfer_frame(buffer, presence_of_frame_error_control_field) {
-            Ok(tc_transfer_frame_layout) => tc_transfer_frame_layout,
-            Err(tc_transfer_frame_error) => return Err(tc_transfer_frame_error),
-        };
+        let frame_error_control_field_length = if presence_of_frame_error_control_field { FRAME_ERROR_CONTROL_FIELD_LENGTH } else { 0 };
 
-        let transfer_frame_primary_header_start = tc_transfer_frame_layout.transfer_frame_primary_header_start;
-        let transfer_frame_primary_header_end = tc_transfer_frame_layout.transfer_frame_primary_header_end;
-        let transfer_frame_data_field_start = tc_transfer_frame_layout.transfer_frame_data_field_start;
-        let transfer_frame_data_field_end = tc_transfer_frame_layout.transfer_frame_data_field_end;
-        let frame_error_control_field_start = tc_transfer_frame_layout.frame_error_control_field_start;
-        let frame_error_control_field_end = tc_transfer_frame_layout.frame_error_control_field_end;
+        if buffer.len() < TRANSFER_FRAME_PRIMARY_HEADER_LENGTH + frame_error_control_field_length || buffer.len() > TC_TRANSFER_FRAME_MAXIMUM_LENGTH {
+            return Err(TcTransferFrameError::InvalidLength);
+        }
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_data_field_start = transfer_frame_primary_header_end;
+        let transfer_frame_data_field_end = buffer.len() - frame_error_control_field_length;
+        let frame_error_control_field_start = transfer_frame_data_field_end;
+        let frame_error_control_field_end = frame_error_control_field_start + frame_error_control_field_length;
 
         let transfer_frame_primary_header = match TransferFramePrimaryHeader::new(&buffer[transfer_frame_primary_header_start..transfer_frame_primary_header_end]) {
             Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
@@ -49,10 +54,43 @@ impl<'a> TcTransferFrame<'a> {
 
         Ok(Self { buffer, transfer_frame_primary_header, transfer_frame_data_field, frame_error_control_field })
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.1 TC Transfer Frame
+    pub fn validate(&self) -> Result<(), TcTransferFrameError> {
+        if let Err(transfer_frame_primary_header_error) = self.transfer_frame_primary_header.validate() {
+            return Err(TcTransferFrameError::TransferFramePrimaryHeaderError(transfer_frame_primary_header_error));
+        }
+
+        if usize::from(self.transfer_frame_primary_header.frame_length()) + 1 != self.buffer.len() {
+            return Err(TcTransferFrameError::InvalidFrameLength);
+        }
+
+        Ok(())
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.4.3 Frame Error Control Field Decoding Procedure
+    pub fn frame_error_control_field_decoding_procedure(&self) -> u16 {
+        let mut shift_register = PRESETTING_POLYNOMIAL;
+
+        for octet in self.buffer {
+            shift_register ^= (*octet as u16) << 8;
+
+            for _ in 0..8 {
+                if shift_register & 0x8000 != 0 {
+                    shift_register = (shift_register << 1) ^ GENERATING_POLYNOMIAL;
+                } else {
+                    shift_register <<= 1;
+                }
+            }
+        }
+
+        shift_register
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_mut::FrameErrorControlFieldMut;
     use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrame;
     use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrameError;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
@@ -91,9 +129,51 @@ mod test {
     }
 
     #[test]
-    fn rejects_invalid_header() {
-        let buffer = [0x40, 0x01, 0x04, 0x05, 0x03, 0xAA];
+    fn rejects_invalid_lengths() {
+        assert!(matches!(TcTransferFrame::new(&[0u8; 4], false), Err(TcTransferFrameError::InvalidLength)));
+        assert!(matches!(TcTransferFrame::new(&[0u8; 6], true), Err(TcTransferFrameError::InvalidLength)));
+        assert!(matches!(TcTransferFrame::new(&[0u8; 1025], false), Err(TcTransferFrameError::InvalidLength)));
+    }
 
-        assert!(matches!(TcTransferFrame::new(&buffer, false), Err(TcTransferFrameError::TransferFramePrimaryHeaderError(TransferFramePrimaryHeaderError::InvalidTransferFrameVersionNumber))));
+    #[test]
+    fn validates_fields() {
+        let cases = [
+            ([0x00, 0x01, 0x04, 0x05, 0x03, 0xAA], Ok(())),
+            ([0x40, 0x01, 0x04, 0x05, 0x03, 0xAA], Err(TcTransferFrameError::TransferFramePrimaryHeaderError(TransferFramePrimaryHeaderError::InvalidTransferFrameVersionNumber))),
+            ([0x00, 0x01, 0x04, 0x06, 0x03, 0xAA], Err(TcTransferFrameError::InvalidFrameLength)),
+        ];
+
+        for (buffer, expected) in cases {
+            match TcTransferFrame::new(&buffer, false) {
+                Ok(tc_transfer_frame) => assert_eq!(tc_transfer_frame.validate(), expected),
+                Err(_) => panic!("invalid tc transfer frame length"),
+            }
+        }
+    }
+
+    #[test]
+    fn decodes_zero_syndrome_for_error_free_frame() {
+        let mut buffer = [0x00, 0x01, 0x00, 0x07, 0x00, 0xAB, 0x00, 0x00];
+        let protected_start = 0usize;
+        let protected_end = 6usize;
+
+        let (protected, frame_error_control_field) = buffer.split_at_mut(protected_end);
+
+        match FrameErrorControlFieldMut::new(frame_error_control_field) {
+            Ok(mut frame_error_control_field) => frame_error_control_field.frame_error_control_field_encoding_procedure(&protected[protected_start..protected_end]),
+            Err(_) => panic!("invalid frame error control field"),
+        }
+
+        match TcTransferFrame::new(&buffer, true) {
+            Ok(tc_transfer_frame) => assert_eq!(tc_transfer_frame.frame_error_control_field_decoding_procedure(), 0),
+            Err(_) => panic!("invalid tc transfer frame"),
+        }
+
+        buffer[5] ^= 0x01;
+
+        match TcTransferFrame::new(&buffer, true) {
+            Ok(tc_transfer_frame) => assert_ne!(tc_transfer_frame.frame_error_control_field_decoding_procedure(), 0),
+            Err(_) => panic!("invalid tc transfer frame"),
+        }
     }
 }

@@ -7,7 +7,8 @@ pub use crate::protocol_data_unit::space_packet::SpacePacketError;
 
 use crate::protocol_data_unit::space_packet::packet_primary_header::PACKET_PRIMARY_HEADER_LENGTH;
 
-use crate::protocol_data_unit::space_packet::validate_space_packet;
+use crate::protocol_data_unit::space_packet::SPACE_PACKET_MAXIMUM_LENGTH;
+use crate::protocol_data_unit::space_packet::SPACE_PACKET_MINIMUM_LENGTH;
 
 /// CCSDS 133.0-B-2 - 4.1.1 Space Packet Overview
 pub struct SpacePacketMut<'a> {
@@ -18,8 +19,8 @@ pub struct SpacePacketMut<'a> {
 impl<'a> SpacePacketMut<'a> {
     /// CCSDS 133.0-B-2 - 4.1.2 Space Packet Requirements
     pub fn new(buffer: &'a mut [u8]) -> Result<Self, SpacePacketError> {
-        if let Err(space_packet_error) = validate_space_packet(buffer) {
-            return Err(space_packet_error);
+        if buffer.len() < SPACE_PACKET_MINIMUM_LENGTH || buffer.len() > SPACE_PACKET_MAXIMUM_LENGTH {
+            return Err(SpacePacketError::InvalidLength);
         }
 
         let (packet_primary_header_buffer, packet_data_field_buffer) = match buffer.split_at_mut_checked(PACKET_PRIMARY_HEADER_LENGTH) {
@@ -41,6 +42,19 @@ impl<'a> SpacePacketMut<'a> {
             packet_primary_header,
             packet_data_field,
         })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.2 Space Packet Requirements
+    pub fn validate(&self) -> Result<(), SpacePacketError> {
+        if let Err(packet_primary_header_error) = self.packet_primary_header.validate() {
+            return Err(SpacePacketError::PacketPrimaryHeaderError(packet_primary_header_error));
+        }
+
+        if usize::from(self.packet_primary_header.packet_data_length()) + 1 != self.packet_data_field.buffer.len() {
+            return Err(SpacePacketError::PacketDataLengthMismatch);
+        }
+
+        Ok(())
     }
 
     /// CCSDS 133.0-B-2 - 4.1.4.2 Packet Secondary Header
@@ -105,6 +119,7 @@ mod test {
             Err(space_packet_error) => panic!("invalid space packet: {:?}", space_packet_error),
         }
 
+        assert_eq!(space_packet.validate(), Ok(()));
         assert_eq!(buffer, [0x19, 0x23, 0x40, 0x01, 0x00, 0x05, 0x11, 0x22, 0x33, 0xAA, 0xBB, 0xCC]);
     }
 
@@ -112,6 +127,11 @@ mod test {
     fn rejects_packet_data_length_mismatch() {
         let mut buffer = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x04, 0xDE, 0xAD, 0xBE, 0xEF];
 
-        assert_eq!(SpacePacketMut::new(&mut buffer).err(), Some(SpacePacketError::PacketDataLengthMismatch));
+        let space_packet = match SpacePacketMut::new(&mut buffer) {
+            Ok(space_packet) => space_packet,
+            Err(space_packet_error) => panic!("invalid space packet: {:?}", space_packet_error),
+        };
+
+        assert_eq!(space_packet.validate(), Err(SpacePacketError::PacketDataLengthMismatch));
     }
 }

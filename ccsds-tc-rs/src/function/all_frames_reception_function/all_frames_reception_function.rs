@@ -2,11 +2,9 @@ use core::mem::take;
 
 use crate::function::managed_parameters::PhysicalChannelManagedParameters;
 use crate::protocol_data_unit::tc_transfer_frame::TcTransferFrameError;
-use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_decoding_procedure;
 use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrame;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
-use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::frame_length;
-use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::spacecraft_identifier;
+use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header::TransferFramePrimaryHeader;
 
 pub use crate::function::all_frames_reception_function::AllFramesReceptionFunctionError;
 
@@ -37,11 +35,16 @@ impl<'c> AllFramesReceptionFunction<'c> {
             return Err(AllFramesReceptionFunctionError::TcTransferFrameError(TcTransferFrameError::InvalidLength));
         }
 
-        if (transfer_frame[0] & 0b1100_0000) >> 6 != self.physical_channel.transfer_frame_version_number {
+        let transfer_frame_primary_header = match TransferFramePrimaryHeader::new(&transfer_frame[..TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
+            Err(transfer_frame_primary_header_error) => return Err(AllFramesReceptionFunctionError::TcTransferFrameError(TcTransferFrameError::TransferFramePrimaryHeaderError(transfer_frame_primary_header_error))),
+        };
+
+        if transfer_frame_primary_header.transfer_frame_version_number() != self.physical_channel.transfer_frame_version_number {
             return Err(AllFramesReceptionFunctionError::UnexpectedTransferFrameVersionNumber);
         }
 
-        if !self.physical_channel.valid_spacecraft_identifiers.contains(&spacecraft_identifier(transfer_frame)) {
+        if !self.physical_channel.valid_spacecraft_identifiers.contains(&transfer_frame_primary_header.spacecraft_identifier()) {
             return Err(AllFramesReceptionFunctionError::UnexpectedMasterChannelIdentifier);
         }
 
@@ -54,7 +57,11 @@ impl<'c> AllFramesReceptionFunction<'c> {
             Err(tc_transfer_frame_error) => return Err(AllFramesReceptionFunctionError::TcTransferFrameError(tc_transfer_frame_error)),
         };
 
-        if self.physical_channel.presence_of_frame_error_control && frame_error_control_field_decoding_procedure(transfer_frame) != 0 {
+        if let Err(tc_transfer_frame_error) = tc_transfer_frame.validate() {
+            return Err(AllFramesReceptionFunctionError::TcTransferFrameError(tc_transfer_frame_error));
+        }
+
+        if self.physical_channel.presence_of_frame_error_control && tc_transfer_frame.frame_error_control_field_decoding_procedure() != 0 {
             return Err(AllFramesReceptionFunctionError::FrameErrorControlFieldMismatch);
         }
 
@@ -78,7 +85,10 @@ impl<'a> Iterator for DelimitedTransferFrames<'a> {
             return None;
         }
 
-        let transfer_frame_length = frame_length(data) as usize + 1;
+        let transfer_frame_length = match TransferFramePrimaryHeader::new(&data[..TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.frame_length() as usize + 1,
+            Err(_) => return None,
+        };
 
         if transfer_frame_length < TRANSFER_FRAME_PRIMARY_HEADER_LENGTH {
             return None;
@@ -101,7 +111,7 @@ mod test {
     use crate::function::all_frames_reception_function::all_frames_reception_function::AllFramesReceptionFunctionError;
     use crate::function::managed_parameters::test::physical_channel;
     use crate::protocol_data_unit::tc_transfer_frame::TcTransferFrameError;
-    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_encoding_procedure;
+    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_mut::FrameErrorControlFieldMut;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
 
     fn all_frames_reception_function(presence_of_frame_error_control: bool) -> AllFramesReceptionFunction<'static> {
@@ -136,12 +146,12 @@ mod test {
         let all_frames_reception_function = all_frames_reception_function(true);
         let mut transfer_frame = [0x00, 0x2A, 0x04, 0x07, 0x00, 0xAA, 0x00, 0x00];
         let frame_error_control_field_start = 6usize;
-        let frame_error_control_field_end = 8usize;
-        let encoded_start = 0usize;
-        let encoded_end = frame_error_control_field_start;
-        let frame_error_control_field = frame_error_control_field_encoding_procedure(&transfer_frame[encoded_start..encoded_end]);
+        let (encoded, frame_error_control_field) = transfer_frame.split_at_mut(frame_error_control_field_start);
 
-        transfer_frame[frame_error_control_field_start..frame_error_control_field_end].copy_from_slice(&frame_error_control_field.to_be_bytes());
+        match FrameErrorControlFieldMut::new(frame_error_control_field) {
+            Ok(mut frame_error_control_field) => frame_error_control_field.frame_error_control_field_encoding_procedure(encoded),
+            Err(_) => panic!("invalid frame error control field"),
+        }
 
         assert!(all_frames_reception_function.frame_validation_check_procedure(&transfer_frame).is_ok());
 

@@ -125,6 +125,10 @@ impl PacketAssembly {
             Err(space_packet_error) => return Err(PacketAssemblyError::SpacePacketError(space_packet_error)),
         };
 
+        if let Err(space_packet_error) = space_packet.validate() {
+            return Err(PacketAssemblyError::SpacePacketError(space_packet_error));
+        }
+
         if packet_name.is_none() {
             self.packet_sequence_count = (self.packet_sequence_count + 1) & PACKET_SEQUENCE_COUNT_OR_PACKET_NAME_MAXIMUM;
         }

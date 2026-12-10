@@ -1,5 +1,3 @@
-use crate::service_data_unit::multiplexer_access_point_service_data_unit::multiplexer_access_point_service_data_unit::MultiplexerAccessPointServiceDataUnit;
-
 /// CCSDS 232.0-B-4 - 3.2.3 MAP Channel Access Service Data Unit (MAP_SDU)
 pub struct MultiplexerAccessPointServiceDataUnitMut<'a> {
     pub buffer: &'a mut [u8],
@@ -9,11 +7,6 @@ impl<'a> MultiplexerAccessPointServiceDataUnitMut<'a> {
     /// CCSDS 232.0-B-4 - 3.2.3 MAP Channel Access Service Data Unit (MAP_SDU)
     pub fn new(buffer: &'a mut [u8]) -> Self {
         Self { buffer }
-    }
-
-    /// CCSDS 232.0-B-4 - 3.2.3 MAP Channel Access Service Data Unit (MAP_SDU)
-    pub fn multiplexer_access_point_service_data_unit(&self) -> MultiplexerAccessPointServiceDataUnit<'_> {
-        MultiplexerAccessPointServiceDataUnit { buffer: self.buffer }
     }
 }
 
@@ -28,6 +21,6 @@ mod test {
 
         multiplexer_access_point_service_data_unit.buffer.copy_from_slice(&[0xBE, 0xEF]);
 
-        assert_eq!(multiplexer_access_point_service_data_unit.multiplexer_access_point_service_data_unit().buffer, &[0xBE, 0xEF]);
+        assert_eq!(multiplexer_access_point_service_data_unit.buffer, &[0xBE, 0xEF]);
     }
 }

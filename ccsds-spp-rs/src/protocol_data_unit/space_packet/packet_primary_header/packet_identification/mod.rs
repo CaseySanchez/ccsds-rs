@@ -7,6 +7,7 @@ pub const PACKET_IDENTIFICATION_LENGTH: usize = 2;
 pub enum PacketIdentificationError {
     InvalidLength,
     InvalidApplicationProcessIdentifier,
+    IdlePacketSecondaryHeader,
 }
 
 /// CCSDS 133.0-B-2 - 4.1.3.3.4 Application Process Identifier

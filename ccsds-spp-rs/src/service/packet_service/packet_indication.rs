@@ -14,6 +14,10 @@ pub struct PacketIndication<'a> {
 impl<'a> PacketIndication<'a> {
     /// CCSDS 133.0-B-2 - 3.3.3.3.2 Semantics
     pub fn new(space_packet: SpacePacket<'a>, application_process_identifier: u16, packet_loss_indicator: Option<PacketLossIndicator>) -> Result<Self, PacketServiceError> {
+        if let Err(space_packet_error) = space_packet.validate() {
+            return Err(PacketServiceError::SpacePacketError(space_packet_error));
+        }
+
         if let Err(packet_service_error) = validate_application_process_identifier(application_process_identifier) {
             return Err(packet_service_error);
         }
@@ -28,6 +32,7 @@ impl<'a> PacketIndication<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::space_packet::SpacePacketError;
     use crate::protocol_data_unit::space_packet::space_packet::SpacePacket;
     use crate::service::packet_service::PacketLossIndicator;
     use crate::service::packet_service::PacketServiceError;
@@ -58,5 +63,12 @@ mod test {
         let buffer = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x00, 0xDE];
 
         assert_eq!(PacketIndication::new(space_packet(&buffer), 0x800, None).err(), Some(PacketServiceError::InvalidApplicationProcessIdentifier));
+    }
+
+    #[test]
+    fn rejects_nonconforming_space_packet() {
+        let buffer = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xDE];
+
+        assert_eq!(PacketIndication::new(space_packet(&buffer), 0x123, None).err(), Some(PacketServiceError::SpacePacketError(SpacePacketError::PacketDataLengthMismatch)));
     }
 }

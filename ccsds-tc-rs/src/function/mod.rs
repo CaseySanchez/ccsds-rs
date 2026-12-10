@@ -446,14 +446,15 @@ pub(crate) mod test {
 
         fn frame_operation_procedure(&mut self, tc_transfer_frame: &TcTransferFrame<'_>, _service_data_unit_identifier: Option<&u32>) -> Result<Option<u8>, Self::Error> {
             match tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type() {
-                TransferFrameType::TypeAD => {
+                Err(_) => panic!("reserved transfer frame type"),
+                Ok(TransferFrameType::TypeAD) => {
                     let frame_sequence_number = self.frame_sequence_number;
 
                     self.frame_sequence_number = self.frame_sequence_number.wrapping_add(1);
 
                     Ok(Some(frame_sequence_number))
                 },
-                TransferFrameType::TypeBD | TransferFrameType::TypeBC => Ok(Some(0)),
+                Ok(TransferFrameType::TypeBD | TransferFrameType::TypeBC) => Ok(Some(0)),
             }
         }
 
@@ -475,12 +476,13 @@ pub(crate) mod test {
 
         fn frame_acceptance_and_reporting_mechanism(&mut self, tc_transfer_frame: &TcTransferFrame<'_>) -> Result<bool, Self::Error> {
             match tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type() {
-                TransferFrameType::TypeAD => {
+                Err(_) => panic!("reserved transfer frame type"),
+                Ok(TransferFrameType::TypeAD) => {
                     self.frame_sequence_numbers[self.count] = tc_transfer_frame.transfer_frame_primary_header.frame_sequence_number();
                     self.count += 1;
                 },
-                TransferFrameType::TypeBC => self.control_commands += 1,
-                TransferFrameType::TypeBD => {},
+                Ok(TransferFrameType::TypeBC) => self.control_commands += 1,
+                Ok(TransferFrameType::TypeBD) => {},
             }
 
             Ok(!self.reject)
