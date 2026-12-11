@@ -1,167 +1,215 @@
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
-
+use crate::function::FrameDataUnitIndication;
 use crate::function::PacketLengthField;
 use crate::function::Packets;
+use crate::function::managed_parameters::Blocking;
 use crate::function::managed_parameters::PacketTransferManagedParameters;
 use crate::function::managed_parameters::PresenceOfSegmentHeader;
 use crate::function::managed_parameters::VirtualChannelDataFieldContent;
 use crate::function::managed_parameters::VirtualChannelManagedParameters;
-use crate::function::virtual_channel_reception_function::FrameDataUnitIndication;
+use crate::service::GlobalVirtualChannelIdentifier;
 use crate::service::PacketQualityIndicator;
+use crate::service::ServiceType;
 use crate::service::virtual_channel_packet_service::virtual_channel_packet_indication::VirtualChannelPacketIndication;
 use crate::service_data_unit::packet::packet::Packet;
 
 pub use crate::function::virtual_channel_packet_extraction_function::VirtualChannelPacketExtractionFunctionError;
 
 /// CCSDS 232.0-B-4 - 4.4.4 VC Packet Extraction Function
-pub fn virtual_channel_packet_extraction_function_sync<Length, User, UserError>(packet_length_field: &Length, virtual_channel: &VirtualChannelManagedParameters<'_>, frame_data_unit_indication: &FrameDataUnitIndication<'_>, user: &mut User) -> Result<(), VirtualChannelPacketExtractionFunctionError<UserError>>
-where
-    Length: PacketLengthField,
-    User: for<'x> SyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>,
-{
-    let (blocking, packet_transfer) = match virtual_channel.presence_of_segment_header {
-        PresenceOfSegmentHeader::Absent { data_field_content: VirtualChannelDataFieldContent::Packets { blocking, packet_transfer }, .. } => (blocking, packet_transfer),
-        _ => return Ok(()),
-    };
+pub struct VirtualChannelPacketExtractionFunction<'c, Length> {
+    virtual_channel: VirtualChannelManagedParameters<'c>,
+    blocking: Blocking,
+    packet_transfer: PacketTransferManagedParameters<'c>,
+    packet_length_field: Length,
+}
 
-    for (packet, complete) in Packets::new(frame_data_unit_indication.user_data, blocking, packet_length_field) {
-        if !complete && !packet_transfer.incomplete_packets_required {
-            continue;
-        }
-
-        if let Some(virtual_channel_packet_indication) = indication(packet_length_field, packet, complete, frame_data_unit_indication, &packet_transfer)
-            && let Err(user_error) = user.send(&virtual_channel_packet_indication)
-        {
-            return Err(VirtualChannelPacketExtractionFunctionError::UserError(user_error));
+impl<'c, Length: PacketLengthField> VirtualChannelPacketExtractionFunction<'c, Length> {
+    /// CCSDS 232.0-B-4 - 4.4.4 VC Packet Extraction Function
+    pub fn new(virtual_channel: VirtualChannelManagedParameters<'c>, packet_length_field: Length) -> Result<Self, VirtualChannelPacketExtractionFunctionError> {
+        match virtual_channel.presence_of_segment_header {
+            PresenceOfSegmentHeader::Absent { data_field_content: VirtualChannelDataFieldContent::Packets { blocking, packet_transfer }, .. } => Ok(Self { virtual_channel, blocking, packet_transfer, packet_length_field }),
+            _ => Err(VirtualChannelPacketExtractionFunctionError::InvalidDataFieldContent),
         }
     }
 
-    Ok(())
+    /// CCSDS 232.0-B-4 - 2.1.3 Addressing
+    pub fn matches(&self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier) -> bool {
+        self.virtual_channel.matches(global_virtual_channel_identifier)
+    }
+
+    /// CCSDS 232.0-B-4 - 4.4.4 VC Packet Extraction Function
+    pub fn extract<'a>(&'a self, frame_data_unit_indication: &FrameDataUnitIndication<'a>) -> Result<VirtualChannelPackets<'a, Length>, VirtualChannelPacketExtractionFunctionError> {
+        if !self.virtual_channel.matches(&frame_data_unit_indication.global_virtual_channel_identifier) {
+            return Err(VirtualChannelPacketExtractionFunctionError::UnmanagedServiceAccessPoint);
+        }
+
+        Ok(VirtualChannelPackets {
+            packets: Packets::new(frame_data_unit_indication.user_data, self.blocking, &self.packet_length_field),
+            packet_transfer: &self.packet_transfer,
+            packet_length_field: &self.packet_length_field,
+            global_virtual_channel_identifier: frame_data_unit_indication.global_virtual_channel_identifier,
+            service_type: frame_data_unit_indication.service_type,
+        })
+    }
 }
 
 /// CCSDS 232.0-B-4 - 4.4.4 VC Packet Extraction Function
-pub async fn virtual_channel_packet_extraction_function_async<Length, User, UserError>(packet_length_field: &Length, virtual_channel: &VirtualChannelManagedParameters<'_>, frame_data_unit_indication: &FrameDataUnitIndication<'_>, user: &mut User) -> Result<(), VirtualChannelPacketExtractionFunctionError<UserError>>
-where
-    Length: PacketLengthField,
-    User: for<'x> AsyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>,
-{
-    let (blocking, packet_transfer) = match virtual_channel.presence_of_segment_header {
-        PresenceOfSegmentHeader::Absent { data_field_content: VirtualChannelDataFieldContent::Packets { blocking, packet_transfer }, .. } => (blocking, packet_transfer),
-        _ => return Ok(()),
-    };
-
-    for (packet, complete) in Packets::new(frame_data_unit_indication.user_data, blocking, packet_length_field) {
-        if !complete && !packet_transfer.incomplete_packets_required {
-            continue;
-        }
-
-        if let Some(virtual_channel_packet_indication) = indication(packet_length_field, packet, complete, frame_data_unit_indication, &packet_transfer)
-            && let Err(user_error) = user.send(&virtual_channel_packet_indication).await
-        {
-            return Err(VirtualChannelPacketExtractionFunctionError::UserError(user_error));
-        }
-    }
-
-    Ok(())
+pub struct VirtualChannelPackets<'a, Length> {
+    packets: Packets<'a, 'a, Length>,
+    packet_transfer: &'a PacketTransferManagedParameters<'a>,
+    packet_length_field: &'a Length,
+    global_virtual_channel_identifier: GlobalVirtualChannelIdentifier,
+    service_type: ServiceType,
 }
 
-/// CCSDS 232.0-B-4 - 3.4.3.4 VCP.indication
-fn indication<'x, Length: PacketLengthField>(packet_length_field: &Length, packet: &'x [u8], complete: bool, frame_data_unit_indication: &FrameDataUnitIndication<'_>, packet_transfer: &PacketTransferManagedParameters<'_>) -> Option<VirtualChannelPacketIndication<'x>> {
-    let packet_version_number = match packet_length_field.packet_version_number(packet) {
-        Some(packet_version_number) if packet_transfer.valid_packet_version_numbers.contains(&packet_version_number) => packet_version_number,
-        _ => return None,
-    };
+impl<'a, Length: PacketLengthField> Iterator for VirtualChannelPackets<'a, Length> {
+    type Item = VirtualChannelPacketIndication<'a>;
 
-    let packet_quality_indicator = match (packet_transfer.incomplete_packets_required, complete) {
-        (true, true) => Some(PacketQualityIndicator::Complete),
-        (true, false) => Some(PacketQualityIndicator::Partial),
-        (false, _) => None,
-    };
+    /// CCSDS 232.0-B-4 - 3.4.3.4 VCP.indication
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let (packet, complete) = match self.packets.next() {
+                Some(packet) => packet,
+                None => return None,
+            };
 
-    Some(VirtualChannelPacketIndication {
-        packet: Packet::new(packet),
-        global_virtual_channel_identifier: frame_data_unit_indication.global_virtual_channel_identifier,
-        packet_version_number,
-        service_type: Some(frame_data_unit_indication.service_type),
-        packet_quality_indicator,
-        verification_status_code: None,
-    })
+            if !complete && !self.packet_transfer.incomplete_packets_required {
+                continue;
+            }
+
+            let packet_version_number = match self.packet_length_field.packet_version_number(packet) {
+                Some(packet_version_number) if self.packet_transfer.valid_packet_version_numbers.contains(&packet_version_number) => packet_version_number,
+                _ => continue,
+            };
+
+            let packet_quality_indicator = match (self.packet_transfer.incomplete_packets_required, complete) {
+                (true, true) => Some(PacketQualityIndicator::Complete),
+                (true, false) => Some(PacketQualityIndicator::Partial),
+                (false, _) => None,
+            };
+
+            return Some(VirtualChannelPacketIndication {
+                packet: Packet::new(packet),
+                global_virtual_channel_identifier: self.global_virtual_channel_identifier,
+                packet_version_number,
+                service_type: Some(self.service_type),
+                packet_quality_indicator,
+                verification_status_code: None,
+            });
+        }
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::function::FrameDataUnitIndication;
     use crate::function::managed_parameters::Blocking;
     use crate::function::managed_parameters::PacketTransferManagedParameters;
     use crate::function::managed_parameters::PresenceOfSegmentHeader;
     use crate::function::managed_parameters::VirtualChannelDataFieldContent;
-    use crate::function::test::FailingUser;
-    use crate::function::test::Indication;
-    use crate::function::test::Recorder;
+    use crate::function::managed_parameters::test::PACKET_TRANSFER;
+    use crate::function::managed_parameters::test::VALID_PACKET_VERSION_NUMBERS;
+    use crate::function::managed_parameters::test::virtual_channel;
     use crate::function::test::SpacePacketLengthField;
-    use crate::function::test::block_on;
     use crate::function::test::space_packet;
     use crate::function::test::versioned_space_packet;
-    use crate::function::test::virtual_channels;
     use crate::function::virtual_channel_packet_extraction_function::VirtualChannelPacketExtractionFunctionError;
-    use crate::function::virtual_channel_packet_extraction_function::virtual_channel_packet_extraction_function::virtual_channel_packet_extraction_function_async;
-    use crate::function::virtual_channel_packet_extraction_function::virtual_channel_packet_extraction_function::virtual_channel_packet_extraction_function_sync;
-    use crate::function::virtual_channel_reception_function::FrameDataUnitIndication;
+    use crate::function::virtual_channel_packet_extraction_function::virtual_channel_packet_extraction_function::VirtualChannelPacketExtractionFunction;
     use crate::service::PacketQualityIndicator;
     use crate::service::ServiceType;
     use crate::service::test::global_virtual_channel_identifier;
 
-    const VALID_PACKET_VERSION_NUMBERS: [u8; 1] = [0];
+    fn function(blocking: Blocking, packet_transfer: PacketTransferManagedParameters<'static>) -> VirtualChannelPacketExtractionFunction<'static, SpacePacketLengthField> {
+        let presence_of_segment_header = PresenceOfSegmentHeader::Absent { data_field_content: VirtualChannelDataFieldContent::Packets { blocking, packet_transfer }, space_data_link_security: None };
 
-    fn frame_data_unit_indication(user_data: &[u8]) -> FrameDataUnitIndication<'_> {
-        FrameDataUnitIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(0x2A, 2), segment_header: None, user_data, service_type: ServiceType::Expedited }
-    }
-
-    #[test]
-    fn extracts_packets() {
-        let mut virtual_channels = virtual_channels();
-        let first = space_packet::<8>(0x11);
-        let invalid = versioned_space_packet::<7>(7, 0xF0);
-        let mut user_data = [0u8; 18];
-        let first_start = 0usize;
-        let first_end = first.len();
-        let invalid_start = first_end;
-        let invalid_end = invalid_start + invalid.len();
-        let partial_start = invalid_end;
-        let partial_end = user_data.len();
-        let mut recorder = Recorder::new();
-
-        user_data[first_start..first_end].copy_from_slice(&first);
-        user_data[invalid_start..invalid_end].copy_from_slice(&invalid);
-
-        assert_eq!(virtual_channel_packet_extraction_function_sync(&SpacePacketLengthField, &virtual_channels[1], &frame_data_unit_indication(&user_data), &mut recorder), Ok(()));
-        assert_eq!(block_on(virtual_channel_packet_extraction_function_async(&SpacePacketLengthField, &virtual_channels[2], &frame_data_unit_indication(&user_data), &mut recorder)), Ok(()));
-
-        virtual_channels[1].presence_of_segment_header = PresenceOfSegmentHeader::Absent {
-            data_field_content: VirtualChannelDataFieldContent::Packets { blocking: Blocking::Permitted, packet_transfer: PacketTransferManagedParameters { valid_packet_version_numbers: &VALID_PACKET_VERSION_NUMBERS, maximum_packet_length: 64, incomplete_packets_required: true } },
-            space_data_link_security: None,
-        };
-
-        assert_eq!(block_on(virtual_channel_packet_extraction_function_async(&SpacePacketLengthField, &virtual_channels[1], &frame_data_unit_indication(&user_data), &mut recorder)), Ok(()));
-
-        let expected: [(&[u8], Option<PacketQualityIndicator>); 3] = [(&first, None), (&first, Some(PacketQualityIndicator::Complete)), (&user_data[partial_start..partial_end], Some(PacketQualityIndicator::Partial))];
-
-        assert_eq!(recorder.count, expected.len());
-
-        for (record, (data, packet_quality_indicator)) in recorder.find(Indication::VirtualChannelPacket).zip(expected) {
-            assert_eq!(record.data(), data);
-            assert_eq!(record.virtual_channel_identifier, Some(2));
-            assert_eq!(record.service_type, Some(ServiceType::Expedited));
-            assert_eq!(record.packet_quality_indicator, packet_quality_indicator);
+        match VirtualChannelPacketExtractionFunction::new(virtual_channel(2, presence_of_segment_header), SpacePacketLengthField) {
+            Ok(function) => function,
+            Err(error) => panic!("{:?}", error),
         }
     }
 
-    #[test]
-    fn returns_user_errors() {
-        let virtual_channels = virtual_channels();
-        let packet = space_packet::<7>(0x11);
+    fn frame_data_unit_indication(virtual_channel_identifier: u8, user_data: &[u8]) -> FrameDataUnitIndication<'_> {
+        FrameDataUnitIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(0x2A, virtual_channel_identifier), segment_header: None, user_data, service_type: ServiceType::Expedited }
+    }
 
-        assert_eq!(virtual_channel_packet_extraction_function_sync(&SpacePacketLengthField, &virtual_channels[1], &frame_data_unit_indication(&packet), &mut FailingUser), Err(VirtualChannelPacketExtractionFunctionError::UserError(())));
-        assert_eq!(block_on(virtual_channel_packet_extraction_function_async(&SpacePacketLengthField, &virtual_channels[1], &frame_data_unit_indication(&packet), &mut FailingUser)), Err(VirtualChannelPacketExtractionFunctionError::UserError(())));
+    #[test]
+    fn validates_managed_parameters() {
+        let presence_of_segment_header = PresenceOfSegmentHeader::Absent { data_field_content: VirtualChannelDataFieldContent::VirtualChannelAccessServiceDataUnit, space_data_link_security: None };
+
+        assert!(matches!(VirtualChannelPacketExtractionFunction::new(virtual_channel(2, presence_of_segment_header), SpacePacketLengthField), Err(VirtualChannelPacketExtractionFunctionError::InvalidDataFieldContent)));
+    }
+
+    #[test]
+    fn extracts_blocked_packets() {
+        let function = function(Blocking::Permitted, PACKET_TRANSFER);
+        let first = space_packet::<8>(0x11);
+        let second = versioned_space_packet::<9>(1, 0x22);
+        let third = space_packet::<10>(0x33);
+        let mut user_data = [0u8; 27];
+
+        let first_start = 0usize;
+        let first_end = first_start + first.len();
+        let second_start = first_end;
+        let second_end = second_start + second.len();
+        let third_start = second_end;
+        let third_end = third_start + third.len();
+
+        user_data[first_start..first_end].copy_from_slice(&first);
+        user_data[second_start..second_end].copy_from_slice(&second);
+        user_data[third_start..third_end].copy_from_slice(&third);
+
+        let frame_data_unit_indication = frame_data_unit_indication(2, &user_data);
+
+        let mut packets = match function.extract(&frame_data_unit_indication) {
+            Ok(packets) => packets,
+            Err(error) => panic!("{:?}", error),
+        };
+
+        match packets.next() {
+            Some(indication) => {
+                assert_eq!(indication.packet.buffer, &first);
+                assert_eq!(indication.global_virtual_channel_identifier, global_virtual_channel_identifier(0x2A, 2));
+                assert_eq!(indication.packet_version_number, 0);
+                assert_eq!(indication.service_type, Some(ServiceType::Expedited));
+                assert_eq!(indication.packet_quality_indicator, None);
+            },
+            None => panic!("missing packet"),
+        }
+
+        match packets.next() {
+            Some(indication) => assert_eq!(indication.packet.buffer, &third),
+            None => panic!("missing packet"),
+        }
+
+        assert!(packets.next().is_none());
+    }
+
+    #[test]
+    fn delivers_partial_packets_when_required() {
+        let packet_transfer = PacketTransferManagedParameters { valid_packet_version_numbers: &VALID_PACKET_VERSION_NUMBERS, maximum_packet_length: 64, incomplete_packets_required: true };
+        let function = function(Blocking::Permitted, packet_transfer);
+        let packet = space_packet::<10>(0x44);
+        let packet_start = 0usize;
+        let packet_end = 7usize;
+        let frame_data_unit_indication = frame_data_unit_indication(2, &packet[packet_start..packet_end]);
+
+        let mut packets = match function.extract(&frame_data_unit_indication) {
+            Ok(packets) => packets,
+            Err(error) => panic!("{:?}", error),
+        };
+
+        match packets.next() {
+            Some(indication) => assert_eq!(indication.packet_quality_indicator, Some(PacketQualityIndicator::Partial)),
+            None => panic!("missing packet"),
+        }
+
+        assert!(packets.next().is_none());
+    }
+
+    #[test]
+    fn rejects_unmanaged_virtual_channels() {
+        let function = function(Blocking::Prohibited, PACKET_TRANSFER);
+        let packet = space_packet::<10>(0x55);
+
+        assert!(matches!(function.extract(&frame_data_unit_indication(3, &packet)), Err(VirtualChannelPacketExtractionFunctionError::UnmanagedServiceAccessPoint)));
     }
 }

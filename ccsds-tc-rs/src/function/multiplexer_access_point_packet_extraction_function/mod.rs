@@ -1,10 +1,12 @@
 pub mod multiplexer_access_point_packet_extraction_function;
 
-use core::convert::Infallible;
+use crate::function::managed_parameters::ManagedParametersError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MultiplexerAccessPointPacketExtractionFunctionError<UserError = Infallible> {
-    ReassemblyBufferUnavailable,
+pub enum MultiplexerAccessPointPacketExtractionFunctionError {
+    ManagedParametersError(ManagedParametersError),
+    InvalidDataFieldContent,
+    ReassemblyBufferTooSmall,
+    UnmanagedServiceAccessPoint,
     InvalidPacketLength,
-    UserError(UserError),
 }

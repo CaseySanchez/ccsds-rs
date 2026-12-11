@@ -1,3 +1,5 @@
+use ccsds_cop1_rs::service::transfer_notification::NotificationType;
+
 use crate::service::GlobalVirtualChannelIdentifier;
 use crate::service::ServiceType;
 use crate::service::TcSpaceDataLinkProtocolParameters;
@@ -8,11 +10,13 @@ pub struct VirtualChannelPacketNotifyIndication<Parameters: TcSpaceDataLinkProto
     pub packet_version_number: u8,
     pub service_data_unit_identifier: Parameters::ServiceDataUnitIdentifier,
     pub service_type: ServiceType,
-    pub notification_type: Parameters::NotificationType,
+    pub notification_type: NotificationType,
 }
 
 #[cfg(test)]
 mod test {
+    use ccsds_cop1_rs::service::transfer_notification::NotificationType;
+
     use crate::service::ServiceType;
     use crate::service::test::TestParameters;
     use crate::service::test::global_virtual_channel_identifier;
@@ -20,7 +24,7 @@ mod test {
 
     #[test]
     fn holds_parameters() {
-        let virtual_channel_packet_notify_indication: VirtualChannelPacketNotifyIndication<TestParameters> = VirtualChannelPacketNotifyIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), packet_version_number: 0, service_data_unit_identifier: 7, service_type: ServiceType::Expedited, notification_type: 1 };
+        let virtual_channel_packet_notify_indication: VirtualChannelPacketNotifyIndication<TestParameters> = VirtualChannelPacketNotifyIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), packet_version_number: 0, service_data_unit_identifier: 7, service_type: ServiceType::Expedited, notification_type: NotificationType::AcceptResponseToRequestToTransferFrameDataUnit };
 
         assert_eq!(virtual_channel_packet_notify_indication.global_virtual_channel_identifier, global_virtual_channel_identifier(1, 2));
     }

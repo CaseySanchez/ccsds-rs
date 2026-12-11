@@ -1,13 +1,12 @@
 pub mod multiplexer_access_point_generation_function;
 
-use core::convert::Infallible;
-
-use crate::function::virtual_channel_generation_function::VirtualChannelGenerationFunctionError;
+use crate::function::managed_parameters::ManagedParametersError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MultiplexerAccessPointGenerationFunctionError<FrameOperationProcedureError = Infallible, ApplySecurityError = Infallible, SenderError = Infallible> {
+pub enum MultiplexerAccessPointGenerationFunctionError {
+    ManagedParametersError(ManagedParametersError),
+    InvalidDataFieldContent,
     UnmanagedServiceAccessPoint,
     InvalidMultiplexerAccessPointServiceDataUnitLength,
     SegmentationProhibited,
-    VirtualChannelGenerationFunctionError(VirtualChannelGenerationFunctionError<FrameOperationProcedureError, ApplySecurityError, SenderError>),
 }

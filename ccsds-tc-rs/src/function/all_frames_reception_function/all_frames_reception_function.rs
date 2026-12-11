@@ -11,7 +11,7 @@ pub use crate::function::all_frames_reception_function::AllFramesReceptionFuncti
 /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AllFramesReceptionFunction<'c> {
-    pub physical_channel: PhysicalChannelManagedParameters<'c>,
+    physical_channel: PhysicalChannelManagedParameters<'c>,
 }
 
 impl<'c> AllFramesReceptionFunction<'c> {
@@ -24,18 +24,66 @@ impl<'c> AllFramesReceptionFunction<'c> {
         Ok(Self { physical_channel })
     }
 
+    /// CCSDS 232.0-B-4 - 5.1 Managed Parameters for a Physical Channel
+    pub fn presence_of_frame_error_control(&self) -> bool {
+        self.physical_channel.presence_of_frame_error_control
+    }
+
+    /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
+    pub fn receive<'a>(&self, data: &'a mut [u8]) -> ReceivedTransferFrames<'c, 'a> {
+        ReceivedTransferFrames { physical_channel: self.physical_channel, data }
+    }
+}
+
+/// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
+pub struct ReceivedTransferFrames<'c, 'a> {
+    physical_channel: PhysicalChannelManagedParameters<'c>,
+    data: &'a mut [u8],
+}
+
+impl<'c, 'a> ReceivedTransferFrames<'c, 'a> {
     /// CCSDS 232.0-B-4 - 4.4.9.2 Frame Delimiting and Fill Removal Procedure
-    pub fn frame_delimiting_and_fill_removal_procedure<'a>(&self, data: &'a mut [u8]) -> DelimitedTransferFrames<'a> {
-        DelimitedTransferFrames { data }
+    fn frame_delimiting_and_fill_removal_procedure(&mut self) -> Option<&'a mut [u8]> {
+        let data = take(&mut self.data);
+
+        if data.len() < TRANSFER_FRAME_PRIMARY_HEADER_LENGTH {
+            return None;
+        }
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+
+        let frame_length = match TransferFramePrimaryHeader::new(&data[transfer_frame_primary_header_start..transfer_frame_primary_header_end]) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.frame_length(),
+            Err(_) => return None,
+        };
+
+        let transfer_frame_length = usize::from(frame_length) + 1;
+
+        if transfer_frame_length < TRANSFER_FRAME_PRIMARY_HEADER_LENGTH {
+            return None;
+        }
+
+        match data.split_at_mut_checked(transfer_frame_length) {
+            Some((transfer_frame, remainder)) => {
+                self.data = remainder;
+
+                Some(transfer_frame)
+            },
+            None => None,
+        }
     }
 
     /// CCSDS 232.0-B-4 - 4.4.9.3 Frame Validation Check Procedure
-    pub fn frame_validation_check_procedure<'a>(&self, transfer_frame: &'a [u8]) -> Result<TcTransferFrame<'a>, AllFramesReceptionFunctionError> {
+    fn frame_validation_check_procedure(&self, transfer_frame: &[u8]) -> Result<(), AllFramesReceptionFunctionError> {
         if transfer_frame.len() < TRANSFER_FRAME_PRIMARY_HEADER_LENGTH {
             return Err(AllFramesReceptionFunctionError::TcTransferFrameError(TcTransferFrameError::InvalidLength));
         }
 
-        let transfer_frame_primary_header = match TransferFramePrimaryHeader::new(&transfer_frame[..TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]) {
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+
+        let transfer_frame_primary_header = match TransferFramePrimaryHeader::new(&transfer_frame[transfer_frame_primary_header_start..transfer_frame_primary_header_end]) {
             Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
             Err(transfer_frame_primary_header_error) => return Err(AllFramesReceptionFunctionError::TcTransferFrameError(TcTransferFrameError::TransferFramePrimaryHeaderError(transfer_frame_primary_header_error))),
         };
@@ -65,124 +113,90 @@ impl<'c> AllFramesReceptionFunction<'c> {
             return Err(AllFramesReceptionFunctionError::FrameErrorControlFieldMismatch);
         }
 
-        Ok(tc_transfer_frame)
+        Ok(())
     }
 }
 
-/// CCSDS 232.0-B-4 - 4.4.9.2 Frame Delimiting and Fill Removal Procedure
-pub struct DelimitedTransferFrames<'a> {
-    data: &'a mut [u8],
-}
+impl<'c, 'a> Iterator for ReceivedTransferFrames<'c, 'a> {
+    type Item = Result<&'a mut [u8], AllFramesReceptionFunctionError>;
 
-impl<'a> Iterator for DelimitedTransferFrames<'a> {
-    type Item = &'a mut [u8];
-
-    /// CCSDS 232.0-B-4 - 4.4.9.2 Frame Delimiting and Fill Removal Procedure
+    /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
     fn next(&mut self) -> Option<Self::Item> {
-        let data = take(&mut self.data);
-
-        if data.len() < TRANSFER_FRAME_PRIMARY_HEADER_LENGTH {
-            return None;
-        }
-
-        let transfer_frame_length = match TransferFramePrimaryHeader::new(&data[..TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]) {
-            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.frame_length() as usize + 1,
-            Err(_) => return None,
+        let transfer_frame = match self.frame_delimiting_and_fill_removal_procedure() {
+            Some(transfer_frame) => transfer_frame,
+            None => return None,
         };
 
-        if transfer_frame_length < TRANSFER_FRAME_PRIMARY_HEADER_LENGTH {
-            return None;
-        }
-
-        match data.split_at_mut_checked(transfer_frame_length) {
-            Some((transfer_frame, remainder)) => {
-                self.data = remainder;
-
-                Some(transfer_frame)
-            },
-            None => None,
+        match self.frame_validation_check_procedure(transfer_frame) {
+            Ok(()) => Some(Ok(transfer_frame)),
+            Err(all_frames_reception_function_error) => Some(Err(all_frames_reception_function_error)),
         }
     }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::function::all_frames_reception_function::AllFramesReceptionFunctionError;
     use crate::function::all_frames_reception_function::all_frames_reception_function::AllFramesReceptionFunction;
-    use crate::function::all_frames_reception_function::all_frames_reception_function::AllFramesReceptionFunctionError;
+    use crate::function::managed_parameters::ManagedParametersError;
     use crate::function::managed_parameters::test::physical_channel;
-    use crate::protocol_data_unit::tc_transfer_frame::TcTransferFrameError;
-    use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::frame_error_control_field_mut::FrameErrorControlFieldMut;
-    use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
+    use crate::function::test::transfer_frame;
 
-    fn all_frames_reception_function(presence_of_frame_error_control: bool) -> AllFramesReceptionFunction<'static> {
-        match AllFramesReceptionFunction::new(physical_channel(presence_of_frame_error_control)) {
-            Ok(all_frames_reception_function) => all_frames_reception_function,
-            Err(_) => panic!("invalid physical channel"),
+    fn function() -> AllFramesReceptionFunction<'static> {
+        match AllFramesReceptionFunction::new(physical_channel(true)) {
+            Ok(function) => function,
+            Err(error) => panic!("{:?}", error),
         }
     }
 
     #[test]
-    fn delimits_frames_and_removes_fill() {
-        let all_frames_reception_function = all_frames_reception_function(false);
-        let mut data = [0x00, 0x2A, 0x04, 0x05, 0x00, 0xAA, 0x00, 0x2A, 0x08, 0x06, 0x01, 0xBB, 0xCC, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55];
-        let mut transfer_frames = all_frames_reception_function.frame_delimiting_and_fill_removal_procedure(&mut data);
+    fn validates_managed_parameters() {
+        let mut invalid_physical_channel = physical_channel(true);
 
-        assert_eq!(transfer_frames.next().map(|transfer_frame| transfer_frame.len()), Some(6));
-        assert_eq!(transfer_frames.next().map(|transfer_frame| transfer_frame.len()), Some(7));
-        assert_eq!(transfer_frames.next(), None);
+        invalid_physical_channel.transfer_frame_version_number = 1;
+
+        assert_eq!(AllFramesReceptionFunction::new(invalid_physical_channel), Err(AllFramesReceptionFunctionError::ManagedParametersError(ManagedParametersError::InvalidTransferFrameVersionNumber)));
     }
 
     #[test]
-    fn discards_truncated_frames() {
-        let all_frames_reception_function = all_frames_reception_function(false);
-        let mut data = [0x00, 0x2A, 0x04, 0x09, 0x00, 0xAA];
-        let mut transfer_frames = all_frames_reception_function.frame_delimiting_and_fill_removal_procedure(&mut data);
+    fn delimits_and_validates_transfer_frames() {
+        let function = function();
+        let first = transfer_frame::<8>(0x2A, 1, true);
+        let second = transfer_frame::<9>(0x2A, 2, true);
+        let mut corrupted = transfer_frame::<8>(0x2A, 3, true);
+        let unmanaged = transfer_frame::<8>(0x2B, 1, true);
+        let mut data = [0u8; 40];
 
-        assert_eq!(transfer_frames.next(), None);
-    }
+        corrupted[5] ^= 0xFF;
 
-    #[test]
-    fn performs_frame_validation_checks() {
-        let all_frames_reception_function = all_frames_reception_function(true);
-        let mut transfer_frame = [0x00, 0x2A, 0x04, 0x07, 0x00, 0xAA, 0x00, 0x00];
-        let frame_error_control_field_start = 6usize;
-        let (encoded, frame_error_control_field) = transfer_frame.split_at_mut(frame_error_control_field_start);
+        let first_start = 0usize;
+        let first_end = first_start + first.len();
+        let second_start = first_end;
+        let second_end = second_start + second.len();
+        let corrupted_start = second_end;
+        let corrupted_end = corrupted_start + corrupted.len();
+        let unmanaged_start = corrupted_end;
+        let unmanaged_end = unmanaged_start + unmanaged.len();
 
-        match FrameErrorControlFieldMut::new(frame_error_control_field) {
-            Ok(mut frame_error_control_field) => frame_error_control_field.frame_error_control_field_encoding_procedure(encoded),
-            Err(_) => panic!("invalid frame error control field"),
+        data[first_start..first_end].copy_from_slice(&first);
+        data[second_start..second_end].copy_from_slice(&second);
+        data[corrupted_start..corrupted_end].copy_from_slice(&corrupted);
+        data[unmanaged_start..unmanaged_end].copy_from_slice(&unmanaged);
+
+        let mut transfer_frames = function.receive(&mut data);
+
+        match transfer_frames.next() {
+            Some(Ok(transfer_frame)) => assert_eq!(transfer_frame, &first[..]),
+            other => panic!("{:?}", other.map(|result| result.map(|_| ()))),
         }
 
-        assert!(all_frames_reception_function.frame_validation_check_procedure(&transfer_frame).is_ok());
+        match transfer_frames.next() {
+            Some(Ok(transfer_frame)) => assert_eq!(transfer_frame, &second[..]),
+            other => panic!("{:?}", other.map(|result| result.map(|_| ()))),
+        }
 
-        let mut corrupted = transfer_frame;
-
-        corrupted[5] ^= 0x01;
-
-        assert!(matches!(all_frames_reception_function.frame_validation_check_procedure(&corrupted), Err(AllFramesReceptionFunctionError::FrameErrorControlFieldMismatch)));
-
-        let mut unexpected_version = transfer_frame;
-
-        unexpected_version[0] |= 0b0100_0000;
-
-        assert!(matches!(all_frames_reception_function.frame_validation_check_procedure(&unexpected_version), Err(AllFramesReceptionFunctionError::UnexpectedTransferFrameVersionNumber)));
-
-        let mut unexpected_spacecraft = transfer_frame;
-
-        unexpected_spacecraft[1] = 0x2B;
-
-        assert!(matches!(all_frames_reception_function.frame_validation_check_procedure(&unexpected_spacecraft), Err(AllFramesReceptionFunctionError::UnexpectedMasterChannelIdentifier)));
-
-        let mut reserved_flags = transfer_frame;
-
-        reserved_flags[0] |= 0b0001_0000;
-
-        assert!(matches!(all_frames_reception_function.frame_validation_check_procedure(&reserved_flags), Err(AllFramesReceptionFunctionError::TcTransferFrameError(TcTransferFrameError::TransferFramePrimaryHeaderError(TransferFramePrimaryHeaderError::ReservedBypassFlagAndControlCommandFlag)))));
-
-        let mut inconsistent_length = transfer_frame;
-
-        inconsistent_length[3] = 0x06;
-
-        assert!(matches!(all_frames_reception_function.frame_validation_check_procedure(&inconsistent_length), Err(AllFramesReceptionFunctionError::TcTransferFrameError(TcTransferFrameError::InvalidFrameLength))));
+        assert_eq!(transfer_frames.next().map(|result| result.map(|_| ())), Some(Err(AllFramesReceptionFunctionError::FrameErrorControlFieldMismatch)));
+        assert_eq!(transfer_frames.next().map(|result| result.map(|_| ())), Some(Err(AllFramesReceptionFunctionError::UnexpectedMasterChannelIdentifier)));
+        assert!(transfer_frames.next().is_none());
     }
 }

@@ -1,6 +1,6 @@
 # service
 
-Implements the service primitives (3.3 through 3.9).
+Implements the service primitives (3.3 through 3.9) and the service providers at the sending end (4.3) and the receiving end (4.4).
 
 ## Submodules
 
@@ -13,3 +13,5 @@ Implements the service primitives (3.3 through 3.9).
 | [virtual_channel_frame_service](./virtual_channel_frame_service/) | Implements the VC Frame Service (3.7). |
 | [master_channel_frame_service](./master_channel_frame_service/) | Implements the Master Channel Frame Service (3.8). |
 | [communications_operation_procedure_management_service](./communications_operation_procedure_management_service/) | Implements the COP Management Service (3.9). |
+| [sending_end](./sending_end/) | Implements the service provider at the sending end (4.3). |
+| [receiving_end](./receiving_end/) | Implements the service provider at the receiving end (4.4). |

@@ -63,6 +63,26 @@ impl ControlCommand {
     }
 }
 
+impl From<ccsds_cop1_rs::service::ControlCommand> for ControlCommand {
+    /// CCSDS 232.0-B-4 - 4.1.3.3 Control Commands
+    fn from(control_command: ccsds_cop1_rs::service::ControlCommand) -> Self {
+        match control_command {
+            ccsds_cop1_rs::service::ControlCommand::Unlock => ControlCommand::Unlock,
+            ccsds_cop1_rs::service::ControlCommand::SetReceiverFrameSequenceNumber(receiver_frame_sequence_number) => ControlCommand::SetReceiverFrameSequenceNumber(receiver_frame_sequence_number),
+        }
+    }
+}
+
+impl From<ControlCommand> for ccsds_cop1_rs::service::ControlCommand {
+    /// CCSDS 232.0-B-4 - 4.1.3.3 Control Commands
+    fn from(control_command: ControlCommand) -> Self {
+        match control_command {
+            ControlCommand::Unlock => ccsds_cop1_rs::service::ControlCommand::Unlock,
+            ControlCommand::SetReceiverFrameSequenceNumber(receiver_frame_sequence_number) => ccsds_cop1_rs::service::ControlCommand::SetReceiverFrameSequenceNumber(receiver_frame_sequence_number),
+        }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::control_command::ControlCommand;
@@ -95,5 +115,13 @@ mod test {
         let mut short_buffer = [0u8; 2];
 
         assert_eq!(ControlCommand::SetReceiverFrameSequenceNumber(7).encode(&mut short_buffer), Err(ControlCommandError::InvalidLength));
+    }
+
+    #[test]
+    fn converts_communications_operation_procedure_1_control_commands() {
+        assert_eq!(ControlCommand::from(ccsds_cop1_rs::service::ControlCommand::Unlock), ControlCommand::Unlock);
+        assert_eq!(ControlCommand::from(ccsds_cop1_rs::service::ControlCommand::SetReceiverFrameSequenceNumber(7)), ControlCommand::SetReceiverFrameSequenceNumber(7));
+        assert_eq!(ccsds_cop1_rs::service::ControlCommand::from(ControlCommand::Unlock), ccsds_cop1_rs::service::ControlCommand::Unlock);
+        assert_eq!(ccsds_cop1_rs::service::ControlCommand::from(ControlCommand::SetReceiverFrameSequenceNumber(7)), ccsds_cop1_rs::service::ControlCommand::SetReceiverFrameSequenceNumber(7));
     }
 }

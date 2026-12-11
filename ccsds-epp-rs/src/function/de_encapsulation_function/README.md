@@ -6,4 +6,4 @@ Implements the De-encapsulation Function (4.3).
 
 | Name | Description |
 | --- | --- |
-| [de_encapsulation_function](./de_encapsulation_function.rs) | Extracts data units from Encapsulation Packets and delivers them to service users. |
+| [de_encapsulation_function](./de_encapsulation_function.rs) | Extracts data units from Encapsulation Packets. |

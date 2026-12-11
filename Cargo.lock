@@ -91,6 +91,7 @@ dependencies = [
 name = "ccsds-tc-rs"
 version = "0.1.0"
 dependencies = [
+ "ccsds-cop1-rs",
  "ccsds-io-rs",
  "ccsds-sdls-rs",
 ]

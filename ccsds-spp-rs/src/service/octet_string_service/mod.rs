@@ -1,9 +1,6 @@
 pub mod octet_string_request;
 pub mod octet_string_indication;
-pub mod octet_string_service_provider;
 
-use crate::function::packet_assembly::PacketAssemblyError;
-use crate::function::packet_transfer::PacketTransferError;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::APPLICATION_PROCESS_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::SecondaryHeaderFlag;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_sequence_control::PACKET_SEQUENCE_COUNT_OR_PACKET_NAME_MAXIMUM;
@@ -13,12 +10,6 @@ pub enum OctetStringServiceError {
     InvalidApplicationProcessIdentifier,
     InvalidPacketSequenceCountOrPacketName,
     MissingPacketSequenceCountOrPacketName,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OctetStringServiceProviderError<SenderError> {
-    PacketAssemblyError(PacketAssemblyError),
-    PacketTransferError(PacketTransferError<SenderError>),
 }
 
 /// CCSDS 133.0-B-2 - 3.4.2.3 Secondary Header Indicator

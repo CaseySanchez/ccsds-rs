@@ -1,8 +1,6 @@
 pub mod encapsulation_request;
 pub mod encapsulation_indication;
-pub mod encapsulation_service_provider;
 
-use crate::function::encapsulation_function::EncapsulationFunctionError;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_MAXIMUM;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_MAXIMUM;
@@ -14,12 +12,6 @@ pub enum EncapsulationServiceError {
     MissingEncapsulationProtocolIdentifierExtension,
     UnexpectedEncapsulationProtocolIdentifierExtension,
     InvalidUserDefinedField,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EncapsulationServiceProviderError<SenderError> {
-    EncapsulationFunctionError(EncapsulationFunctionError),
-    SenderError(SenderError),
 }
 
 /// CCSDS 133.1-B-3 - 3.2.3 EPI

@@ -21,7 +21,7 @@ impl<'c> MasterChannelDemultiplexingFunction<'c> {
     }
 
     /// CCSDS 232.0-B-4 - 4.4.8.2 Master Channel Demultiplexing Function
-    pub fn master_channel_demultiplexing(&self, tc_transfer_frame: &TcTransferFrame<'_>) -> MasterChannelDemultiplexingRoute {
+    pub fn demultiplex(&self, tc_transfer_frame: &TcTransferFrame<'_>) -> MasterChannelDemultiplexingRoute {
         let master_channel_identifier = MasterChannelIdentifier {
             transfer_frame_version_number: tc_transfer_frame.transfer_frame_primary_header.transfer_frame_version_number(),
             spacecraft_identifier: tc_transfer_frame.transfer_frame_primary_header.spacecraft_identifier(),
@@ -59,7 +59,7 @@ mod test {
             Err(_) => panic!("invalid tc transfer frame"),
         };
 
-        assert_eq!(master_channel_demultiplexing_function.master_channel_demultiplexing(&first), MasterChannelDemultiplexingRoute::VirtualChannelDemultiplexing(MasterChannelIdentifier { transfer_frame_version_number: 0, spacecraft_identifier: 0x2A }));
-        assert_eq!(master_channel_demultiplexing_function.master_channel_demultiplexing(&second), MasterChannelDemultiplexingRoute::MasterChannelFrameService(master_channel_frame_service_access_points[0]));
+        assert_eq!(master_channel_demultiplexing_function.demultiplex(&first), MasterChannelDemultiplexingRoute::VirtualChannelDemultiplexing(MasterChannelIdentifier { transfer_frame_version_number: 0, spacecraft_identifier: 0x2A }));
+        assert_eq!(master_channel_demultiplexing_function.demultiplex(&second), MasterChannelDemultiplexingRoute::MasterChannelFrameService(master_channel_frame_service_access_points[0]));
     }
 }
