@@ -1,0 +1,36 @@
+use crate::service_data_unit::operational_control_field_service_data_unit::OPERATIONAL_CONTROL_FIELD_SERVICE_DATA_UNIT_LENGTH;
+
+pub use crate::service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnitError;
+
+/// CCSDS 732.0-B-5 - 3.2.5 Operational Control Field Service Data Unit
+pub struct OperationalControlFieldServiceDataUnitMut<'a> {
+    pub buffer: &'a mut [u8],
+}
+
+impl<'a> OperationalControlFieldServiceDataUnitMut<'a> {
+    /// CCSDS 732.0-B-5 - 3.2.5 Operational Control Field Service Data Unit
+    pub fn new(buffer: &'a mut [u8]) -> Result<Self, OperationalControlFieldServiceDataUnitError> {
+        if buffer.len() != OPERATIONAL_CONTROL_FIELD_SERVICE_DATA_UNIT_LENGTH {
+            return Err(OperationalControlFieldServiceDataUnitError::InvalidLength);
+        }
+
+        Ok(Self { buffer })
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnitError;
+    use crate::service_data_unit::operational_control_field_service_data_unit::operational_control_field_service_data_unit_mut::OperationalControlFieldServiceDataUnitMut;
+
+    #[test]
+    fn accepts_four_octets() {
+        assert!(OperationalControlFieldServiceDataUnitMut::new(&mut [0u8; 4]).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_length() {
+        assert!(matches!(OperationalControlFieldServiceDataUnitMut::new(&mut [0u8; 3]), Err(OperationalControlFieldServiceDataUnitError::InvalidLength)));
+        assert!(matches!(OperationalControlFieldServiceDataUnitMut::new(&mut [0u8; 5]), Err(OperationalControlFieldServiceDataUnitError::InvalidLength)));
+    }
+}

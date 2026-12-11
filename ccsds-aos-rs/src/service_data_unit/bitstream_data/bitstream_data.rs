@@ -1,0 +1,42 @@
+pub use crate::service_data_unit::bitstream_data::BitstreamDataError;
+
+/// CCSDS 732.0-B-5 - 3.2.3 Bitstream Data
+pub struct BitstreamData<'a> {
+    pub buffer: &'a [u8],
+    pub number_of_bits: usize,
+}
+
+impl<'a> BitstreamData<'a> {
+    /// CCSDS 732.0-B-5 - 3.2.3 Bitstream Data
+    pub fn new(buffer: &'a [u8], number_of_bits: usize) -> Result<Self, BitstreamDataError> {
+        if number_of_bits > buffer.len() * 8 {
+            return Err(BitstreamDataError::InvalidNumberOfBits);
+        }
+
+        Ok(Self { buffer, number_of_bits })
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::service_data_unit::bitstream_data::BitstreamDataError;
+    use crate::service_data_unit::bitstream_data::bitstream_data::BitstreamData;
+
+    #[test]
+    fn views_bits() {
+        let buffer = [0xDE, 0xA0];
+
+        match BitstreamData::new(&buffer, 11) {
+            Ok(bitstream_data) => {
+                assert_eq!(bitstream_data.buffer, &[0xDE, 0xA0]);
+                assert_eq!(bitstream_data.number_of_bits, 11);
+            },
+            Err(_) => panic!("invalid bitstream data"),
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_number_of_bits() {
+        assert!(matches!(BitstreamData::new(&[0u8; 2], 17), Err(BitstreamDataError::InvalidNumberOfBits)));
+    }
+}

@@ -1,0 +1,10 @@
+# insert_service
+
+Implements the Insert Service (3.9).
+
+## Submodules
+
+| Name | Description |
+| --- | --- |
+| [insert_request](./insert_request.rs) | Implements the INSERT.request primitive (3.9.3.2). |
+| [insert_indication](./insert_indication.rs) | Implements the INSERT.indication primitive (3.9.3.3). |
