@@ -1,0 +1,23 @@
+/// CCSDS 132.0-B-3 - 3.2.3 Virtual Channel Access Service Data Unit (VCA_SDU)
+pub struct VirtualChannelAccessServiceDataUnit<'a> {
+    pub buffer: &'a [u8],
+}
+
+impl<'a> VirtualChannelAccessServiceDataUnit<'a> {
+    /// CCSDS 132.0-B-3 - 3.2.3 Virtual Channel Access Service Data Unit (VCA_SDU)
+    pub fn new(buffer: &'a [u8]) -> Self {
+        Self { buffer }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::service_data_unit::virtual_channel_access_service_data_unit::virtual_channel_access_service_data_unit::VirtualChannelAccessServiceDataUnit;
+
+    #[test]
+    fn views_octets() {
+        let buffer = [0xDE, 0xAD];
+
+        assert_eq!(VirtualChannelAccessServiceDataUnit::new(&buffer).buffer, &[0xDE, 0xAD]);
+    }
+}

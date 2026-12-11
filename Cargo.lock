@@ -103,6 +103,12 @@ version = "0.1.0"
 [[package]]
 name = "ccsds-tm-rs"
 version = "0.1.0"
+dependencies = [
+ "ccsds-epp-rs",
+ "ccsds-io-rs",
+ "ccsds-sdls-rs",
+ "ccsds-spp-rs",
+]
 
 [[package]]
 name = "ccsds-uslp-rs"
