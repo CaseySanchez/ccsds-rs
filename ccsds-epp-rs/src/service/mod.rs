@@ -11,10 +11,8 @@ mod test {
     use core::task::Poll;
     use core::task::Waker;
 
-    use ccsds_io_rs::async_receiver::AsyncReceiver;
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_receiver::SyncReceiver;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::receiver::Receiver;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::function::PacketServiceRequest;
     use crate::function::ServiceAccessPoint;
@@ -67,41 +65,21 @@ mod test {
         }
     }
 
-    impl<'p> SyncSender<PacketServiceRequest<'p, u16>> for Loopback {
+    impl<'p> Sender<PacketServiceRequest<'p, u16>> for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, packet_service_request: &PacketServiceRequest<'p, u16>) -> Result<(), Self::Error> {
+        async fn send(&mut self, packet_service_request: &PacketServiceRequest<'p, u16>) -> Result<(), Self::Error> {
             self.store(packet_service_request);
 
             Ok(())
         }
     }
 
-    impl<'p> AsyncSender<PacketServiceRequest<'p, u16>> for Loopback {
+    impl Receiver for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, packet_service_request: &PacketServiceRequest<'p, u16>) -> impl Future<Output = Result<(), Self::Error>> {
-            self.store(packet_service_request);
-
-            async { Ok(()) }
-        }
-    }
-
-    impl SyncReceiver for Loopback {
-        type Error = Infallible;
-
-        fn receive(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
+        async fn receive(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
             Ok(self.load(buffer))
-        }
-    }
-
-    impl AsyncReceiver for Loopback {
-        type Error = Infallible;
-
-        fn receive(&mut self, buffer: &mut [u8]) -> impl Future<Output = Result<usize, Self::Error>> {
-            let length = self.load(buffer);
-
-            async move { Ok(length) }
         }
     }
 
@@ -125,10 +103,10 @@ mod test {
         }
     }
 
-    impl<'a> SyncSender<EncapsulationIndication<'a, u16>> for RecordingUser {
+    impl<'a> Sender<EncapsulationIndication<'a, u16>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, encapsulation_indication: &EncapsulationIndication<'a, u16>) -> Result<(), Self::Error> {
+        async fn send(&mut self, encapsulation_indication: &EncapsulationIndication<'a, u16>) -> Result<(), Self::Error> {
             let data_unit = encapsulation_indication.data_unit.buffer;
             let data_unit_start = 0usize;
             let data_unit_end = data_unit_start + data_unit.len();
@@ -140,16 +118,6 @@ mod test {
             self.encapsulation_protocol_identifier_extension = encapsulation_indication.encapsulation_protocol_identifier_extension;
 
             Ok(())
-        }
-    }
-
-    impl<'a> AsyncSender<EncapsulationIndication<'a, u16>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, encapsulation_indication: &EncapsulationIndication<'a, u16>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, encapsulation_indication);
-
-            async move { result }
         }
     }
 
@@ -199,7 +167,7 @@ mod test {
     ];
 
     #[test]
-    fn transfers_data_unit_end_to_end_synchronously() {
+    fn transfers_data_unit_end_to_end() {
         let mut encapsulation_buffer = [0u8; LOOPBACK_LENGTH];
         let mut reception_buffer = [0u8; LOOPBACK_LENGTH];
         let mut sending_end = sending_end(LengthOfLength::OneOctet, &mut encapsulation_buffer);
@@ -207,7 +175,7 @@ mod test {
         let mut user = RecordingUser::new();
         let data_unit = [0xDE, 0xAD, 0xBE, 0xEF];
 
-        if let Err(sending_end_error) = SyncSender::send(&mut sending_end, &encapsulation_request(&data_unit, 0b010, None)) {
+        if let Err(sending_end_error) = block_on(sending_end.send(&encapsulation_request(&data_unit, 0b010, None))) {
             panic!("encapsulation request failed: {:?}", sending_end_error);
         }
 
@@ -216,7 +184,7 @@ mod test {
             None => panic!("missing space data link protocol channel"),
         };
 
-        if let Err(receiving_end_error) = receiving_end.receive_from_sync(&mut sending_end.sender, &mut reception_buffer, space_data_link_protocol_channel, &mut user) {
+        if let Err(receiving_end_error) = block_on(receiving_end.receive_from(&mut sending_end.sender, &mut reception_buffer, space_data_link_protocol_channel, &mut user)) {
             panic!("de-encapsulation failed: {:?}", receiving_end_error);
         }
 
@@ -227,7 +195,7 @@ mod test {
     }
 
     #[test]
-    fn transfers_data_unit_end_to_end_asynchronously() {
+    fn transfers_data_unit_with_encapsulation_protocol_identifier_extension_end_to_end() {
         let mut encapsulation_buffer = [0u8; LOOPBACK_LENGTH];
         let mut reception_buffer = [0u8; LOOPBACK_LENGTH];
         let mut sending_end = sending_end(LengthOfLength::FourOctets, &mut encapsulation_buffer);
@@ -235,7 +203,7 @@ mod test {
         let mut user = RecordingUser::new();
         let data_unit = [0x01, 0x02, 0x03];
 
-        if let Err(sending_end_error) = block_on(AsyncSender::send(&mut sending_end, &encapsulation_request(&data_unit, 0b110, Some(0b0011)))) {
+        if let Err(sending_end_error) = block_on(sending_end.send(&encapsulation_request(&data_unit, 0b110, Some(0b0011)))) {
             panic!("encapsulation request failed: {:?}", sending_end_error);
         }
 
@@ -244,7 +212,7 @@ mod test {
             None => panic!("missing space data link protocol channel"),
         };
 
-        if let Err(receiving_end_error) = block_on(receiving_end.receive_from_async(&mut sending_end.sender, &mut reception_buffer, space_data_link_protocol_channel, &mut user)) {
+        if let Err(receiving_end_error) = block_on(receiving_end.receive_from(&mut sending_end.sender, &mut reception_buffer, space_data_link_protocol_channel, &mut user)) {
             panic!("de-encapsulation failed: {:?}", receiving_end_error);
         }
 

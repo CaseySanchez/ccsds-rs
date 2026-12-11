@@ -12,10 +12,8 @@ pub(crate) mod test {
     use core::task::Poll;
     use core::task::Waker;
 
-    use ccsds_io_rs::async_receiver::AsyncReceiver;
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_receiver::SyncReceiver;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::receiver::Receiver;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::function::ServiceAccessPoint;
     use crate::function::packet_assembly_function::packet_assembly_function::PacketAssemblyFunction;
@@ -69,30 +67,20 @@ pub(crate) mod test {
         }
     }
 
-    impl<'p> SyncSender<SpacePacket<'p>> for Loopback {
+    impl<'p> Sender<SpacePacket<'p>> for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, space_packet: &SpacePacket<'p>) -> Result<(), Self::Error> {
+        async fn send(&mut self, space_packet: &SpacePacket<'p>) -> Result<(), Self::Error> {
             self.store(space_packet.buffer);
 
             Ok(())
         }
     }
 
-    impl<'p> AsyncSender<SpacePacket<'p>> for Loopback {
+    impl<'p> Sender<PacketRequest<'p, u8>> for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, space_packet: &SpacePacket<'p>) -> impl Future<Output = Result<(), Self::Error>> {
-            self.store(space_packet.buffer);
-
-            async { Ok(()) }
-        }
-    }
-
-    impl<'p> SyncSender<PacketRequest<'p, u8>> for Loopback {
-        type Error = Infallible;
-
-        fn send(&mut self, packet_request: &PacketRequest<'p, u8>) -> Result<(), Self::Error> {
+        async fn send(&mut self, packet_request: &PacketRequest<'p, u8>) -> Result<(), Self::Error> {
             self.store(packet_request.space_packet.buffer);
             self.quality_of_service_requirement = packet_request.quality_of_service_requirement;
 
@@ -100,31 +88,11 @@ pub(crate) mod test {
         }
     }
 
-    impl<'p> AsyncSender<PacketRequest<'p, u8>> for Loopback {
+    impl Receiver for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, packet_request: &PacketRequest<'p, u8>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::<PacketRequest<'p, u8>>::send(self, packet_request);
-
-            async move { result }
-        }
-    }
-
-    impl SyncReceiver for Loopback {
-        type Error = Infallible;
-
-        fn receive(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
+        async fn receive(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
             Ok(self.load(buffer))
-        }
-    }
-
-    impl AsyncReceiver for Loopback {
-        type Error = Infallible;
-
-        fn receive(&mut self, buffer: &mut [u8]) -> impl Future<Output = Result<usize, Self::Error>> {
-            let length = self.load(buffer);
-
-            async move { Ok(length) }
         }
     }
 
@@ -159,10 +127,10 @@ pub(crate) mod test {
         }
     }
 
-    impl<'a> SyncSender<PacketIndication<'a>> for RecordingUser {
+    impl<'a> Sender<PacketIndication<'a>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, packet_indication: &PacketIndication<'a>) -> Result<(), Self::Error> {
+        async fn send(&mut self, packet_indication: &PacketIndication<'a>) -> Result<(), Self::Error> {
             self.store(packet_indication.space_packet.buffer, packet_indication.application_process_identifier);
             self.packet_indications += 1;
 
@@ -170,35 +138,15 @@ pub(crate) mod test {
         }
     }
 
-    impl<'a> SyncSender<OctetStringIndication<'a>> for RecordingUser {
+    impl<'a> Sender<OctetStringIndication<'a>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, octet_string_indication: &OctetStringIndication<'a>) -> Result<(), Self::Error> {
+        async fn send(&mut self, octet_string_indication: &OctetStringIndication<'a>) -> Result<(), Self::Error> {
             self.store(octet_string_indication.octet_string.buffer, octet_string_indication.application_process_identifier);
             self.data_loss_indicator = octet_string_indication.data_loss_indicator;
             self.octet_string_indications += 1;
 
             Ok(())
-        }
-    }
-
-    impl<'a> AsyncSender<PacketIndication<'a>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, packet_indication: &PacketIndication<'a>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::<PacketIndication<'a>>::send(self, packet_indication);
-
-            async move { result }
-        }
-    }
-
-    impl<'a> AsyncSender<OctetStringIndication<'a>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, octet_string_indication: &OctetStringIndication<'a>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::<OctetStringIndication<'a>>::send(self, octet_string_indication);
-
-            async move { result }
         }
     }
 
@@ -264,7 +212,7 @@ pub(crate) mod test {
     }
 
     #[test]
-    fn transfers_octet_string_end_to_end_synchronously() {
+    fn transfers_octet_string_end_to_end() {
         let mut packet_assembly_functions = packet_assembly_functions();
         let mut packet_extraction_functions = packet_extraction_functions();
         let mut assembly_buffer = [0u8; LOOPBACK_LENGTH];
@@ -274,11 +222,11 @@ pub(crate) mod test {
         let mut user = RecordingUser::new();
         let octet_string = [0xDE, 0xAD, 0xBE, 0xEF];
 
-        if let Err(sending_end_error) = SyncSender::send(&mut sending_end, &octet_string_request(&octet_string, 0x124)) {
+        if let Err(sending_end_error) = block_on(sending_end.send(&octet_string_request(&octet_string, 0x124))) {
             panic!("octet string request failed: {:?}", sending_end_error);
         }
 
-        if let Err(receiving_end_error) = receiving_end.receive_from_sync(&mut sending_end.sender, &mut reception_buffer, &mut user) {
+        if let Err(receiving_end_error) = block_on(receiving_end.receive_from(&mut sending_end.sender, &mut reception_buffer, &mut user)) {
             panic!("packet reception failed: {:?}", receiving_end_error);
         }
 
@@ -290,30 +238,7 @@ pub(crate) mod test {
     }
 
     #[test]
-    fn transfers_octet_string_end_to_end_asynchronously() {
-        let mut packet_assembly_functions = packet_assembly_functions();
-        let mut packet_extraction_functions = packet_extraction_functions();
-        let mut assembly_buffer = [0u8; LOOPBACK_LENGTH];
-        let mut reception_buffer = [0u8; LOOPBACK_LENGTH];
-        let mut sending_end = SendingEnd::new(&mut packet_assembly_functions, packet_transfer_function(LOOPBACK_LENGTH), Loopback::new(), &mut assembly_buffer);
-        let mut receiving_end = ReceivingEnd::new(PacketReceptionFunction::new(&SERVICE_ACCESS_POINTS), &mut packet_extraction_functions);
-        let mut user = RecordingUser::new();
-        let octet_string = [0x01, 0x02, 0x03];
-
-        if let Err(sending_end_error) = block_on(AsyncSender::send(&mut sending_end, &octet_string_request(&octet_string, 0x124))) {
-            panic!("octet string request failed: {:?}", sending_end_error);
-        }
-
-        if let Err(receiving_end_error) = block_on(receiving_end.receive_from_async(&mut sending_end.sender, &mut reception_buffer, &mut user)) {
-            panic!("packet reception failed: {:?}", receiving_end_error);
-        }
-
-        assert_eq!(&user.buffer[..user.length], &octet_string);
-        assert_eq!(user.data_loss_indicator, Some(DataLossIndicator::NoDataLost));
-    }
-
-    #[test]
-    fn transfers_space_packet_end_to_end_synchronously() {
+    fn transfers_space_packet_end_to_end() {
         let mut packet_assembly_functions = packet_assembly_functions();
         let mut packet_extraction_functions = packet_extraction_functions();
         let mut assembly_buffer = [0u8; LOOPBACK_LENGTH];
@@ -323,11 +248,11 @@ pub(crate) mod test {
         let mut user = RecordingUser::new();
         let space_packet = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xDE, 0xAD];
 
-        if let Err(sending_end_error) = SyncSender::send(&mut sending_end, &packet_request(&space_packet, Some(7))) {
+        if let Err(sending_end_error) = block_on(sending_end.send(&packet_request(&space_packet, Some(7)))) {
             panic!("packet request failed: {:?}", sending_end_error);
         }
 
-        if let Err(receiving_end_error) = receiving_end.receive_from_sync(&mut sending_end.sender, &mut reception_buffer, &mut user) {
+        if let Err(receiving_end_error) = block_on(receiving_end.receive_from(&mut sending_end.sender, &mut reception_buffer, &mut user)) {
             panic!("packet reception failed: {:?}", receiving_end_error);
         }
 
@@ -338,7 +263,7 @@ pub(crate) mod test {
     }
 
     #[test]
-    fn transfers_space_packet_end_to_end_asynchronously() {
+    fn transfers_space_packet_without_quality_of_service_requirement_end_to_end() {
         let mut packet_assembly_functions = packet_assembly_functions();
         let mut packet_extraction_functions = packet_extraction_functions();
         let mut assembly_buffer = [0u8; LOOPBACK_LENGTH];
@@ -348,11 +273,11 @@ pub(crate) mod test {
         let mut user = RecordingUser::new();
         let space_packet = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xDE, 0xAD];
 
-        if let Err(sending_end_error) = block_on(AsyncSender::send(&mut sending_end, &packet_request(&space_packet, None))) {
+        if let Err(sending_end_error) = block_on(sending_end.send(&packet_request(&space_packet, None))) {
             panic!("packet request failed: {:?}", sending_end_error);
         }
 
-        if let Err(receiving_end_error) = block_on(receiving_end.receive_from_async(&mut sending_end.sender, &mut reception_buffer, &mut user)) {
+        if let Err(receiving_end_error) = block_on(receiving_end.receive_from(&mut sending_end.sender, &mut reception_buffer, &mut user)) {
             panic!("packet reception failed: {:?}", receiving_end_error);
         }
 
@@ -373,7 +298,7 @@ pub(crate) mod test {
         for index in 0..3 {
             let mut reception_buffer = [0u8; LOOPBACK_LENGTH];
 
-            if let Err(sending_end_error) = SyncSender::send(&mut sending_end, &octet_string_request(&octet_string, 0x124)) {
+            if let Err(sending_end_error) = block_on(sending_end.send(&octet_string_request(&octet_string, 0x124))) {
                 panic!("octet string request failed: {:?}", sending_end_error);
             }
 
@@ -381,7 +306,7 @@ pub(crate) mod test {
                 continue;
             }
 
-            if let Err(receiving_end_error) = receiving_end.receive_from_sync(&mut sending_end.sender, &mut reception_buffer, &mut user) {
+            if let Err(receiving_end_error) = block_on(receiving_end.receive_from(&mut sending_end.sender, &mut reception_buffer, &mut user)) {
                 panic!("packet reception failed: {:?}", receiving_end_error);
             }
         }

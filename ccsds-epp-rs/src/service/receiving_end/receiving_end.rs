@@ -2,10 +2,8 @@ pub use crate::function::de_encapsulation_function::de_encapsulation_function::D
 pub use crate::service::encapsulation_service::encapsulation_indication::EncapsulationIndication;
 pub use crate::service::receiving_end::ReceivingEndError;
 
-use ccsds_io_rs::async_receiver::AsyncReceiver;
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_receiver::SyncReceiver;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::receiver::Receiver;
+use ccsds_io_rs::sender::Sender;
 
 /// CCSDS 133.1-B-3 - 4.3 Protocol Procedures at the Receiving End
 pub struct ReceivingEnd<'c, SpaceDataLinkProtocolChannel> {
@@ -19,26 +17,9 @@ impl<'c, SpaceDataLinkProtocolChannel: PartialEq> ReceivingEnd<'c, SpaceDataLink
     }
 
     /// CCSDS 133.1-B-3 - 4.3 Protocol Procedures at the Receiving End
-    pub fn receive_sync<'a, User, UserError>(&self, buffer: &'a [u8], space_data_link_protocol_channel: SpaceDataLinkProtocolChannel, user: &mut User) -> Result<(), ReceivingEndError<UserError>>
+    pub async fn receive<'a, User, UserError>(&self, buffer: &'a [u8], space_data_link_protocol_channel: SpaceDataLinkProtocolChannel, user: &mut User) -> Result<(), ReceivingEndError<UserError>>
     where
-        User: SyncSender<EncapsulationIndication<'a, SpaceDataLinkProtocolChannel>, Error = UserError>,
-    {
-        let encapsulation_indication = match self.de_encapsulation_function.de_encapsulate(buffer, space_data_link_protocol_channel) {
-            Ok(Some(encapsulation_indication)) => encapsulation_indication,
-            Ok(None) => return Ok(()),
-            Err(de_encapsulation_function_error) => return Err(ReceivingEndError::DeEncapsulationFunctionError(de_encapsulation_function_error)),
-        };
-
-        match user.send(&encapsulation_indication) {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(ReceivingEndError::UserError(user_error)),
-        }
-    }
-
-    /// CCSDS 133.1-B-3 - 4.3 Protocol Procedures at the Receiving End
-    pub async fn receive_async<'a, User, UserError>(&self, buffer: &'a [u8], space_data_link_protocol_channel: SpaceDataLinkProtocolChannel, user: &mut User) -> Result<(), ReceivingEndError<UserError>>
-    where
-        User: AsyncSender<EncapsulationIndication<'a, SpaceDataLinkProtocolChannel>, Error = UserError>,
+        User: Sender<EncapsulationIndication<'a, SpaceDataLinkProtocolChannel>, Error = UserError>,
     {
         let encapsulation_indication = match self.de_encapsulation_function.de_encapsulate(buffer, space_data_link_protocol_channel) {
             Ok(Some(encapsulation_indication)) => encapsulation_indication,
@@ -53,38 +34,10 @@ impl<'c, SpaceDataLinkProtocolChannel: PartialEq> ReceivingEnd<'c, SpaceDataLink
     }
 
     /// CCSDS 133.1-B-3 - 4.3 Protocol Procedures at the Receiving End
-    pub fn receive_from_sync<'a, Receiver, User, UserError>(&self, receiver: &mut Receiver, buffer: &'a mut [u8], space_data_link_protocol_channel: SpaceDataLinkProtocolChannel, user: &mut User) -> Result<(), ReceivingEndError<UserError, Receiver::Error>>
+    pub async fn receive_from<'a, LowerLayer, User, UserError>(&self, receiver: &mut LowerLayer, buffer: &'a mut [u8], space_data_link_protocol_channel: SpaceDataLinkProtocolChannel, user: &mut User) -> Result<(), ReceivingEndError<UserError, LowerLayer::Error>>
     where
-        Receiver: SyncReceiver,
-        User: SyncSender<EncapsulationIndication<'a, SpaceDataLinkProtocolChannel>, Error = UserError>,
-    {
-        let encapsulation_packet_length = match receiver.receive(buffer) {
-            Ok(encapsulation_packet_length) => encapsulation_packet_length,
-            Err(receiver_error) => return Err(ReceivingEndError::ReceiverError(receiver_error)),
-        };
-
-        let encapsulation_packet = match received_encapsulation_packet(buffer, encapsulation_packet_length) {
-            Ok(encapsulation_packet) => encapsulation_packet,
-            Err(receiving_end_error) => return Err(receiving_end_error),
-        };
-
-        let encapsulation_indication = match self.de_encapsulation_function.de_encapsulate(encapsulation_packet, space_data_link_protocol_channel) {
-            Ok(Some(encapsulation_indication)) => encapsulation_indication,
-            Ok(None) => return Ok(()),
-            Err(de_encapsulation_function_error) => return Err(ReceivingEndError::DeEncapsulationFunctionError(de_encapsulation_function_error)),
-        };
-
-        match user.send(&encapsulation_indication) {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(ReceivingEndError::UserError(user_error)),
-        }
-    }
-
-    /// CCSDS 133.1-B-3 - 4.3 Protocol Procedures at the Receiving End
-    pub async fn receive_from_async<'a, Receiver, User, UserError>(&self, receiver: &mut Receiver, buffer: &'a mut [u8], space_data_link_protocol_channel: SpaceDataLinkProtocolChannel, user: &mut User) -> Result<(), ReceivingEndError<UserError, Receiver::Error>>
-    where
-        Receiver: AsyncReceiver,
-        User: AsyncSender<EncapsulationIndication<'a, SpaceDataLinkProtocolChannel>, Error = UserError>,
+        LowerLayer: Receiver,
+        User: Sender<EncapsulationIndication<'a, SpaceDataLinkProtocolChannel>, Error = UserError>,
     {
         let encapsulation_packet_length = match receiver.receive(buffer).await {
             Ok(encapsulation_packet_length) => encapsulation_packet_length,
@@ -131,10 +84,8 @@ mod test {
     use core::task::Poll;
     use core::task::Waker;
 
-    use ccsds_io_rs::async_receiver::AsyncReceiver;
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_receiver::SyncReceiver;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::receiver::Receiver;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::function::ServiceAccessPoint;
     use crate::function::de_encapsulation_function::DeEncapsulationFunctionError;
@@ -169,21 +120,11 @@ mod test {
         }
     }
 
-    impl<'a> SyncSender<EncapsulationIndication<'a, u16>> for RecordingUser {
+    impl<'a> Sender<EncapsulationIndication<'a, u16>> for RecordingUser {
         type Error = ();
 
-        fn send(&mut self, encapsulation_indication: &EncapsulationIndication<'a, u16>) -> Result<(), Self::Error> {
+        async fn send(&mut self, encapsulation_indication: &EncapsulationIndication<'a, u16>) -> Result<(), Self::Error> {
             self.record(encapsulation_indication)
-        }
-    }
-
-    impl<'a> AsyncSender<EncapsulationIndication<'a, u16>> for RecordingUser {
-        type Error = ();
-
-        fn send(&mut self, encapsulation_indication: &EncapsulationIndication<'a, u16>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = self.record(encapsulation_indication);
-
-            async move { result }
         }
     }
 
@@ -191,21 +132,11 @@ mod test {
         length: usize,
     }
 
-    impl SyncReceiver for LengthReceiver {
+    impl Receiver for LengthReceiver {
         type Error = ();
 
-        fn receive(&mut self, _buffer: &mut [u8]) -> Result<usize, Self::Error> {
+        async fn receive(&mut self, _buffer: &mut [u8]) -> Result<usize, Self::Error> {
             Ok(self.length)
-        }
-    }
-
-    impl AsyncReceiver for LengthReceiver {
-        type Error = ();
-
-        fn receive(&mut self, _buffer: &mut [u8]) -> impl Future<Output = Result<usize, Self::Error>> {
-            let length = self.length;
-
-            async move { Ok(length) }
         }
     }
 
@@ -225,8 +156,8 @@ mod test {
         let receiving_end = ReceivingEnd::new(DeEncapsulationFunction::new(&SERVICE_ACCESS_POINTS));
         let mut user = RecordingUser::default();
 
-        assert_eq!(receiving_end.receive_sync(&[0b1110_1001, 0x04, 0xDE, 0xAD], 7, &mut user), Ok(()));
-        assert_eq!(block_on(receiving_end.receive_async(&[0b1110_1001, 0x03, 0xDE], 7, &mut user)), Ok(()));
+        assert_eq!(block_on(receiving_end.receive(&[0b1110_1001, 0x04, 0xDE, 0xAD], 7, &mut user)), Ok(()));
+        assert_eq!(block_on(receiving_end.receive(&[0b1110_1001, 0x03, 0xDE], 7, &mut user)), Ok(()));
         assert_eq!(user.encapsulation_indications, 2);
         assert_eq!(user.data_unit_length, 1);
     }
@@ -236,7 +167,7 @@ mod test {
         let receiving_end = ReceivingEnd::new(DeEncapsulationFunction::new(&SERVICE_ACCESS_POINTS));
         let mut user = RecordingUser::default();
 
-        assert_eq!(receiving_end.receive_sync(&[0b1110_0000], 7, &mut user), Ok(()));
+        assert_eq!(block_on(receiving_end.receive(&[0b1110_0000], 7, &mut user)), Ok(()));
         assert_eq!(user.encapsulation_indications, 0);
     }
 
@@ -245,7 +176,7 @@ mod test {
         let receiving_end = ReceivingEnd::new(DeEncapsulationFunction::new(&SERVICE_ACCESS_POINTS));
         let mut user = RecordingUser::default();
 
-        assert_eq!(receiving_end.receive_sync(&[0b1110_1001, 0x03, 0xAA], 8, &mut user), Err(ReceivingEndError::DeEncapsulationFunctionError(DeEncapsulationFunctionError::UnmanagedServiceAccessPoint)));
+        assert_eq!(block_on(receiving_end.receive(&[0b1110_1001, 0x03, 0xAA], 8, &mut user)), Err(ReceivingEndError::DeEncapsulationFunctionError(DeEncapsulationFunctionError::UnmanagedServiceAccessPoint)));
     }
 
     #[test]
@@ -256,8 +187,7 @@ mod test {
             ..RecordingUser::default()
         };
 
-        assert_eq!(receiving_end.receive_sync(&[0b1110_1001, 0x03, 0xAA], 7, &mut user), Err(ReceivingEndError::UserError(())));
-        assert_eq!(block_on(receiving_end.receive_async(&[0b1110_1001, 0x03, 0xAA], 7, &mut user)), Err(ReceivingEndError::UserError(())));
+        assert_eq!(block_on(receiving_end.receive(&[0b1110_1001, 0x03, 0xAA], 7, &mut user)), Err(ReceivingEndError::UserError(())));
     }
 
     #[test]
@@ -266,7 +196,6 @@ mod test {
         let mut user = RecordingUser::default();
         let mut buffer = [0u8; 4];
 
-        assert_eq!(receiving_end.receive_from_sync(&mut LengthReceiver { length: 5 }, &mut buffer, 7, &mut user), Err(ReceivingEndError::InvalidReceivedLength));
-        assert_eq!(block_on(receiving_end.receive_from_async(&mut LengthReceiver { length: 5 }, &mut buffer, 7, &mut user)), Err(ReceivingEndError::InvalidReceivedLength));
+        assert_eq!(block_on(receiving_end.receive_from(&mut LengthReceiver { length: 5 }, &mut buffer, 7, &mut user)), Err(ReceivingEndError::InvalidReceivedLength));
     }
 }

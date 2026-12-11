@@ -2,8 +2,7 @@ pub mod receiving_end;
 
 use core::convert::Infallible;
 
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 use crate::function::master_channel_demultiplexing_function::MasterChannelDemultiplexingFunctionError;
 use crate::function::master_channel_reception_function::MasterChannelReceptionFunctionError;
@@ -41,51 +40,26 @@ pub enum ReceivingEndError<ProcessSecurityError = Infallible, UserError = Infall
 }
 
 /// CCSDS 132.0-B-3 - 3.1 Overview
-pub trait SyncUser<UserError>:
-    for<'x> SyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<VirtualChannelAccessIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<VirtualChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<VirtualChannelOperationalControlFieldIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<VirtualChannelFrameIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<MasterChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<MasterChannelOperationalControlFieldIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<MasterChannelFrameIndication<'x>, Error = UserError>
+pub trait ServiceUser<UserError>:
+    for<'x> Sender<VirtualChannelPacketIndication<'x>, Error = UserError>
+    + for<'x> Sender<VirtualChannelAccessIndication<'x>, Error = UserError>
+    + for<'x> Sender<VirtualChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
+    + for<'x> Sender<VirtualChannelOperationalControlFieldIndication<'x>, Error = UserError>
+    + for<'x> Sender<VirtualChannelFrameIndication<'x>, Error = UserError>
+    + for<'x> Sender<MasterChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
+    + for<'x> Sender<MasterChannelOperationalControlFieldIndication<'x>, Error = UserError>
+    + for<'x> Sender<MasterChannelFrameIndication<'x>, Error = UserError>
 {
 }
 
-impl<User, UserError> SyncUser<UserError> for User where
-    User: for<'x> SyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<VirtualChannelAccessIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<VirtualChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<VirtualChannelOperationalControlFieldIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<VirtualChannelFrameIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<MasterChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<MasterChannelOperationalControlFieldIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<MasterChannelFrameIndication<'x>, Error = UserError>
-{
-}
-
-/// CCSDS 132.0-B-3 - 3.1 Overview
-pub trait AsyncUser<UserError>:
-    for<'x> AsyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<VirtualChannelAccessIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<VirtualChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<VirtualChannelOperationalControlFieldIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<VirtualChannelFrameIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<MasterChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<MasterChannelOperationalControlFieldIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<MasterChannelFrameIndication<'x>, Error = UserError>
-{
-}
-
-impl<User, UserError> AsyncUser<UserError> for User where
-    User: for<'x> AsyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<VirtualChannelAccessIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<VirtualChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<VirtualChannelOperationalControlFieldIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<VirtualChannelFrameIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<MasterChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<MasterChannelOperationalControlFieldIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<MasterChannelFrameIndication<'x>, Error = UserError>
+impl<User, UserError> ServiceUser<UserError> for User where
+    User: for<'x> Sender<VirtualChannelPacketIndication<'x>, Error = UserError>
+        + for<'x> Sender<VirtualChannelAccessIndication<'x>, Error = UserError>
+        + for<'x> Sender<VirtualChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
+        + for<'x> Sender<VirtualChannelOperationalControlFieldIndication<'x>, Error = UserError>
+        + for<'x> Sender<VirtualChannelFrameIndication<'x>, Error = UserError>
+        + for<'x> Sender<MasterChannelFrameSecondaryHeaderIndication<'x>, Error = UserError>
+        + for<'x> Sender<MasterChannelOperationalControlFieldIndication<'x>, Error = UserError>
+        + for<'x> Sender<MasterChannelFrameIndication<'x>, Error = UserError>
 {
 }

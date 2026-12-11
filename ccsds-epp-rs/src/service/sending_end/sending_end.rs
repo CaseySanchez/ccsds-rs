@@ -3,19 +3,18 @@ pub use crate::function::encapsulation_function::encapsulation_function::Encapsu
 pub use crate::service::sending_end::SendingEndError;
 pub use crate::service::encapsulation_service::encapsulation_request::EncapsulationRequest;
 
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 /// CCSDS 133.1-B-3 - 4.2 Procedures at the Sending End
-pub struct SendingEnd<'b, 'c, Sender> {
+pub struct SendingEnd<'b, 'c, LowerLayer> {
     pub encapsulation_function: EncapsulationFunction<'c>,
-    pub sender: Sender,
+    pub sender: LowerLayer,
     pub buffer: &'b mut [u8],
 }
 
-impl<'b, 'c, Sender> SendingEnd<'b, 'c, Sender> {
+impl<'b, 'c, LowerLayer> SendingEnd<'b, 'c, LowerLayer> {
     /// CCSDS 133.1-B-3 - 4.2 Procedures at the Sending End
-    pub fn new(encapsulation_function: EncapsulationFunction<'c>, sender: Sender, buffer: &'b mut [u8]) -> Self {
+    pub fn new(encapsulation_function: EncapsulationFunction<'c>, sender: LowerLayer, buffer: &'b mut [u8]) -> Self {
         Self {
             encapsulation_function,
             sender,
@@ -24,34 +23,9 @@ impl<'b, 'c, Sender> SendingEnd<'b, 'c, Sender> {
     }
 }
 
-impl<'b, 'c, 'r, Sender, SenderError, SpaceDataLinkProtocolChannel> SyncSender<EncapsulationRequest<'r, SpaceDataLinkProtocolChannel>> for SendingEnd<'b, 'c, Sender>
+impl<'b, 'c, 'r, LowerLayer, SenderError, SpaceDataLinkProtocolChannel> Sender<EncapsulationRequest<'r, SpaceDataLinkProtocolChannel>> for SendingEnd<'b, 'c, LowerLayer>
 where
-    Sender: for<'p> SyncSender<PacketServiceRequest<'p, SpaceDataLinkProtocolChannel>, Error = SenderError>,
-{
-    type Error = SendingEndError<SenderError>;
-
-    /// CCSDS 133.1-B-3 - 3.3.2.4 Effect on Receipt
-    fn send(&mut self, encapsulation_request: &EncapsulationRequest<'r, SpaceDataLinkProtocolChannel>) -> Result<(), Self::Error> {
-        let encapsulation_packet = match self.encapsulation_function.encapsulate(encapsulation_request, &mut *self.buffer) {
-            Ok(encapsulation_packet) => encapsulation_packet,
-            Err(encapsulation_function_error) => return Err(SendingEndError::EncapsulationFunctionError(encapsulation_function_error)),
-        };
-
-        let packet_service_request = PacketServiceRequest {
-            encapsulation_packet,
-            space_data_link_protocol_channel: &encapsulation_request.space_data_link_protocol_channel,
-        };
-
-        match self.sender.send(&packet_service_request) {
-            Ok(()) => Ok(()),
-            Err(sender_error) => Err(SendingEndError::SenderError(sender_error)),
-        }
-    }
-}
-
-impl<'b, 'c, 'r, Sender, SenderError, SpaceDataLinkProtocolChannel> AsyncSender<EncapsulationRequest<'r, SpaceDataLinkProtocolChannel>> for SendingEnd<'b, 'c, Sender>
-where
-    Sender: for<'p> AsyncSender<PacketServiceRequest<'p, SpaceDataLinkProtocolChannel>, Error = SenderError>,
+    LowerLayer: for<'p> Sender<PacketServiceRequest<'p, SpaceDataLinkProtocolChannel>, Error = SenderError>,
 {
     type Error = SendingEndError<SenderError>;
 
@@ -82,8 +56,7 @@ mod test {
     use core::task::Poll;
     use core::task::Waker;
 
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::function::PacketServiceRequest;
     use crate::function::encapsulation_function::EncapsulationFunctionError;
@@ -116,21 +89,11 @@ mod test {
         }
     }
 
-    impl<'p> SyncSender<PacketServiceRequest<'p, u16>> for RecordingSender {
+    impl<'p> Sender<PacketServiceRequest<'p, u16>> for RecordingSender {
         type Error = ();
 
-        fn send(&mut self, packet_service_request: &PacketServiceRequest<'p, u16>) -> Result<(), Self::Error> {
+        async fn send(&mut self, packet_service_request: &PacketServiceRequest<'p, u16>) -> Result<(), Self::Error> {
             self.record(packet_service_request)
-        }
-    }
-
-    impl<'p> AsyncSender<PacketServiceRequest<'p, u16>> for RecordingSender {
-        type Error = ();
-
-        fn send(&mut self, packet_service_request: &PacketServiceRequest<'p, u16>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = self.record(packet_service_request);
-
-            async move { result }
         }
     }
 
@@ -171,8 +134,8 @@ mod test {
         let mut buffer = [0u8; 16];
         let mut sending_end = sending_end(RecordingSender::default(), &mut buffer);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &encapsulation_request(&[0xAA, 0xBB])), Ok(()));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &encapsulation_request(&[0xCC]))), Ok(()));
+        assert_eq!(block_on(sending_end.send(&encapsulation_request(&[0xAA, 0xBB]))), Ok(()));
+        assert_eq!(block_on(sending_end.send(&encapsulation_request(&[0xCC]))), Ok(()));
         assert_eq!(sending_end.sender.packet_service_requests, 2);
         assert_eq!(sending_end.sender.encapsulation_packet_length, 3);
     }
@@ -182,7 +145,7 @@ mod test {
         let mut buffer = [0u8; 16];
         let mut sending_end = sending_end(RecordingSender::default(), &mut buffer);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &encapsulation_request(&[0u8; 5])), Err(SendingEndError::EncapsulationFunctionError(EncapsulationFunctionError::InvalidDataUnitLength)));
+        assert_eq!(block_on(sending_end.send(&encapsulation_request(&[0u8; 5]))), Err(SendingEndError::EncapsulationFunctionError(EncapsulationFunctionError::InvalidDataUnitLength)));
         assert_eq!(sending_end.sender.packet_service_requests, 0);
     }
 
@@ -195,7 +158,6 @@ mod test {
         };
         let mut sending_end = sending_end(sender, &mut buffer);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &encapsulation_request(&[0xAA])), Err(SendingEndError::SenderError(())));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &encapsulation_request(&[0xAA]))), Err(SendingEndError::SenderError(())));
+        assert_eq!(block_on(sending_end.send(&encapsulation_request(&[0xAA]))), Err(SendingEndError::SenderError(())));
     }
 }

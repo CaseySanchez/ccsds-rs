@@ -1,5 +1,4 @@
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 use crate::function::ApplySecurity;
 use crate::function::MultiplexingFunctionOutput;
@@ -220,90 +219,9 @@ impl<'p, 'c, 'b, Security: ApplySecurity, ChannelCoding> SendingEnd<'p, 'c, 'b, 
     }
 
     /// CCSDS 132.0-B-3 - 4.2.2.5 Packet Processing Function
-    pub fn release_sync<ChannelCodingError>(&mut self) -> Result<(), ProviderError<Security, ChannelCodingError>>
+    pub async fn release<ChannelCodingError>(&mut self) -> Result<(), ProviderError<Security, ChannelCodingError>>
     where
-        ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    {
-        let (packet_processing_functions, mut frame_pipeline, channel_coding) = self.split();
-        let mut released = false;
-
-        for packet_processing_function in packet_processing_functions.iter_mut() {
-            let transfer_frame_data_field_request = match packet_processing_function.release() {
-                Ok(Some(transfer_frame_data_field_request)) => transfer_frame_data_field_request,
-                Ok(None) => continue,
-                Err(packet_processing_function_error) => return Err(SendingEndError::PacketProcessingFunctionError(packet_processing_function_error)),
-            };
-
-            let transfer_frame = match frame_pipeline.generate(&transfer_frame_data_field_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::TransferFrameDataField { transfer_frame_data_field: transfer_frame_data_field_request.transfer_frame_data_field, first_header_pointer: transfer_frame_data_field_request.first_header_pointer }) {
-                Ok(Some(transfer_frame)) => transfer_frame,
-                Ok(None) => continue,
-                Err(sending_end_error) => return Err(sending_end_error),
-            };
-
-            if let Err(channel_coding_error) = channel_coding.send(&ChannelCodingRequest { transfer_frame }) {
-                return Err(SendingEndError::ChannelCodingError(channel_coding_error));
-            }
-
-            released = true;
-        }
-
-        if released {
-            return Ok(());
-        }
-
-        let transfer_frame = match frame_pipeline.only_idle_data() {
-            Ok(Some(transfer_frame)) => transfer_frame,
-            Ok(None) => return Ok(()),
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        match channel_coding.send(&ChannelCodingRequest { transfer_frame }) {
-            Ok(()) => Ok(()),
-            Err(channel_coding_error) => Err(SendingEndError::ChannelCodingError(channel_coding_error)),
-        }
-    }
-
-    /// CCSDS 132.0-B-3 - 4.2.3 Virtual Channel Generation Function
-    fn generate_sync<ChannelCodingError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, virtual_channel_generation_function_input: VirtualChannelGenerationFunctionInput<'_>) -> Result<(), ProviderError<Security, ChannelCodingError>>
-    where
-        ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    {
-        let (_, mut frame_pipeline, channel_coding) = self.split();
-
-        let transfer_frame = match frame_pipeline.generate(global_virtual_channel_identifier, virtual_channel_generation_function_input) {
-            Ok(Some(transfer_frame)) => transfer_frame,
-            Ok(None) => return Ok(()),
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        match channel_coding.send(&ChannelCodingRequest { transfer_frame }) {
-            Ok(()) => Ok(()),
-            Err(channel_coding_error) => Err(SendingEndError::ChannelCodingError(channel_coding_error)),
-        }
-    }
-
-    /// CCSDS 132.0-B-3 - 4.2 Protocol Procedures at the Sending End
-    fn transfer_sync<ChannelCodingError>(&mut self, transfer_frame_entry: TransferFrameEntry, transfer_frame: &[u8]) -> Result<(), ProviderError<Security, ChannelCodingError>>
-    where
-        ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    {
-        let (_, mut frame_pipeline, channel_coding) = self.split();
-
-        let transfer_frame = match frame_pipeline.transfer(transfer_frame_entry, transfer_frame) {
-            Ok(transfer_frame) => transfer_frame,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        match channel_coding.send(&ChannelCodingRequest { transfer_frame }) {
-            Ok(()) => Ok(()),
-            Err(channel_coding_error) => Err(SendingEndError::ChannelCodingError(channel_coding_error)),
-        }
-    }
-
-    /// CCSDS 132.0-B-3 - 4.2.2.5 Packet Processing Function
-    pub async fn release_async<ChannelCodingError>(&mut self) -> Result<(), ProviderError<Security, ChannelCodingError>>
-    where
-        ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+        ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
     {
         let (packet_processing_functions, mut frame_pipeline, channel_coding) = self.split();
         let mut released = false;
@@ -345,9 +263,9 @@ impl<'p, 'c, 'b, Security: ApplySecurity, ChannelCoding> SendingEnd<'p, 'c, 'b, 
     }
 
     /// CCSDS 132.0-B-3 - 4.2.3 Virtual Channel Generation Function
-    async fn generate_async<ChannelCodingError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, virtual_channel_generation_function_input: VirtualChannelGenerationFunctionInput<'_>) -> Result<(), ProviderError<Security, ChannelCodingError>>
+    async fn generate<ChannelCodingError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, virtual_channel_generation_function_input: VirtualChannelGenerationFunctionInput<'_>) -> Result<(), ProviderError<Security, ChannelCodingError>>
     where
-        ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+        ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
     {
         let (_, mut frame_pipeline, channel_coding) = self.split();
 
@@ -364,9 +282,9 @@ impl<'p, 'c, 'b, Security: ApplySecurity, ChannelCoding> SendingEnd<'p, 'c, 'b, 
     }
 
     /// CCSDS 132.0-B-3 - 4.2 Protocol Procedures at the Sending End
-    async fn transfer_async<ChannelCodingError>(&mut self, transfer_frame_entry: TransferFrameEntry, transfer_frame: &[u8]) -> Result<(), ProviderError<Security, ChannelCodingError>>
+    async fn transfer<ChannelCodingError>(&mut self, transfer_frame_entry: TransferFrameEntry, transfer_frame: &[u8]) -> Result<(), ProviderError<Security, ChannelCodingError>>
     where
-        ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+        ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
     {
         let (_, mut frame_pipeline, channel_coding) = self.split();
 
@@ -382,47 +300,10 @@ impl<'p, 'c, 'b, Security: ApplySecurity, ChannelCoding> SendingEnd<'p, 'c, 'b, 
     }
 }
 
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> SyncSender<VirtualChannelPacketRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
+impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> Sender<VirtualChannelPacketRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
 where
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError>;
-
-    /// CCSDS 132.0-B-3 - 3.3.3.2.4 Effect On Receipt
-    fn send(&mut self, virtual_channel_packet_request: &VirtualChannelPacketRequest<'r>) -> Result<(), Self::Error> {
-        let (packet_processing_functions, mut frame_pipeline, channel_coding) = self.split();
-
-        let packet_processing_function = match packet_processing_functions.iter_mut().find(|packet_processing_function| packet_processing_function.matches(&virtual_channel_packet_request.global_virtual_channel_identifier)) {
-            Some(packet_processing_function) => packet_processing_function,
-            None => return Err(SendingEndError::UnmanagedServiceAccessPoint),
-        };
-
-        let mut packet_processing = match packet_processing_function.process(virtual_channel_packet_request.packet_version_number, virtual_channel_packet_request.packet.buffer) {
-            Ok(packet_processing) => packet_processing,
-            Err(packet_processing_function_error) => return Err(SendingEndError::PacketProcessingFunctionError(packet_processing_function_error)),
-        };
-
-        while let Some(transfer_frame_data_field_request) = packet_processing.next_transfer_frame_data_field() {
-            let transfer_frame = match frame_pipeline.generate(&transfer_frame_data_field_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::TransferFrameDataField { transfer_frame_data_field: transfer_frame_data_field_request.transfer_frame_data_field, first_header_pointer: transfer_frame_data_field_request.first_header_pointer }) {
-                Ok(Some(transfer_frame)) => transfer_frame,
-                Ok(None) => continue,
-                Err(sending_end_error) => return Err(sending_end_error),
-            };
-
-            if let Err(channel_coding_error) = channel_coding.send(&ChannelCodingRequest { transfer_frame }) {
-                return Err(SendingEndError::ChannelCodingError(channel_coding_error));
-            }
-        }
-
-        Ok(())
-    }
-}
-
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> AsyncSender<VirtualChannelPacketRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
-where
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
 {
     type Error = ProviderError<Security, ChannelCodingError>;
 
@@ -456,129 +337,62 @@ where
     }
 }
 
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> SyncSender<VirtualChannelAccessRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
+impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> Sender<VirtualChannelAccessRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
 where
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError>;
-
-    /// CCSDS 132.0-B-3 - 3.4.3.2.4 Effect On Receipt
-    fn send(&mut self, virtual_channel_access_request: &VirtualChannelAccessRequest<'r>) -> Result<(), Self::Error> {
-        self.generate_sync(&virtual_channel_access_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::VirtualChannelAccessServiceDataUnit { virtual_channel_access_service_data_unit: virtual_channel_access_request.virtual_channel_access_service_data_unit.buffer, virtual_channel_access_status_fields: virtual_channel_access_request.virtual_channel_access_status_fields })
-    }
-}
-
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> AsyncSender<VirtualChannelAccessRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
-where
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
 {
     type Error = ProviderError<Security, ChannelCodingError>;
 
     /// CCSDS 132.0-B-3 - 3.4.3.2.4 Effect On Receipt
     async fn send(&mut self, virtual_channel_access_request: &VirtualChannelAccessRequest<'r>) -> Result<(), Self::Error> {
-        self.generate_async(&virtual_channel_access_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::VirtualChannelAccessServiceDataUnit { virtual_channel_access_service_data_unit: virtual_channel_access_request.virtual_channel_access_service_data_unit.buffer, virtual_channel_access_status_fields: virtual_channel_access_request.virtual_channel_access_status_fields }).await
+        self.generate(&virtual_channel_access_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::VirtualChannelAccessServiceDataUnit { virtual_channel_access_service_data_unit: virtual_channel_access_request.virtual_channel_access_service_data_unit.buffer, virtual_channel_access_status_fields: virtual_channel_access_request.virtual_channel_access_status_fields }).await
     }
 }
 
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> SyncSender<VirtualChannelFrameSecondaryHeaderRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
+impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> Sender<VirtualChannelFrameSecondaryHeaderRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
 where
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError>;
-
-    /// CCSDS 132.0-B-3 - 3.5.3.2.4 Effect On Receipt
-    fn send(&mut self, virtual_channel_frame_secondary_header_request: &VirtualChannelFrameSecondaryHeaderRequest<'r>) -> Result<(), Self::Error> {
-        self.generate_sync(&virtual_channel_frame_secondary_header_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::FrameSecondaryHeaderServiceDataUnit(virtual_channel_frame_secondary_header_request.frame_secondary_header_service_data_unit.buffer))
-    }
-}
-
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> AsyncSender<VirtualChannelFrameSecondaryHeaderRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
-where
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
 {
     type Error = ProviderError<Security, ChannelCodingError>;
 
     /// CCSDS 132.0-B-3 - 3.5.3.2.4 Effect On Receipt
     async fn send(&mut self, virtual_channel_frame_secondary_header_request: &VirtualChannelFrameSecondaryHeaderRequest<'r>) -> Result<(), Self::Error> {
-        self.generate_async(&virtual_channel_frame_secondary_header_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::FrameSecondaryHeaderServiceDataUnit(virtual_channel_frame_secondary_header_request.frame_secondary_header_service_data_unit.buffer)).await
+        self.generate(&virtual_channel_frame_secondary_header_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::FrameSecondaryHeaderServiceDataUnit(virtual_channel_frame_secondary_header_request.frame_secondary_header_service_data_unit.buffer)).await
     }
 }
 
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> SyncSender<VirtualChannelOperationalControlFieldRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
+impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> Sender<VirtualChannelOperationalControlFieldRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
 where
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError>;
-
-    /// CCSDS 132.0-B-3 - 3.6.3.2.4 Effect On Receipt
-    fn send(&mut self, virtual_channel_operational_control_field_request: &VirtualChannelOperationalControlFieldRequest<'r>) -> Result<(), Self::Error> {
-        self.generate_sync(&virtual_channel_operational_control_field_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::OperationalControlFieldServiceDataUnit(virtual_channel_operational_control_field_request.operational_control_field_service_data_unit.buffer))
-    }
-}
-
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> AsyncSender<VirtualChannelOperationalControlFieldRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
-where
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
 {
     type Error = ProviderError<Security, ChannelCodingError>;
 
     /// CCSDS 132.0-B-3 - 3.6.3.2.4 Effect On Receipt
     async fn send(&mut self, virtual_channel_operational_control_field_request: &VirtualChannelOperationalControlFieldRequest<'r>) -> Result<(), Self::Error> {
-        self.generate_async(&virtual_channel_operational_control_field_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::OperationalControlFieldServiceDataUnit(virtual_channel_operational_control_field_request.operational_control_field_service_data_unit.buffer)).await
+        self.generate(&virtual_channel_operational_control_field_request.global_virtual_channel_identifier, VirtualChannelGenerationFunctionInput::OperationalControlFieldServiceDataUnit(virtual_channel_operational_control_field_request.operational_control_field_service_data_unit.buffer)).await
     }
 }
 
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> SyncSender<VirtualChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
+impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> Sender<VirtualChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
 where
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError>;
-
-    /// CCSDS 132.0-B-3 - 3.7.3.2.4 Effect On Receipt
-    fn send(&mut self, virtual_channel_frame_request: &VirtualChannelFrameRequest<'r>) -> Result<(), Self::Error> {
-        self.transfer_sync(TransferFrameEntry::VirtualChannelMultiplexing, virtual_channel_frame_request.frame.buffer)
-    }
-}
-
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> AsyncSender<VirtualChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
-where
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
 {
     type Error = ProviderError<Security, ChannelCodingError>;
 
     /// CCSDS 132.0-B-3 - 3.7.3.2.4 Effect On Receipt
     async fn send(&mut self, virtual_channel_frame_request: &VirtualChannelFrameRequest<'r>) -> Result<(), Self::Error> {
-        self.transfer_async(TransferFrameEntry::VirtualChannelMultiplexing, virtual_channel_frame_request.frame.buffer).await
+        self.transfer(TransferFrameEntry::VirtualChannelMultiplexing, virtual_channel_frame_request.frame.buffer).await
     }
 }
 
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> SyncSender<MasterChannelFrameSecondaryHeaderRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
+impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> Sender<MasterChannelFrameSecondaryHeaderRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
 where
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError>;
-
-    /// CCSDS 132.0-B-3 - 3.8.3.2.4 Effect On Receipt
-    fn send(&mut self, master_channel_frame_secondary_header_request: &MasterChannelFrameSecondaryHeaderRequest<'r>) -> Result<(), Self::Error> {
-        let (_, mut frame_pipeline, _) = self.split();
-
-        frame_pipeline.master_channel_generation(&master_channel_frame_secondary_header_request.master_channel_identifier, MasterChannelGenerationFunctionInput::FrameSecondaryHeaderServiceDataUnit(master_channel_frame_secondary_header_request.frame_secondary_header_service_data_unit.buffer))
-    }
-}
-
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> AsyncSender<MasterChannelFrameSecondaryHeaderRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
-where
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
 {
     type Error = ProviderError<Security, ChannelCodingError>;
 
@@ -590,25 +404,10 @@ where
     }
 }
 
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> SyncSender<MasterChannelOperationalControlFieldRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
+impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> Sender<MasterChannelOperationalControlFieldRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
 where
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError>;
-
-    /// CCSDS 132.0-B-3 - 3.9.3.2.4 Effect On Receipt
-    fn send(&mut self, master_channel_operational_control_field_request: &MasterChannelOperationalControlFieldRequest<'r>) -> Result<(), Self::Error> {
-        let (_, mut frame_pipeline, _) = self.split();
-
-        frame_pipeline.master_channel_generation(&master_channel_operational_control_field_request.master_channel_identifier, MasterChannelGenerationFunctionInput::OperationalControlFieldServiceDataUnit(master_channel_operational_control_field_request.operational_control_field_service_data_unit.buffer))
-    }
-}
-
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> AsyncSender<MasterChannelOperationalControlFieldRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
-where
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
 {
     type Error = ProviderError<Security, ChannelCodingError>;
 
@@ -620,36 +419,22 @@ where
     }
 }
 
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> SyncSender<MasterChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
+impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> Sender<MasterChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
 where
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError>;
-
-    /// CCSDS 132.0-B-3 - 3.10.3.2.4 Effect On Receipt
-    fn send(&mut self, master_channel_frame_request: &MasterChannelFrameRequest<'r>) -> Result<(), Self::Error> {
-        self.transfer_sync(TransferFrameEntry::MasterChannelMultiplexing, master_channel_frame_request.frame.buffer)
-    }
-}
-
-impl<'p, 'c, 'b, 'r, Security, ChannelCoding, ChannelCodingError> AsyncSender<MasterChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, Security, ChannelCoding>
-where
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
 {
     type Error = ProviderError<Security, ChannelCodingError>;
 
     /// CCSDS 132.0-B-3 - 3.10.3.2.4 Effect On Receipt
     async fn send(&mut self, master_channel_frame_request: &MasterChannelFrameRequest<'r>) -> Result<(), Self::Error> {
-        self.transfer_async(TransferFrameEntry::MasterChannelMultiplexing, master_channel_frame_request.frame.buffer).await
+        self.transfer(TransferFrameEntry::MasterChannelMultiplexing, master_channel_frame_request.frame.buffer).await
     }
 }
 
 #[cfg(test)]
 mod test {
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::function::virtual_channel_generation_function::VirtualChannelGenerationFunctionError;
     use crate::protocol_data_unit::tm_transfer_frame::tm_transfer_frame::TmTransferFrame;
@@ -687,9 +472,9 @@ mod test {
     fn creates_only_idle_data_transfer_frames() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        expect(SyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) }));
-        expect(sending_end.release_sync());
-        expect(block_on(sending_end.release_async()));
+        expect(block_on(sending_end.send(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) })));
+        expect(block_on(sending_end.release()));
+        expect(block_on(sending_end.release()));
 
         let first = &sending_end.channel_coding.buffer[0..TRANSFER_FRAME_LENGTH];
         let second = &sending_end.channel_coding.buffer[TRANSFER_FRAME_LENGTH..2 * TRANSFER_FRAME_LENGTH];
@@ -704,9 +489,9 @@ mod test {
     fn transfers_virtual_channel_packet_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        expect(SyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) }));
-        expect(SyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 }));
-        expect(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
+        expect(block_on(sending_end.send(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) })));
+        expect(block_on(sending_end.send(&VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
+        expect(block_on(sending_end.send(&VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
 
         let first = &sending_end.channel_coding.buffer[0..TRANSFER_FRAME_LENGTH];
 
@@ -718,17 +503,16 @@ mod test {
     fn rejects_unmanaged_virtual_channel_packet_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1), packet_version_number: 0 }), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1), packet_version_number: 0 })), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1), packet_version_number: 0 })), Err(SendingEndError::UnmanagedServiceAccessPoint));
     }
 
     #[test]
     fn transfers_virtual_channel_access_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        expect(SyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) }));
-        expect(SyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) }));
-        expect(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
+        expect(block_on(sending_end.send(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) })));
+        expect(block_on(sending_end.send(&VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
+        expect(block_on(sending_end.send(&VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
 
         let first = &sending_end.channel_coding.buffer[0..TRANSFER_FRAME_LENGTH];
 
@@ -740,32 +524,28 @@ mod test {
     fn rejects_unmanaged_virtual_channel_access_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) }), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
     }
 
     #[test]
     fn propagates_master_channel_generation_function_errors() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert!(matches!(SyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) }), Err(SendingEndError::MasterChannelGenerationFunctionError(_))));
-        assert!(matches!(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })), Err(SendingEndError::MasterChannelGenerationFunctionError(_))));
+        assert!(matches!(block_on(sending_end.send(&VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })), Err(SendingEndError::MasterChannelGenerationFunctionError(_))));
     }
 
     #[test]
     fn rejects_invalid_virtual_channel_access_service_data_units() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 19]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) }), Err(SendingEndError::VirtualChannelGenerationFunctionError(VirtualChannelGenerationFunctionError::InvalidVirtualChannelAccessServiceDataUnitLength)));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 19]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })), Err(SendingEndError::VirtualChannelGenerationFunctionError(VirtualChannelGenerationFunctionError::InvalidVirtualChannelAccessServiceDataUnitLength)));
+        assert_eq!(block_on(sending_end.send(&VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 19]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })), Err(SendingEndError::VirtualChannelGenerationFunctionError(VirtualChannelGenerationFunctionError::InvalidVirtualChannelAccessServiceDataUnitLength)));
     }
 
     #[test]
     fn accepts_virtual_channel_frame_secondary_header_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        expect(SyncSender::send(&mut sending_end, &VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2) }));
-        expect(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2) })));
+        expect(block_on(sending_end.send(&VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2) })));
 
         assert_eq!(sending_end.channel_coding.length, 0);
     }
@@ -774,32 +554,28 @@ mod test {
     fn rejects_unmanaged_virtual_channel_frame_secondary_header_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) }), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
     }
 
     #[test]
     fn rejects_unconfigured_virtual_channel_frame_secondary_headers() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert!(matches!(SyncSender::send(&mut sending_end, &VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0) }), Err(SendingEndError::VirtualChannelGenerationFunctionError(_))));
-        assert!(matches!(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0) })), Err(SendingEndError::VirtualChannelGenerationFunctionError(_))));
+        assert!(matches!(block_on(sending_end.send(&VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0) })), Err(SendingEndError::VirtualChannelGenerationFunctionError(_))));
     }
 
     #[test]
     fn rejects_unmanaged_virtual_channel_operational_control_field_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &VirtualChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) }), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&VirtualChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
     }
 
     #[test]
     fn rejects_unconfigured_virtual_channel_operational_control_fields() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert!(matches!(SyncSender::send(&mut sending_end, &VirtualChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0) }), Err(SendingEndError::VirtualChannelGenerationFunctionError(_))));
-        assert!(matches!(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0) })), Err(SendingEndError::VirtualChannelGenerationFunctionError(_))));
+        assert!(matches!(block_on(sending_end.send(&VirtualChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0) })), Err(SendingEndError::VirtualChannelGenerationFunctionError(_))));
     }
 
     #[test]
@@ -808,9 +584,9 @@ mod test {
 
         let virtual_channel_frame = transfer_frame(1);
 
-        expect(SyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) }));
-        expect(SyncSender::send(&mut sending_end, &VirtualChannelFrameRequest { frame: expect(TmTransferFrame::new(&virtual_channel_frame, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) }));
-        expect(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelFrameRequest { frame: expect(TmTransferFrame::new(&virtual_channel_frame, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
+        expect(block_on(sending_end.send(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) })));
+        expect(block_on(sending_end.send(&VirtualChannelFrameRequest { frame: expect(TmTransferFrame::new(&virtual_channel_frame, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
+        expect(block_on(sending_end.send(&VirtualChannelFrameRequest { frame: expect(TmTransferFrame::new(&virtual_channel_frame, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
 
         assert_eq!(sending_end.channel_coding.length, 2 * TRANSFER_FRAME_LENGTH);
 
@@ -832,34 +608,30 @@ mod test {
 
         invalid_virtual_channel_frame[1] = 0x17;
 
-        assert!(matches!(SyncSender::send(&mut sending_end, &VirtualChannelFrameRequest { frame: expect(TmTransferFrame::new(&invalid_virtual_channel_frame, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) }), Err(SendingEndError::VirtualChannelMultiplexingFunctionError(_))));
-        assert!(matches!(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelFrameRequest { frame: expect(TmTransferFrame::new(&invalid_virtual_channel_frame, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) })), Err(SendingEndError::VirtualChannelMultiplexingFunctionError(_))));
+        assert!(matches!(block_on(sending_end.send(&VirtualChannelFrameRequest { frame: expect(TmTransferFrame::new(&invalid_virtual_channel_frame, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 3) })), Err(SendingEndError::VirtualChannelMultiplexingFunctionError(_))));
     }
 
     #[test]
     fn rejects_unmanaged_master_channel_frame_secondary_header_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &MasterChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), master_channel_identifier: master_channel_identifier(2) }), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &MasterChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), master_channel_identifier: master_channel_identifier(2) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&MasterChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), master_channel_identifier: master_channel_identifier(2) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
     }
 
     #[test]
     fn rejects_unconfigured_master_channel_frame_secondary_headers() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert!(matches!(SyncSender::send(&mut sending_end, &MasterChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), master_channel_identifier: master_channel_identifier(1) }), Err(SendingEndError::MasterChannelGenerationFunctionError(_))));
-        assert!(matches!(block_on(AsyncSender::send(&mut sending_end, &MasterChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), master_channel_identifier: master_channel_identifier(1) })), Err(SendingEndError::MasterChannelGenerationFunctionError(_))));
+        assert!(matches!(block_on(sending_end.send(&MasterChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), master_channel_identifier: master_channel_identifier(1) })), Err(SendingEndError::MasterChannelGenerationFunctionError(_))));
     }
 
     #[test]
     fn accepts_master_channel_operational_control_field_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        expect(SyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) }));
-        expect(block_on(AsyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) })));
+        expect(block_on(sending_end.send(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) })));
 
-        expect(sending_end.release_sync());
+        expect(block_on(sending_end.release()));
 
         let first = &sending_end.channel_coding.buffer[0..TRANSFER_FRAME_LENGTH];
 
@@ -871,8 +643,7 @@ mod test {
     fn rejects_unmanaged_master_channel_operational_control_field_requests() {
         loopback_fixture!(sending_end, _receiving_end);
 
-        assert_eq!(SyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(2) }), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(2) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(2) })), Err(SendingEndError::UnmanagedServiceAccessPoint));
     }
 
     #[test]
@@ -881,8 +652,8 @@ mod test {
 
         let master_channel_frame = transfer_frame(1);
 
-        expect(SyncSender::send(&mut sending_end, &MasterChannelFrameRequest { frame: expect(TmTransferFrame::new(&master_channel_frame, true)), master_channel_identifier: master_channel_identifier(1) }));
-        expect(block_on(AsyncSender::send(&mut sending_end, &MasterChannelFrameRequest { frame: expect(TmTransferFrame::new(&master_channel_frame, true)), master_channel_identifier: master_channel_identifier(1) })));
+        expect(block_on(sending_end.send(&MasterChannelFrameRequest { frame: expect(TmTransferFrame::new(&master_channel_frame, true)), master_channel_identifier: master_channel_identifier(1) })));
+        expect(block_on(sending_end.send(&MasterChannelFrameRequest { frame: expect(TmTransferFrame::new(&master_channel_frame, true)), master_channel_identifier: master_channel_identifier(1) })));
 
         let first = &sending_end.channel_coding.buffer[0..TRANSFER_FRAME_LENGTH];
 

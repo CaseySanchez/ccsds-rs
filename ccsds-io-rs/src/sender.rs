@@ -1,7 +1,7 @@
 use core::future::Future;
 
-/// Sends data units asynchronously.
-pub trait AsyncSender<DataUnit: ?Sized> {
+/// Sends data units.
+pub trait Sender<DataUnit: ?Sized> {
     type Error;
 
     /// Returns a future that resolves once one data unit is accepted.

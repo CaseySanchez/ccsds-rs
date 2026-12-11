@@ -141,12 +141,10 @@ pub use ccsds_sdls_rs::function::process_security_function::VerificationStatusCo
 #[cfg(test)]
 pub(crate) mod test {
     use core::convert::Infallible;
-    use core::future::Future;
 
     use ccsds_cop1_rs::service::directive_notification::NotificationType as DirectiveNotificationType;
     use ccsds_cop1_rs::service::directive_request::DirectiveType;
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::function::ChannelCodingRequest;
     use crate::function::managed_parameters::Blocking;
@@ -340,23 +338,13 @@ pub(crate) mod test {
         }
     }
 
-    impl SyncSender<CommunicationsOperationProcedureNotification<TestParameters>> for NotificationRecorder {
+    impl Sender<CommunicationsOperationProcedureNotification<TestParameters>> for NotificationRecorder {
         type Error = Infallible;
 
-        fn send(&mut self, notification: &CommunicationsOperationProcedureNotification<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, notification: &CommunicationsOperationProcedureNotification<TestParameters>) -> Result<(), Self::Error> {
             self.record(notification);
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<CommunicationsOperationProcedureNotification<TestParameters>> for NotificationRecorder {
-        type Error = Infallible;
-
-        fn send(&mut self, notification: &CommunicationsOperationProcedureNotification<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            self.record(notification);
-
-            async { Ok(()) }
         }
     }
 
@@ -397,21 +385,11 @@ pub(crate) mod test {
         }
     }
 
-    impl<'a> SyncSender<ChannelCodingRequest<'a>> for Loopback {
+    impl<'a> Sender<ChannelCodingRequest<'a>> for Loopback {
         type Error = ();
 
-        fn send(&mut self, channel_coding_request: &ChannelCodingRequest<'a>) -> Result<(), Self::Error> {
+        async fn send(&mut self, channel_coding_request: &ChannelCodingRequest<'a>) -> Result<(), Self::Error> {
             self.store(channel_coding_request)
-        }
-    }
-
-    impl<'a> AsyncSender<ChannelCodingRequest<'a>> for Loopback {
-        type Error = ();
-
-        fn send(&mut self, channel_coding_request: &ChannelCodingRequest<'a>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = self.store(channel_coding_request);
-
-            async move { result }
         }
     }
 
@@ -472,10 +450,10 @@ pub(crate) mod test {
 
     macro_rules! recorder_senders {
         ($indication:ty, $record:expr) => {
-            impl<'a> SyncSender<$indication> for Recorder {
+            impl<'a> Sender<$indication> for Recorder {
                 type Error = Infallible;
 
-                fn send(&mut self, indication: &$indication) -> Result<(), Self::Error> {
+                async fn send(&mut self, indication: &$indication) -> Result<(), Self::Error> {
                     let record: fn(&mut Recorder, &$indication) = $record;
 
                     record(self, indication);
@@ -484,17 +462,6 @@ pub(crate) mod test {
                 }
             }
 
-            impl<'a> AsyncSender<$indication> for Recorder {
-                type Error = Infallible;
-
-                fn send(&mut self, indication: &$indication) -> impl Future<Output = Result<(), Self::Error>> {
-                    let record: fn(&mut Recorder, &$indication) = $record;
-
-                    record(self, indication);
-
-                    async { Ok(()) }
-                }
-            }
         };
     }
 
@@ -508,21 +475,14 @@ pub(crate) mod test {
     macro_rules! failing_senders {
         ($($indication:ty),*) => {
             $(
-                impl<'a> SyncSender<$indication> for FailingUser {
+                impl<'a> Sender<$indication> for FailingUser {
                     type Error = ();
 
-                    fn send(&mut self, _indication: &$indication) -> Result<(), Self::Error> {
+                    async fn send(&mut self, _indication: &$indication) -> Result<(), Self::Error> {
                         Err(())
                     }
                 }
 
-                impl<'a> AsyncSender<$indication> for FailingUser {
-                    type Error = ();
-
-                    fn send(&mut self, _indication: &$indication) -> impl Future<Output = Result<(), Self::Error>> {
-                        async { Err(()) }
-                    }
-                }
             )*
         };
     }
@@ -551,7 +511,8 @@ pub(crate) mod test {
         assert_eq!(ServiceType::from(BypassFlag::TypeB), ServiceType::Expedited);
     }
 
-    fn assert_loopback(asynchronous: bool) {
+    #[test]
+    fn transfers_service_data_units_through_loopback() {
         let master_channel_frame_service_access_points: [MasterChannelIdentifier; 0] = [];
 
         loopback_fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
@@ -605,27 +566,15 @@ pub(crate) mod test {
         let virtual_channel_frame_request = VirtualChannelFrameRequest { frame: expect(TcTransferFrame::new(&virtual_channel_frame, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4) };
         let directive_request: DirectiveRequest<TestParameters> = DirectiveRequest { global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1), directive_identifier: DIRECTIVE_IDENTIFIER, directive_type: DirectiveType::SetFopSlidingWindowWidth(4) };
 
-        let results = if asynchronous {
-            [
-                block_on(AsyncSender::send(&mut sending_end, &multiplexer_access_point_packet_request)),
-                block_on(AsyncSender::send(&mut sending_end, &multiplexer_access_point_access_request)),
-                block_on(AsyncSender::send(&mut sending_end, &virtual_channel_packet_request)),
-                block_on(AsyncSender::send(&mut sending_end, &virtual_channel_access_request)),
-                block_on(AsyncSender::send(&mut sending_end, &sequence_controlled_request)),
-                block_on(AsyncSender::send(&mut sending_end, &virtual_channel_frame_request)),
-                block_on(AsyncSender::send(&mut sending_end, &directive_request)),
-            ]
-        } else {
-            [
-                SyncSender::send(&mut sending_end, &multiplexer_access_point_packet_request),
-                SyncSender::send(&mut sending_end, &multiplexer_access_point_access_request),
-                SyncSender::send(&mut sending_end, &virtual_channel_packet_request),
-                SyncSender::send(&mut sending_end, &virtual_channel_access_request),
-                SyncSender::send(&mut sending_end, &sequence_controlled_request),
-                SyncSender::send(&mut sending_end, &virtual_channel_frame_request),
-                SyncSender::send(&mut sending_end, &directive_request),
-            ]
-        };
+        let results = [
+            block_on(sending_end.send(&multiplexer_access_point_packet_request)),
+            block_on(sending_end.send(&multiplexer_access_point_access_request)),
+            block_on(sending_end.send(&virtual_channel_packet_request)),
+            block_on(sending_end.send(&virtual_channel_access_request)),
+            block_on(sending_end.send(&sequence_controlled_request)),
+            block_on(sending_end.send(&virtual_channel_frame_request)),
+            block_on(sending_end.send(&directive_request)),
+        ];
 
         assert!(results.iter().all(Result::is_ok), "{results:?}");
         assert_eq!(sending_end.channel_coding.count, 7);
@@ -634,7 +583,7 @@ pub(crate) mod test {
         let mut recorder = Recorder::new();
         let received = sending_end.channel_coding.received();
 
-        let result = if asynchronous { block_on(receiving_end.receive_async(received, &mut recorder)) } else { receiving_end.receive_sync(received, &mut recorder) };
+        let result = block_on(receiving_end.receive(received, &mut recorder));
 
         assert_eq!(result, Ok(()));
         assert_eq!(recorder.count, 6);
@@ -669,16 +618,7 @@ pub(crate) mod test {
     }
 
     #[test]
-    fn transfers_service_data_units_through_loopback_synchronously() {
-        assert_loopback(false);
-    }
-
-    #[test]
-    fn transfers_service_data_units_through_loopback_asynchronously() {
-        assert_loopback(true);
-    }
-
-    fn assert_master_channel_frame_loopback(asynchronous: bool) {
+    fn transfers_master_channel_frames_through_loopback() {
         let master_channel_identifier = global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 2).master_channel_identifier;
         let master_channel_frame_service_access_points = [master_channel_identifier];
 
@@ -687,27 +627,17 @@ pub(crate) mod test {
         let master_channel_frame = transfer_frame::<12>(SPACECRAFT_IDENTIFIER, 2, true);
         let master_channel_frame_request = MasterChannelFrameRequest { frame: expect(TcTransferFrame::new(&master_channel_frame, true)), master_channel_identifier };
 
-        let result = if asynchronous { block_on(AsyncSender::send(&mut sending_end, &master_channel_frame_request)) } else { SyncSender::send(&mut sending_end, &master_channel_frame_request) };
+        let result = block_on(sending_end.send(&master_channel_frame_request));
 
         assert_eq!(result, Ok(()));
 
         let mut recorder = Recorder::new();
         let received = sending_end.channel_coding.received();
 
-        let result = if asynchronous { block_on(receiving_end.receive_async(received, &mut recorder)) } else { receiving_end.receive_sync(received, &mut recorder) };
+        let result = block_on(receiving_end.receive(received, &mut recorder));
 
         assert_eq!(result, Ok(()));
         assert_eq!(recorder.count, 1);
         assert!(recorder.find(Indication::MasterChannelFrame).next().is_some_and(|record| record.data() == master_channel_frame));
-    }
-
-    #[test]
-    fn transfers_master_channel_frames_through_loopback_synchronously() {
-        assert_master_channel_frame_loopback(false);
-    }
-
-    #[test]
-    fn transfers_master_channel_frames_through_loopback_asynchronously() {
-        assert_master_channel_frame_loopback(true);
     }
 }

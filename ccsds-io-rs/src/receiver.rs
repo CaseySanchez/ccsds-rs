@@ -1,7 +1,7 @@
 use core::future::Future;
 
-/// Receives data units asynchronously.
-pub trait AsyncReceiver {
+/// Receives data units.
+pub trait Receiver {
     type Error;
 
     /// Returns a future that resolves once one data unit is received into `buffer`, yielding its length in octets.

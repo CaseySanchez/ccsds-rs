@@ -1,7 +1,6 @@
 use ccsds_cop1_rs::function::Timer;
 use ccsds_cop1_rs::service::response::ResponseType;
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 use crate::function::ApplySecurity;
 use crate::function::ChannelCodingRequest;
@@ -166,10 +165,10 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 4.3.5 Virtual Channel Generation Function
-    fn generate_sync<ChannelCodingError, UserError>(&mut self, index: usize, virtual_channel_generation_function_input: &VirtualChannelGenerationFunctionInput<'_, Parameters>) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
+    async fn generate<ChannelCodingError, UserError>(&mut self, index: usize, virtual_channel_generation_function_input: &VirtualChannelGenerationFunctionInput<'_, Parameters>) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
     where
-        ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-        CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+        ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+        CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
     {
         let virtual_channel_multiplexing_functions = self.virtual_channel_multiplexing_functions;
 
@@ -188,7 +187,7 @@ where
         loop {
             let response_type = match virtual_channel_generation_function.output() {
                 Ok(Some(VirtualChannelGenerationFunctionOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification))) => {
-                    if let Err(user_error) = SyncSender::send(&mut self.communications_operation_procedure_management_service_user, &communications_operation_procedure_notification) {
+                    if let Err(user_error) = self.communications_operation_procedure_management_service_user.send(&communications_operation_procedure_notification).await {
                         first_error(&mut result, SendingEndError::UserError(user_error));
                     }
 
@@ -197,7 +196,7 @@ where
                 Ok(Some(VirtualChannelGenerationFunctionOutput::TransferFrame { transfer_frame, transfer_frame_type, repetitions })) => {
                     let delivered = match Self::virtual_channel_multiplexing(virtual_channel_multiplexing_functions, &master_channel_identifier, transfer_frame) {
                         Ok(transfer_frame) => match Self::all_frames_generation(&self.master_channel_multiplexing_function, &self.all_frames_generation_function, transfer_frame, repetitions) {
-                            Ok(channel_coding_request) => match SyncSender::send(&mut self.channel_coding, &channel_coding_request) {
+                            Ok(channel_coding_request) => match self.channel_coding.send(&channel_coding_request).await {
                                 Ok(()) => Ok(()),
                                 Err(channel_coding_error) => Err(SendingEndError::ChannelCodingError(channel_coding_error)),
                             },
@@ -231,10 +230,10 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 4.3.3 MAP Multiplexing Function
-    fn frame_data_unit_sync<ChannelCodingError, UserError>(&mut self, frame_data_unit_request: FrameDataUnitRequest<'_, Parameters>) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
+    async fn frame_data_unit<ChannelCodingError, UserError>(&mut self, frame_data_unit_request: FrameDataUnitRequest<'_, Parameters>) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
     where
-        ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-        CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+        ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+        CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
     {
         let frame_data_unit_request = match self.multiplexer_access_point_multiplexing(frame_data_unit_request) {
             Ok(frame_data_unit_request) => frame_data_unit_request,
@@ -246,19 +245,19 @@ where
             Err(sending_end_error) => return Err(sending_end_error),
         };
 
-        self.generate_sync(index, &VirtualChannelGenerationFunctionInput::FrameDataUnitRequest(frame_data_unit_request))
+        self.generate(index, &VirtualChannelGenerationFunctionInput::FrameDataUnitRequest(frame_data_unit_request)).await
     }
 
     /// CCSDS 232.0-B-4 - 4.3.5.3 FOP-1 Procedure
-    pub fn communications_link_control_word_arrived_sync<ChannelCodingError, UserError>(&mut self, master_channel_identifier: MasterChannelIdentifier, communications_link_control_word: &[u8]) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
+    pub async fn communications_link_control_word_arrived<ChannelCodingError, UserError>(&mut self, master_channel_identifier: MasterChannelIdentifier, communications_link_control_word: &[u8]) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
     where
-        ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-        CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+        ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+        CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
     {
         let mut result = Ok(());
 
         for index in 0..self.virtual_channel_generation_functions.len() {
-            if let Err(sending_end_error) = self.generate_sync(index, &VirtualChannelGenerationFunctionInput::CommunicationsLinkControlWord { master_channel_identifier, communications_link_control_word }) {
+            if let Err(sending_end_error) = self.generate(index, &VirtualChannelGenerationFunctionInput::CommunicationsLinkControlWord { master_channel_identifier, communications_link_control_word }).await {
                 first_error(&mut result, sending_end_error);
             }
         }
@@ -267,176 +266,27 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 4.3.5.3 FOP-1 Procedure
-    pub fn timer_expired_sync<ChannelCodingError, UserError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
+    pub async fn timer_expired<ChannelCodingError, UserError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
     where
-        ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-        CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+        ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+        CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
     {
         let index = match self.virtual_channel_generation_function(global_virtual_channel_identifier) {
             Ok(index) => index,
             Err(sending_end_error) => return Err(sending_end_error),
         };
 
-        self.generate_sync(index, &VirtualChannelGenerationFunctionInput::TimerExpired)
-    }
-
-    /// CCSDS 232.0-B-4 - 4.3.5 Virtual Channel Generation Function
-    async fn generate_async<ChannelCodingError, UserError>(&mut self, index: usize, virtual_channel_generation_function_input: &VirtualChannelGenerationFunctionInput<'_, Parameters>) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
-    where
-        ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-        CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-    {
-        let virtual_channel_multiplexing_functions = self.virtual_channel_multiplexing_functions;
-
-        let virtual_channel_generation_function = match self.virtual_channel_generation_functions.get_mut(index) {
-            Some(virtual_channel_generation_function) => virtual_channel_generation_function,
-            None => return Err(SendingEndError::UnmanagedServiceAccessPoint),
-        };
-
-        let master_channel_identifier = virtual_channel_generation_function.global_virtual_channel_identifier().master_channel_identifier;
-
-        let mut result = match virtual_channel_generation_function.generate(virtual_channel_generation_function_input) {
-            Ok(()) => Ok(()),
-            Err(virtual_channel_generation_function_error) => Err(SendingEndError::VirtualChannelGenerationFunctionError(virtual_channel_generation_function_error)),
-        };
-
-        loop {
-            let response_type = match virtual_channel_generation_function.output() {
-                Ok(Some(VirtualChannelGenerationFunctionOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification))) => {
-                    if let Err(user_error) = AsyncSender::send(&mut self.communications_operation_procedure_management_service_user, &communications_operation_procedure_notification).await {
-                        first_error(&mut result, SendingEndError::UserError(user_error));
-                    }
-
-                    continue;
-                },
-                Ok(Some(VirtualChannelGenerationFunctionOutput::TransferFrame { transfer_frame, transfer_frame_type, repetitions })) => {
-                    let delivered = match Self::virtual_channel_multiplexing(virtual_channel_multiplexing_functions, &master_channel_identifier, transfer_frame) {
-                        Ok(transfer_frame) => match Self::all_frames_generation(&self.master_channel_multiplexing_function, &self.all_frames_generation_function, transfer_frame, repetitions) {
-                            Ok(channel_coding_request) => match AsyncSender::send(&mut self.channel_coding, &channel_coding_request).await {
-                                Ok(()) => Ok(()),
-                                Err(channel_coding_error) => Err(SendingEndError::ChannelCodingError(channel_coding_error)),
-                            },
-                            Err(sending_end_error) => Err(sending_end_error),
-                        },
-                        Err(sending_end_error) => Err(sending_end_error),
-                    };
-
-                    let response_type = Self::response_type(transfer_frame_type, delivered.is_ok());
-
-                    if let Err(sending_end_error) = delivered {
-                        first_error(&mut result, sending_end_error);
-                    }
-
-                    response_type
-                },
-                Ok(None) => break,
-                Err(virtual_channel_generation_function_error) => {
-                    first_error(&mut result, SendingEndError::VirtualChannelGenerationFunctionError(virtual_channel_generation_function_error));
-
-                    break;
-                },
-            };
-
-            if let Err(virtual_channel_generation_function_error) = virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::Response(response_type)) {
-                first_error(&mut result, SendingEndError::VirtualChannelGenerationFunctionError(virtual_channel_generation_function_error));
-            }
-        }
-
-        result
-    }
-
-    /// CCSDS 232.0-B-4 - 4.3.3 MAP Multiplexing Function
-    async fn frame_data_unit_async<ChannelCodingError, UserError>(&mut self, frame_data_unit_request: FrameDataUnitRequest<'_, Parameters>) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
-    where
-        ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-        CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-    {
-        let frame_data_unit_request = match self.multiplexer_access_point_multiplexing(frame_data_unit_request) {
-            Ok(frame_data_unit_request) => frame_data_unit_request,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        let index = match self.virtual_channel_generation_function(&frame_data_unit_request.global_virtual_channel_identifier) {
-            Ok(index) => index,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        self.generate_async(index, &VirtualChannelGenerationFunctionInput::FrameDataUnitRequest(frame_data_unit_request)).await
-    }
-
-    /// CCSDS 232.0-B-4 - 4.3.5.3 FOP-1 Procedure
-    pub async fn communications_link_control_word_arrived_async<ChannelCodingError, UserError>(&mut self, master_channel_identifier: MasterChannelIdentifier, communications_link_control_word: &[u8]) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
-    where
-        ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-        CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-    {
-        let mut result = Ok(());
-
-        for index in 0..self.virtual_channel_generation_functions.len() {
-            if let Err(sending_end_error) = self.generate_async(index, &VirtualChannelGenerationFunctionInput::CommunicationsLinkControlWord { master_channel_identifier, communications_link_control_word }).await {
-                first_error(&mut result, sending_end_error);
-            }
-        }
-
-        result
-    }
-
-    /// CCSDS 232.0-B-4 - 4.3.5.3 FOP-1 Procedure
-    pub async fn timer_expired_async<ChannelCodingError, UserError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier) -> Result<(), ProviderError<Security, ChannelCodingError, UserError>>
-    where
-        ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-        CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-    {
-        let index = match self.virtual_channel_generation_function(global_virtual_channel_identifier) {
-            Ok(index) => index,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        self.generate_async(index, &VirtualChannelGenerationFunctionInput::TimerExpired).await
+        self.generate(index, &VirtualChannelGenerationFunctionInput::TimerExpired).await
     }
 }
 
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> SyncSender<MultiplexerAccessPointPacketRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
+impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> Sender<MultiplexerAccessPointPacketRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
 where
     Parameters: TcSpaceDataLinkProtocolParameters,
     TimerImplementation: Timer,
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError, UserError>;
-
-    /// CCSDS 232.0-B-4 - 3.3.3.2.4 Effect On Receipt
-    fn send(&mut self, multiplexer_access_point_packet_request: &MultiplexerAccessPointPacketRequest<'r, Parameters>) -> Result<(), Self::Error> {
-        let global_multiplexer_access_point_identifier = GlobalMultiplexerAccessPointIdentifier { global_virtual_channel_identifier: multiplexer_access_point_packet_request.global_virtual_channel_identifier, multiplexer_access_point_identifier: multiplexer_access_point_packet_request.multiplexer_access_point_identifier };
-
-        let multiplexer_access_point_packet_processing_function = match self.multiplexer_access_point_packet_processing_functions.iter().find(|multiplexer_access_point_packet_processing_function| multiplexer_access_point_packet_processing_function.matches(&global_multiplexer_access_point_identifier)) {
-            Some(multiplexer_access_point_packet_processing_function) => multiplexer_access_point_packet_processing_function,
-            None => return Err(SendingEndError::UnmanagedServiceAccessPoint),
-        };
-
-        let frame_data_unit_requests = match multiplexer_access_point_packet_processing_function.process(multiplexer_access_point_packet_request) {
-            Ok(frame_data_unit_requests) => frame_data_unit_requests,
-            Err(multiplexer_access_point_packet_processing_function_error) => return Err(SendingEndError::MultiplexerAccessPointPacketProcessingFunctionError(multiplexer_access_point_packet_processing_function_error)),
-        };
-
-        for frame_data_unit_request in frame_data_unit_requests {
-            if let Err(sending_end_error) = self.frame_data_unit_sync(frame_data_unit_request) {
-                return Err(sending_end_error);
-            }
-        }
-
-        Ok(())
-    }
-}
-
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> AsyncSender<MultiplexerAccessPointPacketRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
-where
-    Parameters: TcSpaceDataLinkProtocolParameters,
-    TimerImplementation: Timer,
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
 {
     type Error = ProviderError<Security, ChannelCodingError, UserError>;
 
@@ -455,7 +305,7 @@ where
         };
 
         for frame_data_unit_request in frame_data_unit_requests {
-            if let Err(sending_end_error) = self.frame_data_unit_async(frame_data_unit_request).await {
+            if let Err(sending_end_error) = self.frame_data_unit(frame_data_unit_request).await {
                 return Err(sending_end_error);
             }
         }
@@ -464,44 +314,13 @@ where
     }
 }
 
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> SyncSender<VirtualChannelPacketRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
+impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> Sender<VirtualChannelPacketRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
 where
     Parameters: TcSpaceDataLinkProtocolParameters,
     TimerImplementation: Timer,
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError, UserError>;
-
-    /// CCSDS 232.0-B-4 - 3.4.3.2.4 Effect On Receipt
-    fn send(&mut self, virtual_channel_packet_request: &VirtualChannelPacketRequest<'r, Parameters>) -> Result<(), Self::Error> {
-        let virtual_channel_packet_processing_function = match self.virtual_channel_packet_processing_functions.iter().find(|virtual_channel_packet_processing_function| virtual_channel_packet_processing_function.matches(&virtual_channel_packet_request.global_virtual_channel_identifier)) {
-            Some(virtual_channel_packet_processing_function) => virtual_channel_packet_processing_function,
-            None => return Err(SendingEndError::UnmanagedServiceAccessPoint),
-        };
-
-        let frame_data_unit_request = match virtual_channel_packet_processing_function.process(virtual_channel_packet_request) {
-            Ok(frame_data_unit_request) => frame_data_unit_request,
-            Err(virtual_channel_packet_processing_function_error) => return Err(SendingEndError::VirtualChannelPacketProcessingFunctionError(virtual_channel_packet_processing_function_error)),
-        };
-
-        let index = match self.virtual_channel_generation_function(&frame_data_unit_request.global_virtual_channel_identifier) {
-            Ok(index) => index,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        self.generate_sync(index, &VirtualChannelGenerationFunctionInput::FrameDataUnitRequest(frame_data_unit_request))
-    }
-}
-
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> AsyncSender<VirtualChannelPacketRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
-where
-    Parameters: TcSpaceDataLinkProtocolParameters,
-    TimerImplementation: Timer,
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
 {
     type Error = ProviderError<Security, ChannelCodingError, UserError>;
 
@@ -522,51 +341,17 @@ where
             Err(sending_end_error) => return Err(sending_end_error),
         };
 
-        self.generate_async(index, &VirtualChannelGenerationFunctionInput::FrameDataUnitRequest(frame_data_unit_request)).await
+        self.generate(index, &VirtualChannelGenerationFunctionInput::FrameDataUnitRequest(frame_data_unit_request)).await
     }
 }
 
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> SyncSender<MultiplexerAccessPointAccessRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
+impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> Sender<MultiplexerAccessPointAccessRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
 where
     Parameters: TcSpaceDataLinkProtocolParameters,
     TimerImplementation: Timer,
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError, UserError>;
-
-    /// CCSDS 232.0-B-4 - 3.5.3.2.4 Effect On Receipt
-    fn send(&mut self, multiplexer_access_point_access_request: &MultiplexerAccessPointAccessRequest<'r, Parameters>) -> Result<(), Self::Error> {
-        let global_multiplexer_access_point_identifier = GlobalMultiplexerAccessPointIdentifier { global_virtual_channel_identifier: multiplexer_access_point_access_request.global_virtual_channel_identifier, multiplexer_access_point_identifier: multiplexer_access_point_access_request.multiplexer_access_point_identifier };
-
-        let multiplexer_access_point_generation_function = match self.multiplexer_access_point_generation_functions.iter().find(|multiplexer_access_point_generation_function| multiplexer_access_point_generation_function.matches(&global_multiplexer_access_point_identifier)) {
-            Some(multiplexer_access_point_generation_function) => multiplexer_access_point_generation_function,
-            None => return Err(SendingEndError::UnmanagedServiceAccessPoint),
-        };
-
-        let frame_data_unit_requests = match multiplexer_access_point_generation_function.generate(multiplexer_access_point_access_request) {
-            Ok(frame_data_unit_requests) => frame_data_unit_requests,
-            Err(multiplexer_access_point_generation_function_error) => return Err(SendingEndError::MultiplexerAccessPointGenerationFunctionError(multiplexer_access_point_generation_function_error)),
-        };
-
-        for frame_data_unit_request in frame_data_unit_requests {
-            if let Err(sending_end_error) = self.frame_data_unit_sync(frame_data_unit_request) {
-                return Err(sending_end_error);
-            }
-        }
-
-        Ok(())
-    }
-}
-
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> AsyncSender<MultiplexerAccessPointAccessRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
-where
-    Parameters: TcSpaceDataLinkProtocolParameters,
-    TimerImplementation: Timer,
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
 {
     type Error = ProviderError<Security, ChannelCodingError, UserError>;
 
@@ -585,7 +370,7 @@ where
         };
 
         for frame_data_unit_request in frame_data_unit_requests {
-            if let Err(sending_end_error) = self.frame_data_unit_async(frame_data_unit_request).await {
+            if let Err(sending_end_error) = self.frame_data_unit(frame_data_unit_request).await {
                 return Err(sending_end_error);
             }
         }
@@ -594,34 +379,13 @@ where
     }
 }
 
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> SyncSender<VirtualChannelAccessRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
+impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> Sender<VirtualChannelAccessRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
 where
     Parameters: TcSpaceDataLinkProtocolParameters,
     TimerImplementation: Timer,
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError, UserError>;
-
-    /// CCSDS 232.0-B-4 - 3.6.3.2.4 Effect On Receipt
-    fn send(&mut self, virtual_channel_access_request: &VirtualChannelAccessRequest<'r, Parameters>) -> Result<(), Self::Error> {
-        let index = match self.virtual_channel_generation_function(&virtual_channel_access_request.global_virtual_channel_identifier) {
-            Ok(index) => index,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        self.generate_sync(index, &VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(virtual_channel_access_request))
-    }
-}
-
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> AsyncSender<VirtualChannelAccessRequest<'r, Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
-where
-    Parameters: TcSpaceDataLinkProtocolParameters,
-    TimerImplementation: Timer,
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
 {
     type Error = ProviderError<Security, ChannelCodingError, UserError>;
 
@@ -632,51 +396,17 @@ where
             Err(sending_end_error) => return Err(sending_end_error),
         };
 
-        self.generate_async(index, &VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(virtual_channel_access_request)).await
+        self.generate(index, &VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(virtual_channel_access_request)).await
     }
 }
 
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> SyncSender<VirtualChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
+impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> Sender<VirtualChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
 where
     Parameters: TcSpaceDataLinkProtocolParameters,
     TimerImplementation: Timer,
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError, UserError>;
-
-    /// CCSDS 232.0-B-4 - 3.7.3.2.4 Effect On Receipt
-    fn send(&mut self, virtual_channel_frame_request: &VirtualChannelFrameRequest<'r>) -> Result<(), Self::Error> {
-        let transfer_frame = match Self::transfer_frame(&mut *self.transfer_frame_buffer, virtual_channel_frame_request.frame.buffer) {
-            Ok(transfer_frame) => transfer_frame,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        let transfer_frame = match Self::virtual_channel_multiplexing(self.virtual_channel_multiplexing_functions, &virtual_channel_frame_request.global_virtual_channel_identifier.master_channel_identifier, transfer_frame) {
-            Ok(transfer_frame) => transfer_frame,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        let channel_coding_request = match Self::all_frames_generation(&self.master_channel_multiplexing_function, &self.all_frames_generation_function, transfer_frame, None) {
-            Ok(channel_coding_request) => channel_coding_request,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        match SyncSender::send(&mut self.channel_coding, &channel_coding_request) {
-            Ok(()) => Ok(()),
-            Err(channel_coding_error) => Err(SendingEndError::ChannelCodingError(channel_coding_error)),
-        }
-    }
-}
-
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> AsyncSender<VirtualChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
-where
-    Parameters: TcSpaceDataLinkProtocolParameters,
-    TimerImplementation: Timer,
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
 {
     type Error = ProviderError<Security, ChannelCodingError, UserError>;
 
@@ -697,49 +427,20 @@ where
             Err(sending_end_error) => return Err(sending_end_error),
         };
 
-        match AsyncSender::send(&mut self.channel_coding, &channel_coding_request).await {
+        match self.channel_coding.send(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(channel_coding_error) => Err(SendingEndError::ChannelCodingError(channel_coding_error)),
         }
     }
 }
 
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> SyncSender<MasterChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
+impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> Sender<MasterChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
 where
     Parameters: TcSpaceDataLinkProtocolParameters,
     TimerImplementation: Timer,
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError, UserError>;
-
-    /// CCSDS 232.0-B-4 - 3.8.3.2.4 Effect On Receipt
-    fn send(&mut self, master_channel_frame_request: &MasterChannelFrameRequest<'r>) -> Result<(), Self::Error> {
-        let transfer_frame = match Self::transfer_frame(&mut *self.transfer_frame_buffer, master_channel_frame_request.frame.buffer) {
-            Ok(transfer_frame) => transfer_frame,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        let channel_coding_request = match Self::all_frames_generation(&self.master_channel_multiplexing_function, &self.all_frames_generation_function, transfer_frame, None) {
-            Ok(channel_coding_request) => channel_coding_request,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        match SyncSender::send(&mut self.channel_coding, &channel_coding_request) {
-            Ok(()) => Ok(()),
-            Err(channel_coding_error) => Err(SendingEndError::ChannelCodingError(channel_coding_error)),
-        }
-    }
-}
-
-impl<'p, 'c, 'b, 'q, 's, 'r, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> AsyncSender<MasterChannelFrameRequest<'r>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
-where
-    Parameters: TcSpaceDataLinkProtocolParameters,
-    TimerImplementation: Timer,
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
 {
     type Error = ProviderError<Security, ChannelCodingError, UserError>;
 
@@ -755,43 +456,20 @@ where
             Err(sending_end_error) => return Err(sending_end_error),
         };
 
-        match AsyncSender::send(&mut self.channel_coding, &channel_coding_request).await {
+        match self.channel_coding.send(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(channel_coding_error) => Err(SendingEndError::ChannelCodingError(channel_coding_error)),
         }
     }
 }
 
-impl<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> SyncSender<DirectiveRequest<Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
+impl<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> Sender<DirectiveRequest<Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
 where
     Parameters: TcSpaceDataLinkProtocolParameters,
     TimerImplementation: Timer,
     Security: ApplySecurity,
-    ChannelCoding: for<'x> SyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: SyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
-{
-    type Error = ProviderError<Security, ChannelCodingError, UserError>;
-
-    /// CCSDS 232.0-B-4 - 3.9.3.2.4 Effect On Receipt
-    fn send(&mut self, directive_request: &DirectiveRequest<Parameters>) -> Result<(), Self::Error> {
-        let index = match self.virtual_channel_generation_function(&directive_request.global_virtual_channel_identifier) {
-            Ok(index) => index,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        let directive_request = DirectiveRequest { global_virtual_channel_identifier: directive_request.global_virtual_channel_identifier, directive_identifier: directive_request.directive_identifier, directive_type: directive_request.directive_type };
-
-        self.generate_sync(index, &VirtualChannelGenerationFunctionInput::DirectiveRequest(directive_request))
-    }
-}
-
-impl<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser, ChannelCodingError, UserError> AsyncSender<DirectiveRequest<Parameters>> for SendingEnd<'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security, ChannelCoding, CommunicationsOperationProcedureManagementServiceUser>
-where
-    Parameters: TcSpaceDataLinkProtocolParameters,
-    TimerImplementation: Timer,
-    Security: ApplySecurity,
-    ChannelCoding: for<'x> AsyncSender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
-    CommunicationsOperationProcedureManagementServiceUser: AsyncSender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
+    ChannelCoding: for<'x> Sender<ChannelCodingRequest<'x>, Error = ChannelCodingError>,
+    CommunicationsOperationProcedureManagementServiceUser: Sender<CommunicationsOperationProcedureNotification<Parameters>, Error = UserError>,
 {
     type Error = ProviderError<Security, ChannelCodingError, UserError>;
 
@@ -804,7 +482,7 @@ where
 
         let directive_request = DirectiveRequest { global_virtual_channel_identifier: directive_request.global_virtual_channel_identifier, directive_identifier: directive_request.directive_identifier, directive_type: directive_request.directive_type };
 
-        self.generate_async(index, &VirtualChannelGenerationFunctionInput::DirectiveRequest(directive_request)).await
+        self.generate(index, &VirtualChannelGenerationFunctionInput::DirectiveRequest(directive_request)).await
     }
 }
 
@@ -820,8 +498,7 @@ mod test {
     use ccsds_cop1_rs::service::asynchronous_notification::NotificationType as AsynchronousNotificationType;
     use ccsds_cop1_rs::service::asynchronous_notification::ReasonCode;
     use ccsds_cop1_rs::service::transfer_notification::NotificationType as TransferNotificationType;
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::function::managed_parameters::test::SPACECRAFT_IDENTIFIER;
     use crate::function::test::block_on;
@@ -889,13 +566,11 @@ mod test {
         let multiplexer_access_point_access_request = MultiplexerAccessPointAccessRequest { multiplexer_access_point_service_data_unit: MultiplexerAccessPointServiceDataUnit::new(&data), global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1), multiplexer_access_point_identifier: 5, service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER, service_type: ServiceType::Expedited };
         let virtual_channel_packet_request = VirtualChannelPacketRequest { packet: Packet::new(&packet), global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 3), packet_version_number: 0, service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER, service_type: ServiceType::Expedited };
 
-        assert_eq!(SyncSender::send(&mut sending_end, &virtual_channel_access_request), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(block_on(AsyncSender::send(&mut sending_end, &virtual_channel_access_request)), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(SyncSender::send(&mut sending_end, &multiplexer_access_point_packet_request), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(SyncSender::send(&mut sending_end, &multiplexer_access_point_access_request), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(SyncSender::send(&mut sending_end, &virtual_channel_packet_request), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(sending_end.timer_expired_sync(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 5)), Err(SendingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(block_on(sending_end.timer_expired_async(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 5))), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&virtual_channel_access_request)), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&multiplexer_access_point_packet_request)), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&multiplexer_access_point_access_request)), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.send(&virtual_channel_packet_request)), Err(SendingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(block_on(sending_end.timer_expired(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 5))), Err(SendingEndError::UnmanagedServiceAccessPoint));
         assert_eq!(sending_end.channel_coding.count, 0);
         assert_eq!(receiving_end.virtual_channel_reception_functions.len(), 3);
     }
@@ -911,8 +586,8 @@ mod test {
         let virtual_channel_frame_request = VirtualChannelFrameRequest { frame: expect(TcTransferFrame::new(&unmanaged_virtual_channel, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 9) };
         let master_channel_frame_request = MasterChannelFrameRequest { frame: expect(TcTransferFrame::new(&unmanaged_spacecraft, true)), master_channel_identifier: master_channel_identifier(0x2B) };
 
-        assert!(matches!(SyncSender::send(&mut sending_end, &virtual_channel_frame_request), Err(SendingEndError::VirtualChannelMultiplexingFunctionError(VirtualChannelMultiplexingFunctionError::UnmanagedServiceAccessPoint))));
-        assert!(matches!(block_on(AsyncSender::send(&mut sending_end, &master_channel_frame_request)), Err(SendingEndError::MasterChannelMultiplexingFunctionError(MasterChannelMultiplexingFunctionError::UnmanagedServiceAccessPoint))));
+        assert!(matches!(block_on(sending_end.send(&virtual_channel_frame_request)), Err(SendingEndError::VirtualChannelMultiplexingFunctionError(VirtualChannelMultiplexingFunctionError::UnmanagedServiceAccessPoint))));
+        assert!(matches!(block_on(sending_end.send(&master_channel_frame_request)), Err(SendingEndError::MasterChannelMultiplexingFunctionError(MasterChannelMultiplexingFunctionError::UnmanagedServiceAccessPoint))));
         assert_eq!(sending_end.channel_coding.count, 0);
         assert_eq!(receiving_end.virtual_channel_reception_functions.len(), 3);
     }
@@ -928,12 +603,13 @@ mod test {
 
         sending_end.channel_coding.failing = true;
 
-        assert_eq!(SyncSender::send(&mut sending_end, &virtual_channel_access_request), Err(SendingEndError::ChannelCodingError(())));
+        assert_eq!(block_on(sending_end.send(&virtual_channel_access_request)), Err(SendingEndError::ChannelCodingError(())));
         assert!(sending_end.communications_operation_procedure_management_service_user.contains(&CommunicationsOperationProcedureNotification::AsyncNotifyIndication(AsyncNotifyIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4), notification_type: AsynchronousNotificationType::Alert(ReasonCode::LowerLayerInterface) })));
         assert_eq!(receiving_end.virtual_channel_reception_functions.len(), 3);
     }
 
-    fn assert_frame_operation_procedure_events(asynchronous: bool) {
+    #[test]
+    fn handles_frame_operation_procedure_events() {
         let master_channel_frame_service_access_points: [MasterChannelIdentifier; 0] = [];
 
         loopback_fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
@@ -943,33 +619,15 @@ mod test {
         let global_virtual_channel_identifier = global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4);
         let communications_link_control_word = communications_link_control_word(4, 1);
 
-        let results = if asynchronous {
-            [
-                block_on(AsyncSender::send(&mut sending_end, &virtual_channel_access_request)),
-                block_on(sending_end.timer_expired_async(&global_virtual_channel_identifier)),
-                block_on(sending_end.communications_link_control_word_arrived_async(global_virtual_channel_identifier.master_channel_identifier, &communications_link_control_word)),
-            ]
-        } else {
-            [
-                SyncSender::send(&mut sending_end, &virtual_channel_access_request),
-                sending_end.timer_expired_sync(&global_virtual_channel_identifier),
-                sending_end.communications_link_control_word_arrived_sync(global_virtual_channel_identifier.master_channel_identifier, &communications_link_control_word),
-            ]
-        };
+        let results = [
+            block_on(sending_end.send(&virtual_channel_access_request)),
+            block_on(sending_end.timer_expired(&global_virtual_channel_identifier)),
+            block_on(sending_end.communications_link_control_word_arrived(global_virtual_channel_identifier.master_channel_identifier, &communications_link_control_word)),
+        ];
 
         assert_eq!(results, [Ok(()), Ok(()), Ok(())]);
         assert_eq!(sending_end.channel_coding.count, 2);
         assert!(sending_end.communications_operation_procedure_management_service_user.contains(&CommunicationsOperationProcedureNotification::FrameDataUnitNotifyIndication(FrameDataUnitNotifyIndication { global_virtual_channel_identifier, multiplexer_access_point_identifier: None, service_data_unit_identifier: Some(SERVICE_DATA_UNIT_IDENTIFIER), service_type: ServiceType::SequenceControlled, notification_type: TransferNotificationType::PositiveConfirmResponseToRequestToTransferFrameDataUnit })));
         assert_eq!(receiving_end.virtual_channel_reception_functions.len(), 3);
-    }
-
-    #[test]
-    fn handles_frame_operation_procedure_events_synchronously() {
-        assert_frame_operation_procedure_events(false);
-    }
-
-    #[test]
-    fn handles_frame_operation_procedure_events_asynchronously() {
-        assert_frame_operation_procedure_events(true);
     }
 }

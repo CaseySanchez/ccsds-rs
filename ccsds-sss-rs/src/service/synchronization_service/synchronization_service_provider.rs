@@ -9,24 +9,23 @@ pub use crate::service::synchronization_service::time_request::TimeRequest;
 
 use core::convert::Infallible;
 
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 /// CCSDS 853.0-M-1 - 3 Subnetwork Synchronisation Service
-pub struct SynchronizationServiceProvider<'c, 'p, Parameters: SynchronizationServiceParameters, Sender> {
+pub struct SynchronizationServiceProvider<'c, 'p, Parameters: SynchronizationServiceParameters, LowerLayer> {
     pub service_access_point_addresses: &'c [Parameters::SynchronizationServiceAccessPointAddress],
     pub event_subscriptions: &'p mut [Option<EventSubscription<Parameters>>],
-    pub sender: Sender,
+    pub sender: LowerLayer,
 }
 
-impl<'c, 'p, Parameters, Sender> SynchronizationServiceProvider<'c, 'p, Parameters, Sender>
+impl<'c, 'p, Parameters, LowerLayer> SynchronizationServiceProvider<'c, 'p, Parameters, LowerLayer>
 where
     Parameters: SynchronizationServiceParameters,
     Parameters::SynchronizationServiceAccessPointAddress: PartialEq + Clone,
     Parameters::EventIdentifier: PartialEq + Clone,
 {
     /// CCSDS 853.0-M-1 - 4.3 MIB Guidance
-    pub fn new(service_access_point_addresses: &'c [Parameters::SynchronizationServiceAccessPointAddress], event_subscriptions: &'p mut [Option<EventSubscription<Parameters>>], sender: Sender) -> Self {
+    pub fn new(service_access_point_addresses: &'c [Parameters::SynchronizationServiceAccessPointAddress], event_subscriptions: &'p mut [Option<EventSubscription<Parameters>>], sender: LowerLayer) -> Self {
         Self {
             service_access_point_addresses,
             event_subscriptions,
@@ -35,24 +34,9 @@ where
     }
 
     /// CCSDS 853.0-M-1 - 3.2.3 TIME.indication
-    pub fn deliver_time_indication_sync<User, UserError>(&self, time_indication: &TimeIndication<Parameters>, user: &mut User) -> Result<(), SynchronizationServiceProviderError<Infallible, UserError>>
+    pub async fn deliver_time_indication<User, UserError>(&self, time_indication: &TimeIndication<Parameters>, user: &mut User) -> Result<(), SynchronizationServiceProviderError<Infallible, UserError>>
     where
-        User: SyncSender<TimeIndication<Parameters>, Error = UserError>,
-    {
-        if !self.service_access_point_addresses.contains(&time_indication.synchronization_service_access_point_address) {
-            return Err(SynchronizationServiceProviderError::UnmanagedServiceAccessPointAddress);
-        }
-
-        match user.send(time_indication) {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(SynchronizationServiceProviderError::UserError(user_error)),
-        }
-    }
-
-    /// CCSDS 853.0-M-1 - 3.2.3 TIME.indication
-    pub async fn deliver_time_indication_async<User, UserError>(&self, time_indication: &TimeIndication<Parameters>, user: &mut User) -> Result<(), SynchronizationServiceProviderError<Infallible, UserError>>
-    where
-        User: AsyncSender<TimeIndication<Parameters>, Error = UserError>,
+        User: Sender<TimeIndication<Parameters>, Error = UserError>,
     {
         if !self.service_access_point_addresses.contains(&time_indication.synchronization_service_access_point_address) {
             return Err(SynchronizationServiceProviderError::UnmanagedServiceAccessPointAddress);
@@ -65,33 +49,11 @@ where
     }
 
     /// CCSDS 853.0-M-1 - 3.2.5 EVENT.indication
-    pub fn notify_event_sync<User, UserError>(&self, event_identifier: &Parameters::EventIdentifier, event_time: &Parameters::EventTime, event_data: &Parameters::EventData, user: &mut User) -> Result<(), SynchronizationServiceProviderError<Infallible, UserError>>
+    pub async fn notify_event<User, UserError>(&self, event_identifier: &Parameters::EventIdentifier, event_time: &Parameters::EventTime, event_data: &Parameters::EventData, user: &mut User) -> Result<(), SynchronizationServiceProviderError<Infallible, UserError>>
     where
         Parameters::EventTime: Clone,
         Parameters::EventData: Clone,
-        User: SyncSender<EventIndication<Parameters>, Error = UserError>,
-    {
-        for event_subscription in self.event_subscriptions.iter().flatten() {
-            if event_subscription.event_identifier != *event_identifier {
-                continue;
-            }
-
-            let event_indication = event_indication(event_subscription, event_time, event_data);
-
-            if let Err(user_error) = user.send(&event_indication) {
-                return Err(SynchronizationServiceProviderError::UserError(user_error));
-            }
-        }
-
-        Ok(())
-    }
-
-    /// CCSDS 853.0-M-1 - 3.2.5 EVENT.indication
-    pub async fn notify_event_async<User, UserError>(&self, event_identifier: &Parameters::EventIdentifier, event_time: &Parameters::EventTime, event_data: &Parameters::EventData, user: &mut User) -> Result<(), SynchronizationServiceProviderError<Infallible, UserError>>
-    where
-        Parameters::EventTime: Clone,
-        Parameters::EventData: Clone,
-        User: AsyncSender<EventIndication<Parameters>, Error = UserError>,
+        User: Sender<EventIndication<Parameters>, Error = UserError>,
     {
         for event_subscription in self.event_subscriptions.iter().flatten() {
             if event_subscription.event_identifier != *event_identifier {
@@ -165,26 +127,10 @@ where
     }
 }
 
-impl<'c, 'p, Parameters, Sender, SenderError> SyncSender<TimeRequest<Parameters>> for SynchronizationServiceProvider<'c, 'p, Parameters, Sender>
+impl<'c, 'p, Parameters, LowerLayer, SenderError> Sender<TimeRequest<Parameters>> for SynchronizationServiceProvider<'c, 'p, Parameters, LowerLayer>
 where
     Parameters: SynchronizationServiceParameters,
-    Sender: SyncSender<TimeRequest<Parameters>, Error = SenderError>,
-{
-    type Error = SynchronizationServiceProviderError<SenderError>;
-
-    /// CCSDS 853.0-M-1 - 3.2.2.4 Effect on Receipt
-    fn send(&mut self, time_request: &TimeRequest<Parameters>) -> Result<(), Self::Error> {
-        match self.sender.send(time_request) {
-            Ok(()) => Ok(()),
-            Err(sender_error) => Err(SynchronizationServiceProviderError::SenderError(sender_error)),
-        }
-    }
-}
-
-impl<'c, 'p, Parameters, Sender, SenderError> AsyncSender<TimeRequest<Parameters>> for SynchronizationServiceProvider<'c, 'p, Parameters, Sender>
-where
-    Parameters: SynchronizationServiceParameters,
-    Sender: AsyncSender<TimeRequest<Parameters>, Error = SenderError>,
+    LowerLayer: Sender<TimeRequest<Parameters>, Error = SenderError>,
 {
     type Error = SynchronizationServiceProviderError<SenderError>;
 
@@ -197,38 +143,12 @@ where
     }
 }
 
-impl<'c, 'p, Parameters, Sender, SenderError> SyncSender<EventRequest<Parameters>> for SynchronizationServiceProvider<'c, 'p, Parameters, Sender>
+impl<'c, 'p, Parameters, LowerLayer, SenderError> Sender<EventRequest<Parameters>> for SynchronizationServiceProvider<'c, 'p, Parameters, LowerLayer>
 where
     Parameters: SynchronizationServiceParameters,
     Parameters::SynchronizationServiceAccessPointAddress: PartialEq + Clone,
     Parameters::EventIdentifier: PartialEq + Clone,
-    Sender: SyncSender<EventRequest<Parameters>, Error = SenderError>,
-{
-    type Error = SynchronizationServiceProviderError<SenderError>;
-
-    /// CCSDS 853.0-M-1 - 3.2.4.4 Effect on Receipt
-    fn send(&mut self, event_request: &EventRequest<Parameters>) -> Result<(), Self::Error> {
-        let event_subscription_index = match self.event_subscription_index(event_request) {
-            Ok(event_subscription_index) => event_subscription_index,
-            Err(synchronization_service_provider_error) => return Err(synchronization_service_provider_error),
-        };
-
-        if let Err(sender_error) = self.sender.send(event_request) {
-            return Err(SynchronizationServiceProviderError::SenderError(sender_error));
-        }
-
-        self.update_event_subscriptions(event_request, event_subscription_index);
-
-        Ok(())
-    }
-}
-
-impl<'c, 'p, Parameters, Sender, SenderError> AsyncSender<EventRequest<Parameters>> for SynchronizationServiceProvider<'c, 'p, Parameters, Sender>
-where
-    Parameters: SynchronizationServiceParameters,
-    Parameters::SynchronizationServiceAccessPointAddress: PartialEq + Clone,
-    Parameters::EventIdentifier: PartialEq + Clone,
-    Sender: AsyncSender<EventRequest<Parameters>, Error = SenderError>,
+    LowerLayer: Sender<EventRequest<Parameters>, Error = SenderError>,
 {
     type Error = SynchronizationServiceProviderError<SenderError>;
 
@@ -258,8 +178,7 @@ mod test {
     use core::task::Poll;
     use core::task::Waker;
 
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::service::synchronization_service::EventSubscription;
     use crate::service::synchronization_service::StartStop;
@@ -281,10 +200,10 @@ mod test {
         last_time_request_address: Option<u8>,
     }
 
-    impl SyncSender<TimeRequest<TestParameters>> for Loopback {
+    impl Sender<TimeRequest<TestParameters>> for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, time_request: &TimeRequest<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, time_request: &TimeRequest<TestParameters>) -> Result<(), Self::Error> {
             self.time_requests += 1;
             self.last_time_request_address = Some(time_request.synchronization_service_access_point_address);
 
@@ -292,33 +211,13 @@ mod test {
         }
     }
 
-    impl AsyncSender<TimeRequest<TestParameters>> for Loopback {
+    impl Sender<EventRequest<TestParameters>> for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, time_request: &TimeRequest<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, time_request);
-
-            async move { result }
-        }
-    }
-
-    impl SyncSender<EventRequest<TestParameters>> for Loopback {
-        type Error = Infallible;
-
-        fn send(&mut self, _event_request: &EventRequest<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, _event_request: &EventRequest<TestParameters>) -> Result<(), Self::Error> {
             self.event_requests += 1;
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<EventRequest<TestParameters>> for Loopback {
-        type Error = Infallible;
-
-        fn send(&mut self, event_request: &EventRequest<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, event_request);
-
-            async move { result }
         }
     }
 
@@ -330,45 +229,25 @@ mod test {
         last_event_data: Option<u32>,
     }
 
-    impl SyncSender<TimeIndication<TestParameters>> for RecordingUser {
+    impl Sender<TimeIndication<TestParameters>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, time_indication: &TimeIndication<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, time_indication: &TimeIndication<TestParameters>) -> Result<(), Self::Error> {
             self.time = Some(time_indication.time);
 
             Ok(())
         }
     }
 
-    impl AsyncSender<TimeIndication<TestParameters>> for RecordingUser {
+    impl Sender<EventIndication<TestParameters>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, time_indication: &TimeIndication<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, time_indication);
-
-            async move { result }
-        }
-    }
-
-    impl SyncSender<EventIndication<TestParameters>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, event_indication: &EventIndication<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, event_indication: &EventIndication<TestParameters>) -> Result<(), Self::Error> {
             self.event_indications += 1;
             self.last_event_address = Some(event_indication.synchronization_service_access_point_address);
             self.last_event_data = Some(event_indication.event_data);
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<EventIndication<TestParameters>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, event_indication: &EventIndication<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, event_indication);
-
-            async move { result }
         }
     }
 
@@ -392,12 +271,12 @@ mod test {
     }
 
     #[test]
-    fn delivers_time_end_to_end_synchronously() {
+    fn delivers_time_end_to_end() {
         let mut event_subscriptions: [Option<EventSubscription<TestParameters>>; 0] = [];
         let mut provider = SynchronizationServiceProvider::new(&SERVICE_ACCESS_POINT_ADDRESSES, &mut event_subscriptions, Loopback::default());
         let mut user = RecordingUser::default();
 
-        assert_eq!(SyncSender::send(&mut provider, &TimeRequest::<TestParameters> { synchronization_service_access_point_address: 0x01 }), Ok(()));
+        assert_eq!(block_on(provider.send(&TimeRequest::<TestParameters> { synchronization_service_access_point_address: 0x01 })), Ok(()));
 
         let synchronization_service_access_point_address = match provider.sender.last_time_request_address {
             Some(synchronization_service_access_point_address) => synchronization_service_access_point_address,
@@ -409,20 +288,8 @@ mod test {
             time: TIME,
         };
 
-        assert_eq!(provider.deliver_time_indication_sync(&time_indication, &mut user), Ok(()));
+        assert_eq!(block_on(provider.deliver_time_indication(&time_indication, &mut user)), Ok(()));
         assert_eq!(user.time, Some(TIME));
-    }
-
-    #[test]
-    fn delivers_time_end_to_end_asynchronously() {
-        let mut event_subscriptions: [Option<EventSubscription<TestParameters>>; 0] = [];
-        let mut provider = SynchronizationServiceProvider::new(&SERVICE_ACCESS_POINT_ADDRESSES, &mut event_subscriptions, Loopback::default());
-        let mut user = RecordingUser::default();
-
-        assert_eq!(block_on(AsyncSender::send(&mut provider, &TimeRequest::<TestParameters> { synchronization_service_access_point_address: 0x02 })), Ok(()));
-        assert_eq!(block_on(provider.deliver_time_indication_async(&TimeIndication::<TestParameters> { synchronization_service_access_point_address: 0x02, time: TIME }, &mut user)), Ok(()));
-        assert_eq!(user.time, Some(TIME));
-        assert_eq!(provider.sender.time_requests, 1);
     }
 
     #[test]
@@ -431,42 +298,42 @@ mod test {
         let provider = SynchronizationServiceProvider::new(&SERVICE_ACCESS_POINT_ADDRESSES, &mut event_subscriptions, Loopback::default());
         let mut user = RecordingUser::default();
 
-        assert_eq!(provider.deliver_time_indication_sync(&TimeIndication::<TestParameters> { synchronization_service_access_point_address: 0x03, time: TIME }, &mut user), Err(SynchronizationServiceProviderError::UnmanagedServiceAccessPointAddress));
+        assert_eq!(block_on(provider.deliver_time_indication(&TimeIndication::<TestParameters> { synchronization_service_access_point_address: 0x03, time: TIME }, &mut user)), Err(SynchronizationServiceProviderError::UnmanagedServiceAccessPointAddress));
         assert_eq!(user.time, None);
     }
 
     #[test]
-    fn notifies_subscribed_users_until_stopped_synchronously() {
+    fn notifies_subscribed_users_until_stopped() {
         let mut event_subscriptions: [Option<EventSubscription<TestParameters>>; 2] = [None, None];
         let mut provider = SynchronizationServiceProvider::new(&SERVICE_ACCESS_POINT_ADDRESSES, &mut event_subscriptions, Loopback::default());
         let mut user = RecordingUser::default();
 
-        assert_eq!(SyncSender::send(&mut provider, &event_request(0x01, 7, StartStop::Start)), Ok(()));
-        assert_eq!(SyncSender::send(&mut provider, &event_request(0x02, 7, StartStop::Start)), Ok(()));
-        assert_eq!(SyncSender::send(&mut provider, &event_request(0x02, 7, StartStop::Start)), Ok(()));
-        assert_eq!(provider.notify_event_sync(&7, &TIME, &0xCAFE, &mut user), Ok(()));
+        assert_eq!(block_on(provider.send(&event_request(0x01, 7, StartStop::Start))), Ok(()));
+        assert_eq!(block_on(provider.send(&event_request(0x02, 7, StartStop::Start))), Ok(()));
+        assert_eq!(block_on(provider.send(&event_request(0x02, 7, StartStop::Start))), Ok(()));
+        assert_eq!(block_on(provider.notify_event(&7, &TIME, &0xCAFE, &mut user)), Ok(()));
         assert_eq!(user.event_indications, 2);
         assert_eq!(user.last_event_data, Some(0xCAFE));
 
-        assert_eq!(provider.notify_event_sync(&8, &TIME, &0xBEEF, &mut user), Ok(()));
+        assert_eq!(block_on(provider.notify_event(&8, &TIME, &0xBEEF, &mut user)), Ok(()));
         assert_eq!(user.event_indications, 2);
 
-        assert_eq!(SyncSender::send(&mut provider, &event_request(0x01, 7, StartStop::Stop)), Ok(()));
-        assert_eq!(SyncSender::send(&mut provider, &event_request(0x01, 7, StartStop::Stop)), Ok(()));
-        assert_eq!(provider.notify_event_sync(&7, &TIME, &0xF00D, &mut user), Ok(()));
+        assert_eq!(block_on(provider.send(&event_request(0x01, 7, StartStop::Stop))), Ok(()));
+        assert_eq!(block_on(provider.send(&event_request(0x01, 7, StartStop::Stop))), Ok(()));
+        assert_eq!(block_on(provider.notify_event(&7, &TIME, &0xF00D, &mut user)), Ok(()));
         assert_eq!(user.event_indications, 3);
         assert_eq!(user.last_event_address, Some(0x02));
         assert_eq!(provider.sender.event_requests, 5);
     }
 
     #[test]
-    fn notifies_subscribed_users_asynchronously() {
+    fn notifies_subscribed_users() {
         let mut event_subscriptions: [Option<EventSubscription<TestParameters>>; 1] = [None];
         let mut provider = SynchronizationServiceProvider::new(&SERVICE_ACCESS_POINT_ADDRESSES, &mut event_subscriptions, Loopback::default());
         let mut user = RecordingUser::default();
 
-        assert_eq!(block_on(AsyncSender::send(&mut provider, &event_request(0x01, 9, StartStop::Start))), Ok(()));
-        assert_eq!(block_on(provider.notify_event_async(&9, &TIME, &0x1234, &mut user)), Ok(()));
+        assert_eq!(block_on(provider.send(&event_request(0x01, 9, StartStop::Start))), Ok(()));
+        assert_eq!(block_on(provider.notify_event(&9, &TIME, &0x1234, &mut user)), Ok(()));
         assert_eq!(user.event_indications, 1);
         assert_eq!(user.last_event_address, Some(0x01));
     }
@@ -476,8 +343,8 @@ mod test {
         let mut event_subscriptions: [Option<EventSubscription<TestParameters>>; 1] = [None];
         let mut provider = SynchronizationServiceProvider::new(&SERVICE_ACCESS_POINT_ADDRESSES, &mut event_subscriptions, Loopback::default());
 
-        assert_eq!(SyncSender::send(&mut provider, &event_request(0x01, 7, StartStop::Start)), Ok(()));
-        assert_eq!(SyncSender::send(&mut provider, &event_request(0x02, 7, StartStop::Start)), Err(SynchronizationServiceProviderError::EventSubscriptionPoolFull));
+        assert_eq!(block_on(provider.send(&event_request(0x01, 7, StartStop::Start))), Ok(()));
+        assert_eq!(block_on(provider.send(&event_request(0x02, 7, StartStop::Start))), Err(SynchronizationServiceProviderError::EventSubscriptionPoolFull));
         assert_eq!(provider.sender.event_requests, 1);
     }
 
@@ -486,7 +353,7 @@ mod test {
         let mut event_subscriptions: [Option<EventSubscription<TestParameters>>; 1] = [None];
         let mut provider = SynchronizationServiceProvider::new(&SERVICE_ACCESS_POINT_ADDRESSES, &mut event_subscriptions, Loopback::default());
 
-        assert_eq!(SyncSender::send(&mut provider, &event_request(0x03, 7, StartStop::Start)), Err(SynchronizationServiceProviderError::UnmanagedServiceAccessPointAddress));
+        assert_eq!(block_on(provider.send(&event_request(0x03, 7, StartStop::Start))), Err(SynchronizationServiceProviderError::UnmanagedServiceAccessPointAddress));
         assert_eq!(provider.sender.event_requests, 0);
     }
 }

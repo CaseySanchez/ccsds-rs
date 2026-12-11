@@ -2,8 +2,7 @@ pub mod receiving_end;
 
 use core::convert::Infallible;
 
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 use crate::function::multiplexer_access_point_packet_extraction_function::MultiplexerAccessPointPacketExtractionFunctionError;
 use crate::function::multiplexer_access_point_reception_function::MultiplexerAccessPointReceptionFunctionError;
@@ -29,43 +28,22 @@ pub enum ReceivingEndError<ProcessSecurityError = Infallible, UserError = Infall
 }
 
 /// CCSDS 232.0-B-4 - 3.1 Overview
-pub trait SyncUser<UserError>:
-    for<'x> SyncSender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<VirtualChannelAccessIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<VirtualChannelFrameIndication<'x>, Error = UserError>
-    + for<'x> SyncSender<MasterChannelFrameIndication<'x>, Error = UserError>
+pub trait ServiceUser<UserError>:
+    for<'x> Sender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
+    + for<'x> Sender<VirtualChannelPacketIndication<'x>, Error = UserError>
+    + for<'x> Sender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
+    + for<'x> Sender<VirtualChannelAccessIndication<'x>, Error = UserError>
+    + for<'x> Sender<VirtualChannelFrameIndication<'x>, Error = UserError>
+    + for<'x> Sender<MasterChannelFrameIndication<'x>, Error = UserError>
 {
 }
 
-impl<User, UserError> SyncUser<UserError> for User where
-    User: for<'x> SyncSender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<VirtualChannelAccessIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<VirtualChannelFrameIndication<'x>, Error = UserError>
-        + for<'x> SyncSender<MasterChannelFrameIndication<'x>, Error = UserError>
-{
-}
-
-/// CCSDS 232.0-B-4 - 3.1 Overview
-pub trait AsyncUser<UserError>:
-    for<'x> AsyncSender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<VirtualChannelAccessIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<VirtualChannelFrameIndication<'x>, Error = UserError>
-    + for<'x> AsyncSender<MasterChannelFrameIndication<'x>, Error = UserError>
-{
-}
-
-impl<User, UserError> AsyncUser<UserError> for User where
-    User: for<'x> AsyncSender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<VirtualChannelPacketIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<VirtualChannelAccessIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<VirtualChannelFrameIndication<'x>, Error = UserError>
-        + for<'x> AsyncSender<MasterChannelFrameIndication<'x>, Error = UserError>
+impl<User, UserError> ServiceUser<UserError> for User where
+    User: for<'x> Sender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
+        + for<'x> Sender<VirtualChannelPacketIndication<'x>, Error = UserError>
+        + for<'x> Sender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
+        + for<'x> Sender<VirtualChannelAccessIndication<'x>, Error = UserError>
+        + for<'x> Sender<VirtualChannelFrameIndication<'x>, Error = UserError>
+        + for<'x> Sender<MasterChannelFrameIndication<'x>, Error = UserError>
 {
 }

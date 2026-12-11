@@ -6,22 +6,21 @@ pub use crate::service::device_discovery_service::device_discovery_request::Devi
 
 use core::convert::Infallible;
 
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 /// CCSDS 854.0-M-1 - 3 Subnetwork Device Discovery Service
-pub struct DeviceDiscoveryServiceProvider<'c, Parameters: DeviceDiscoveryServiceParameters, Sender> {
+pub struct DeviceDiscoveryServiceProvider<'c, Parameters: DeviceDiscoveryServiceParameters, LowerLayer> {
     pub service_access_point_addresses: &'c [Parameters::DeviceDiscoveryServiceAccessPointAddress],
-    pub sender: Sender,
+    pub sender: LowerLayer,
 }
 
-impl<'c, Parameters, Sender> DeviceDiscoveryServiceProvider<'c, Parameters, Sender>
+impl<'c, Parameters, LowerLayer> DeviceDiscoveryServiceProvider<'c, Parameters, LowerLayer>
 where
     Parameters: DeviceDiscoveryServiceParameters,
     Parameters::DeviceDiscoveryServiceAccessPointAddress: PartialEq,
 {
     /// CCSDS 854.0-M-1 - 4.3 MIB Guidance
-    pub fn new(service_access_point_addresses: &'c [Parameters::DeviceDiscoveryServiceAccessPointAddress], sender: Sender) -> Self {
+    pub fn new(service_access_point_addresses: &'c [Parameters::DeviceDiscoveryServiceAccessPointAddress], sender: LowerLayer) -> Self {
         Self {
             service_access_point_addresses,
             sender,
@@ -29,24 +28,9 @@ where
     }
 
     /// CCSDS 854.0-M-1 - 3.2.3 DEVICE_DISCOVERY.indication
-    pub fn deliver_device_discovery_indication_sync<User, UserError>(&self, device_discovery_indication: &DeviceDiscoveryIndication<Parameters>, user: &mut User) -> Result<(), DeviceDiscoveryServiceProviderError<Infallible, UserError>>
+    pub async fn deliver_device_discovery_indication<User, UserError>(&self, device_discovery_indication: &DeviceDiscoveryIndication<Parameters>, user: &mut User) -> Result<(), DeviceDiscoveryServiceProviderError<Infallible, UserError>>
     where
-        User: SyncSender<DeviceDiscoveryIndication<Parameters>, Error = UserError>,
-    {
-        if !self.service_access_point_addresses.contains(&device_discovery_indication.device_discovery_service_access_point_address) {
-            return Err(DeviceDiscoveryServiceProviderError::UnmanagedServiceAccessPointAddress);
-        }
-
-        match user.send(device_discovery_indication) {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(DeviceDiscoveryServiceProviderError::UserError(user_error)),
-        }
-    }
-
-    /// CCSDS 854.0-M-1 - 3.2.3 DEVICE_DISCOVERY.indication
-    pub async fn deliver_device_discovery_indication_async<User, UserError>(&self, device_discovery_indication: &DeviceDiscoveryIndication<Parameters>, user: &mut User) -> Result<(), DeviceDiscoveryServiceProviderError<Infallible, UserError>>
-    where
-        User: AsyncSender<DeviceDiscoveryIndication<Parameters>, Error = UserError>,
+        User: Sender<DeviceDiscoveryIndication<Parameters>, Error = UserError>,
     {
         if !self.service_access_point_addresses.contains(&device_discovery_indication.device_discovery_service_access_point_address) {
             return Err(DeviceDiscoveryServiceProviderError::UnmanagedServiceAccessPointAddress);
@@ -59,24 +43,9 @@ where
     }
 
     /// CCSDS 854.0-M-1 - 3.2.4 DEVICE_DISCOVERY_LOSS.indication
-    pub fn deliver_device_discovery_loss_indication_sync<User, UserError>(&self, device_discovery_loss_indication: &DeviceDiscoveryLossIndication<Parameters>, user: &mut User) -> Result<(), DeviceDiscoveryServiceProviderError<Infallible, UserError>>
+    pub async fn deliver_device_discovery_loss_indication<User, UserError>(&self, device_discovery_loss_indication: &DeviceDiscoveryLossIndication<Parameters>, user: &mut User) -> Result<(), DeviceDiscoveryServiceProviderError<Infallible, UserError>>
     where
-        User: SyncSender<DeviceDiscoveryLossIndication<Parameters>, Error = UserError>,
-    {
-        if !self.service_access_point_addresses.contains(&device_discovery_loss_indication.device_discovery_service_access_point_address) {
-            return Err(DeviceDiscoveryServiceProviderError::UnmanagedServiceAccessPointAddress);
-        }
-
-        match user.send(device_discovery_loss_indication) {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(DeviceDiscoveryServiceProviderError::UserError(user_error)),
-        }
-    }
-
-    /// CCSDS 854.0-M-1 - 3.2.4 DEVICE_DISCOVERY_LOSS.indication
-    pub async fn deliver_device_discovery_loss_indication_async<User, UserError>(&self, device_discovery_loss_indication: &DeviceDiscoveryLossIndication<Parameters>, user: &mut User) -> Result<(), DeviceDiscoveryServiceProviderError<Infallible, UserError>>
-    where
-        User: AsyncSender<DeviceDiscoveryLossIndication<Parameters>, Error = UserError>,
+        User: Sender<DeviceDiscoveryLossIndication<Parameters>, Error = UserError>,
     {
         if !self.service_access_point_addresses.contains(&device_discovery_loss_indication.device_discovery_service_access_point_address) {
             return Err(DeviceDiscoveryServiceProviderError::UnmanagedServiceAccessPointAddress);
@@ -89,26 +58,10 @@ where
     }
 }
 
-impl<'c, Parameters, Sender, SenderError> SyncSender<DeviceDiscoveryRequest<Parameters>> for DeviceDiscoveryServiceProvider<'c, Parameters, Sender>
+impl<'c, Parameters, LowerLayer, SenderError> Sender<DeviceDiscoveryRequest<Parameters>> for DeviceDiscoveryServiceProvider<'c, Parameters, LowerLayer>
 where
     Parameters: DeviceDiscoveryServiceParameters,
-    Sender: SyncSender<DeviceDiscoveryRequest<Parameters>, Error = SenderError>,
-{
-    type Error = DeviceDiscoveryServiceProviderError<SenderError>;
-
-    /// CCSDS 854.0-M-1 - 3.2.2.4 Effect on Receipt
-    fn send(&mut self, device_discovery_request: &DeviceDiscoveryRequest<Parameters>) -> Result<(), Self::Error> {
-        match self.sender.send(device_discovery_request) {
-            Ok(()) => Ok(()),
-            Err(sender_error) => Err(DeviceDiscoveryServiceProviderError::SenderError(sender_error)),
-        }
-    }
-}
-
-impl<'c, Parameters, Sender, SenderError> AsyncSender<DeviceDiscoveryRequest<Parameters>> for DeviceDiscoveryServiceProvider<'c, Parameters, Sender>
-where
-    Parameters: DeviceDiscoveryServiceParameters,
-    Sender: AsyncSender<DeviceDiscoveryRequest<Parameters>, Error = SenderError>,
+    LowerLayer: Sender<DeviceDiscoveryRequest<Parameters>, Error = SenderError>,
 {
     type Error = DeviceDiscoveryServiceProviderError<SenderError>;
 
@@ -130,8 +83,7 @@ mod test {
     use core::task::Poll;
     use core::task::Waker;
 
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::service::device_discovery_service::DeviceDiscoveryServiceProviderError;
     use crate::service::device_discovery_service::device_discovery_indication::DeviceDiscoveryIndication;
@@ -163,23 +115,13 @@ mod test {
         }
     }
 
-    impl SyncSender<DeviceDiscoveryRequest<TestParameters>> for Loopback {
+    impl Sender<DeviceDiscoveryRequest<TestParameters>> for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, device_discovery_request: &DeviceDiscoveryRequest<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, device_discovery_request: &DeviceDiscoveryRequest<TestParameters>) -> Result<(), Self::Error> {
             self.invoking_address = Some(device_discovery_request.device_discovery_service_access_point_address);
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<DeviceDiscoveryRequest<TestParameters>> for Loopback {
-        type Error = Infallible;
-
-        fn send(&mut self, device_discovery_request: &DeviceDiscoveryRequest<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, device_discovery_request);
-
-            async move { result }
         }
     }
 
@@ -191,10 +133,10 @@ mod test {
         last_device_metadata: Option<u32>,
     }
 
-    impl SyncSender<DeviceDiscoveryIndication<TestParameters>> for RecordingUser {
+    impl Sender<DeviceDiscoveryIndication<TestParameters>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, device_discovery_indication: &DeviceDiscoveryIndication<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, device_discovery_indication: &DeviceDiscoveryIndication<TestParameters>) -> Result<(), Self::Error> {
             self.device_discovery_indications += 1;
             self.last_device_address = Some(device_discovery_indication.device_address);
             self.last_device_metadata = device_discovery_indication.device_metadata;
@@ -203,35 +145,15 @@ mod test {
         }
     }
 
-    impl AsyncSender<DeviceDiscoveryIndication<TestParameters>> for RecordingUser {
+    impl Sender<DeviceDiscoveryLossIndication<TestParameters>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, device_discovery_indication: &DeviceDiscoveryIndication<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, device_discovery_indication);
-
-            async move { result }
-        }
-    }
-
-    impl SyncSender<DeviceDiscoveryLossIndication<TestParameters>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, device_discovery_loss_indication: &DeviceDiscoveryLossIndication<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, device_discovery_loss_indication: &DeviceDiscoveryLossIndication<TestParameters>) -> Result<(), Self::Error> {
             self.device_discovery_loss_indications += 1;
             self.last_device_address = Some(device_discovery_loss_indication.device_address);
             self.last_device_metadata = device_discovery_loss_indication.device_metadata;
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<DeviceDiscoveryLossIndication<TestParameters>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, device_discovery_loss_indication: &DeviceDiscoveryLossIndication<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, device_discovery_loss_indication);
-
-            async move { result }
         }
     }
 
@@ -247,29 +169,19 @@ mod test {
     }
 
     #[test]
-    fn discovers_devices_end_to_end_synchronously() {
+    fn discovers_devices_end_to_end() {
         let mut provider = DeviceDiscoveryServiceProvider::<TestParameters, Loopback>::new(&SERVICE_ACCESS_POINT_ADDRESSES, Loopback::default());
         let mut user = RecordingUser::default();
 
-        assert_eq!(SyncSender::send(&mut provider, &DeviceDiscoveryRequest::<TestParameters> { device_discovery_service_access_point_address: 0x01 }), Ok(()));
+        assert_eq!(block_on(provider.send(&DeviceDiscoveryRequest::<TestParameters> { device_discovery_service_access_point_address: 0x01 })), Ok(()));
 
         for device_address in DEVICE_ADDRESSES {
-            assert_eq!(provider.deliver_device_discovery_indication_sync(&provider.sender.device_discovery_indication(device_address), &mut user), Ok(()));
+            assert_eq!(block_on(provider.deliver_device_discovery_indication(&provider.sender.device_discovery_indication(device_address), &mut user)), Ok(()));
         }
 
         assert_eq!(user.device_discovery_indications, 2);
         assert_eq!(user.last_device_address, Some(0x0020));
         assert_eq!(user.last_device_metadata, Some(0x0020));
-    }
-
-    #[test]
-    fn discovers_devices_end_to_end_asynchronously() {
-        let mut provider = DeviceDiscoveryServiceProvider::<TestParameters, Loopback>::new(&SERVICE_ACCESS_POINT_ADDRESSES, Loopback::default());
-        let mut user = RecordingUser::default();
-
-        assert_eq!(block_on(AsyncSender::send(&mut provider, &DeviceDiscoveryRequest::<TestParameters> { device_discovery_service_access_point_address: 0x01 })), Ok(()));
-        assert_eq!(block_on(provider.deliver_device_discovery_indication_async(&provider.sender.device_discovery_indication(0x0010), &mut user)), Ok(()));
-        assert_eq!(user.device_discovery_indications, 1);
     }
 
     #[test]
@@ -288,10 +200,10 @@ mod test {
             device_metadata: Some(0xDEAD),
         };
 
-        assert_eq!(provider.deliver_device_discovery_indication_sync(&device_discovery_indication, &mut user), Ok(()));
+        assert_eq!(block_on(provider.deliver_device_discovery_indication(&device_discovery_indication, &mut user)), Ok(()));
         assert_eq!(user.last_device_metadata, None);
-        assert_eq!(block_on(provider.deliver_device_discovery_loss_indication_async(&device_discovery_loss_indication, &mut user)), Ok(()));
-        assert_eq!(provider.deliver_device_discovery_loss_indication_sync(&device_discovery_loss_indication, &mut user), Ok(()));
+        assert_eq!(block_on(provider.deliver_device_discovery_loss_indication(&device_discovery_loss_indication, &mut user)), Ok(()));
+        assert_eq!(block_on(provider.deliver_device_discovery_loss_indication(&device_discovery_loss_indication, &mut user)), Ok(()));
         assert_eq!(user.device_discovery_loss_indications, 2);
         assert_eq!(user.last_device_metadata, Some(0xDEAD));
     }
@@ -306,7 +218,7 @@ mod test {
             device_metadata: None,
         };
 
-        assert_eq!(provider.deliver_device_discovery_loss_indication_sync(&device_discovery_loss_indication, &mut user), Err(DeviceDiscoveryServiceProviderError::UnmanagedServiceAccessPointAddress));
+        assert_eq!(block_on(provider.deliver_device_discovery_loss_indication(&device_discovery_loss_indication, &mut user)), Err(DeviceDiscoveryServiceProviderError::UnmanagedServiceAccessPointAddress));
         assert_eq!(user.device_discovery_loss_indications, 0);
     }
 }

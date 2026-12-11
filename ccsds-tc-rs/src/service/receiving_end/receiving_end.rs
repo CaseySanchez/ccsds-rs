@@ -1,10 +1,7 @@
 use core::convert::Infallible;
 
 use ccsds_cop1_rs::service::CommunicationsOperationProcedureParameters;
-use ccsds_io_rs::async_receiver::AsyncReceiver;
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_receiver::SyncReceiver;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::receiver::Receiver;
 
 use crate::function::FrameDataUnitIndication;
 use crate::function::PacketLengthField;
@@ -28,9 +25,8 @@ use crate::service::virtual_channel_access_service::virtual_channel_access_indic
 use crate::service::virtual_channel_frame_service::virtual_channel_frame_indication::VirtualChannelFrameIndication;
 use crate::service_data_unit::virtual_channel_access_service_data_unit::virtual_channel_access_service_data_unit::VirtualChannelAccessServiceDataUnit;
 
-pub use crate::service::receiving_end::AsyncUser;
 pub use crate::service::receiving_end::ReceivingEndError;
-pub use crate::service::receiving_end::SyncUser;
+pub use crate::service::receiving_end::ServiceUser;
 
 type ProviderError<Security, UserError, ReceiverError> = ReceivingEndError<<Security as ProcessSecurity>::Error, UserError, ReceiverError>;
 
@@ -115,192 +111,18 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
-    pub fn receive_sync<User, UserError>(&mut self, data: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, Infallible>>
+    pub async fn receive<User, UserError>(&mut self, data: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, Infallible>>
     where
-        User: SyncUser<UserError>,
+        User: ServiceUser<UserError>,
     {
-        self.transfer_frames_sync(data, user)
+        self.transfer_frames(data, user).await
     }
 
     /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
-    pub fn receive_from_sync<Receiver, User, UserError>(&mut self, receiver: &mut Receiver, buffer: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, Receiver::Error>>
+    pub async fn receive_from<LowerLayer, User, UserError>(&mut self, receiver: &mut LowerLayer, buffer: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, LowerLayer::Error>>
     where
-        Receiver: SyncReceiver,
-        User: SyncUser<UserError>,
-    {
-        let data_length = match receiver.receive(buffer) {
-            Ok(data_length) => data_length,
-            Err(receiver_error) => return Err(ReceivingEndError::ReceiverError(receiver_error)),
-        };
-
-        let data_start = 0usize;
-        let data_end = data_length;
-
-        let data = match buffer.get_mut(data_start..data_end) {
-            Some(data) => data,
-            None => return Err(ReceivingEndError::InvalidReceivedLength),
-        };
-
-        self.transfer_frames_sync(data, user)
-    }
-
-    /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
-    fn transfer_frames_sync<User, UserError, ReceiverError>(&mut self, data: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
-    where
-        User: SyncUser<UserError>,
-    {
-        let all_frames_reception_function = self.all_frames_reception_function;
-        let presence_of_frame_error_control = all_frames_reception_function.presence_of_frame_error_control();
-        let mut result = Ok(());
-
-        for transfer_frame in all_frames_reception_function.receive(data) {
-            let transfer_frame = match transfer_frame {
-                Ok(transfer_frame) => transfer_frame,
-                Err(_) => continue,
-            };
-
-            let global_virtual_channel_identifier = {
-                let tc_transfer_frame = match TcTransferFrame::new(transfer_frame, presence_of_frame_error_control) {
-                    Ok(tc_transfer_frame) => tc_transfer_frame,
-                    Err(_) => continue,
-                };
-
-                match self.master_channel_demultiplexing_function.demultiplex(&tc_transfer_frame) {
-                    MasterChannelDemultiplexingRoute::MasterChannelFrameService(master_channel_identifier) => {
-                        if let Err(user_error) = SyncSender::send(user, &MasterChannelFrameIndication { frame: tc_transfer_frame, master_channel_identifier }) {
-                            first_error(&mut result, ReceivingEndError::UserError(user_error));
-                        }
-
-                        continue;
-                    },
-                    MasterChannelDemultiplexingRoute::VirtualChannelDemultiplexing(_) => match self.virtual_channel_demultiplexing_functions.iter().find_map(|virtual_channel_demultiplexing_function| virtual_channel_demultiplexing_function.demultiplex(&tc_transfer_frame)) {
-                        Some(VirtualChannelDemultiplexingRoute::VirtualChannelFrameService(global_virtual_channel_identifier)) => {
-                            if let Err(user_error) = SyncSender::send(user, &VirtualChannelFrameIndication { frame: tc_transfer_frame, global_virtual_channel_identifier }) {
-                                first_error(&mut result, ReceivingEndError::UserError(user_error));
-                            }
-
-                            continue;
-                        },
-                        Some(VirtualChannelDemultiplexingRoute::VirtualChannelReception(global_virtual_channel_identifier)) => global_virtual_channel_identifier,
-                        None => continue,
-                    },
-                }
-            };
-
-            if let Err(receiving_end_error) = self.virtual_channel_reception_sync(&global_virtual_channel_identifier, transfer_frame, user) {
-                first_error(&mut result, receiving_end_error);
-            }
-        }
-
-        result
-    }
-
-    /// CCSDS 232.0-B-4 - 4.4.5 Virtual Channel Reception Function
-    fn virtual_channel_reception_sync<User, UserError, ReceiverError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, transfer_frame: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
-    where
-        User: SyncUser<UserError>,
-    {
-        let virtual_channel_reception_function = match self.virtual_channel_reception_functions.iter_mut().find(|virtual_channel_reception_function| virtual_channel_reception_function.matches(global_virtual_channel_identifier)) {
-            Some(virtual_channel_reception_function) => virtual_channel_reception_function,
-            None => return Ok(()),
-        };
-
-        let (service_access_point, frame_data_unit_indication) = match virtual_channel_reception_function.receive(transfer_frame) {
-            Ok(Some(frame_data_unit)) => frame_data_unit,
-            Ok(None) => return Ok(()),
-            Err(virtual_channel_reception_function_error) => return Err(ReceivingEndError::VirtualChannelReceptionFunctionError(virtual_channel_reception_function_error)),
-        };
-
-        match service_access_point {
-            VirtualChannelServiceAccessPoint::MultiplexerAccessPointDemultiplexingFunction => self.multiplexer_access_point_demultiplexing_sync(&frame_data_unit_indication, user),
-            VirtualChannelServiceAccessPoint::VirtualChannelPacketExtractionFunction => {
-                let virtual_channel_packet_extraction_function = match self.virtual_channel_packet_extraction_functions.iter().find(|virtual_channel_packet_extraction_function| virtual_channel_packet_extraction_function.matches(&frame_data_unit_indication.global_virtual_channel_identifier)) {
-                    Some(virtual_channel_packet_extraction_function) => virtual_channel_packet_extraction_function,
-                    None => return Ok(()),
-                };
-
-                let virtual_channel_packets = match virtual_channel_packet_extraction_function.extract(&frame_data_unit_indication) {
-                    Ok(virtual_channel_packets) => virtual_channel_packets,
-                    Err(virtual_channel_packet_extraction_function_error) => return Err(ReceivingEndError::VirtualChannelPacketExtractionFunctionError(virtual_channel_packet_extraction_function_error)),
-                };
-
-                for virtual_channel_packet_indication in virtual_channel_packets {
-                    if let Err(user_error) = SyncSender::send(user, &virtual_channel_packet_indication) {
-                        return Err(ReceivingEndError::UserError(user_error));
-                    }
-                }
-
-                Ok(())
-            },
-            VirtualChannelServiceAccessPoint::VirtualChannelAccessServiceUser => match SyncSender::send(user, &Self::virtual_channel_access_indication(&frame_data_unit_indication)) {
-                Ok(()) => Ok(()),
-                Err(user_error) => Err(ReceivingEndError::UserError(user_error)),
-            },
-        }
-    }
-
-    /// CCSDS 232.0-B-4 - 4.4.3 MAP Demultiplexing Function
-    fn multiplexer_access_point_demultiplexing_sync<User, UserError, ReceiverError>(&mut self, frame_data_unit_indication: &FrameDataUnitIndication<'_>, user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
-    where
-        User: SyncUser<UserError>,
-    {
-        let multiplexer_access_point_demultiplexing_function = match self.multiplexer_access_point_demultiplexing_functions.iter().find(|multiplexer_access_point_demultiplexing_function| multiplexer_access_point_demultiplexing_function.matches(&frame_data_unit_indication.global_virtual_channel_identifier)) {
-            Some(multiplexer_access_point_demultiplexing_function) => multiplexer_access_point_demultiplexing_function,
-            None => return Ok(()),
-        };
-
-        match multiplexer_access_point_demultiplexing_function.demultiplex(frame_data_unit_indication) {
-            Some(MultiplexerAccessPointServiceAccessPoint::MultiplexerAccessPointPacketExtractionFunction(global_multiplexer_access_point_identifier)) => {
-                let multiplexer_access_point_packet_extraction_function = match self.multiplexer_access_point_packet_extraction_functions.iter_mut().find(|multiplexer_access_point_packet_extraction_function| multiplexer_access_point_packet_extraction_function.matches(&global_multiplexer_access_point_identifier)) {
-                    Some(multiplexer_access_point_packet_extraction_function) => multiplexer_access_point_packet_extraction_function,
-                    None => return Ok(()),
-                };
-
-                let multiplexer_access_point_packets = match multiplexer_access_point_packet_extraction_function.extract(frame_data_unit_indication) {
-                    Ok(multiplexer_access_point_packets) => multiplexer_access_point_packets,
-                    Err(multiplexer_access_point_packet_extraction_function_error) => return Err(ReceivingEndError::MultiplexerAccessPointPacketExtractionFunctionError(multiplexer_access_point_packet_extraction_function_error)),
-                };
-
-                for multiplexer_access_point_packet_indication in multiplexer_access_point_packets {
-                    if let Err(user_error) = SyncSender::send(user, &multiplexer_access_point_packet_indication) {
-                        return Err(ReceivingEndError::UserError(user_error));
-                    }
-                }
-
-                Ok(())
-            },
-            Some(MultiplexerAccessPointServiceAccessPoint::MultiplexerAccessPointReceptionFunction(global_multiplexer_access_point_identifier)) => {
-                let multiplexer_access_point_reception_function = match self.multiplexer_access_point_reception_functions.iter_mut().find(|multiplexer_access_point_reception_function| multiplexer_access_point_reception_function.matches(&global_multiplexer_access_point_identifier)) {
-                    Some(multiplexer_access_point_reception_function) => multiplexer_access_point_reception_function,
-                    None => return Ok(()),
-                };
-
-                match multiplexer_access_point_reception_function.receive(frame_data_unit_indication) {
-                    Ok(Some(multiplexer_access_point_access_indication)) => match SyncSender::send(user, &multiplexer_access_point_access_indication) {
-                        Ok(()) => Ok(()),
-                        Err(user_error) => Err(ReceivingEndError::UserError(user_error)),
-                    },
-                    Ok(None) => Ok(()),
-                    Err(multiplexer_access_point_reception_function_error) => Err(ReceivingEndError::MultiplexerAccessPointReceptionFunctionError(multiplexer_access_point_reception_function_error)),
-                }
-            },
-            None => Ok(()),
-        }
-    }
-
-    /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
-    pub async fn receive_async<User, UserError>(&mut self, data: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, Infallible>>
-    where
-        User: AsyncUser<UserError>,
-    {
-        self.transfer_frames_async(data, user).await
-    }
-
-    /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
-    pub async fn receive_from_async<Receiver, User, UserError>(&mut self, receiver: &mut Receiver, buffer: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, Receiver::Error>>
-    where
-        Receiver: AsyncReceiver,
-        User: AsyncUser<UserError>,
+        LowerLayer: Receiver,
+        User: ServiceUser<UserError>,
     {
         let data_length = match receiver.receive(buffer).await {
             Ok(data_length) => data_length,
@@ -315,13 +137,13 @@ where
             None => return Err(ReceivingEndError::InvalidReceivedLength),
         };
 
-        self.transfer_frames_async(data, user).await
+        self.transfer_frames(data, user).await
     }
 
     /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
-    async fn transfer_frames_async<User, UserError, ReceiverError>(&mut self, data: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
+    async fn transfer_frames<User, UserError, ReceiverError>(&mut self, data: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
     where
-        User: AsyncUser<UserError>,
+        User: ServiceUser<UserError>,
     {
         let all_frames_reception_function = self.all_frames_reception_function;
         let presence_of_frame_error_control = all_frames_reception_function.presence_of_frame_error_control();
@@ -341,7 +163,7 @@ where
 
                 match self.master_channel_demultiplexing_function.demultiplex(&tc_transfer_frame) {
                     MasterChannelDemultiplexingRoute::MasterChannelFrameService(master_channel_identifier) => {
-                        if let Err(user_error) = AsyncSender::send(user, &MasterChannelFrameIndication { frame: tc_transfer_frame, master_channel_identifier }).await {
+                        if let Err(user_error) = user.send(&MasterChannelFrameIndication { frame: tc_transfer_frame, master_channel_identifier }).await {
                             first_error(&mut result, ReceivingEndError::UserError(user_error));
                         }
 
@@ -349,7 +171,7 @@ where
                     },
                     MasterChannelDemultiplexingRoute::VirtualChannelDemultiplexing(_) => match self.virtual_channel_demultiplexing_functions.iter().find_map(|virtual_channel_demultiplexing_function| virtual_channel_demultiplexing_function.demultiplex(&tc_transfer_frame)) {
                         Some(VirtualChannelDemultiplexingRoute::VirtualChannelFrameService(global_virtual_channel_identifier)) => {
-                            if let Err(user_error) = AsyncSender::send(user, &VirtualChannelFrameIndication { frame: tc_transfer_frame, global_virtual_channel_identifier }).await {
+                            if let Err(user_error) = user.send(&VirtualChannelFrameIndication { frame: tc_transfer_frame, global_virtual_channel_identifier }).await {
                                 first_error(&mut result, ReceivingEndError::UserError(user_error));
                             }
 
@@ -361,7 +183,7 @@ where
                 }
             };
 
-            if let Err(receiving_end_error) = self.virtual_channel_reception_async(&global_virtual_channel_identifier, transfer_frame, user).await {
+            if let Err(receiving_end_error) = self.virtual_channel_reception(&global_virtual_channel_identifier, transfer_frame, user).await {
                 first_error(&mut result, receiving_end_error);
             }
         }
@@ -370,9 +192,9 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 4.4.5 Virtual Channel Reception Function
-    async fn virtual_channel_reception_async<User, UserError, ReceiverError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, transfer_frame: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
+    async fn virtual_channel_reception<User, UserError, ReceiverError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, transfer_frame: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
     where
-        User: AsyncUser<UserError>,
+        User: ServiceUser<UserError>,
     {
         let virtual_channel_reception_function = match self.virtual_channel_reception_functions.iter_mut().find(|virtual_channel_reception_function| virtual_channel_reception_function.matches(global_virtual_channel_identifier)) {
             Some(virtual_channel_reception_function) => virtual_channel_reception_function,
@@ -386,7 +208,7 @@ where
         };
 
         match service_access_point {
-            VirtualChannelServiceAccessPoint::MultiplexerAccessPointDemultiplexingFunction => self.multiplexer_access_point_demultiplexing_async(&frame_data_unit_indication, user).await,
+            VirtualChannelServiceAccessPoint::MultiplexerAccessPointDemultiplexingFunction => self.multiplexer_access_point_demultiplexing(&frame_data_unit_indication, user).await,
             VirtualChannelServiceAccessPoint::VirtualChannelPacketExtractionFunction => {
                 let virtual_channel_packet_extraction_function = match self.virtual_channel_packet_extraction_functions.iter().find(|virtual_channel_packet_extraction_function| virtual_channel_packet_extraction_function.matches(&frame_data_unit_indication.global_virtual_channel_identifier)) {
                     Some(virtual_channel_packet_extraction_function) => virtual_channel_packet_extraction_function,
@@ -399,14 +221,14 @@ where
                 };
 
                 for virtual_channel_packet_indication in virtual_channel_packets {
-                    if let Err(user_error) = AsyncSender::send(user, &virtual_channel_packet_indication).await {
+                    if let Err(user_error) = user.send(&virtual_channel_packet_indication).await {
                         return Err(ReceivingEndError::UserError(user_error));
                     }
                 }
 
                 Ok(())
             },
-            VirtualChannelServiceAccessPoint::VirtualChannelAccessServiceUser => match AsyncSender::send(user, &Self::virtual_channel_access_indication(&frame_data_unit_indication)).await {
+            VirtualChannelServiceAccessPoint::VirtualChannelAccessServiceUser => match user.send(&Self::virtual_channel_access_indication(&frame_data_unit_indication)).await {
                 Ok(()) => Ok(()),
                 Err(user_error) => Err(ReceivingEndError::UserError(user_error)),
             },
@@ -414,9 +236,9 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 4.4.3 MAP Demultiplexing Function
-    async fn multiplexer_access_point_demultiplexing_async<User, UserError, ReceiverError>(&mut self, frame_data_unit_indication: &FrameDataUnitIndication<'_>, user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
+    async fn multiplexer_access_point_demultiplexing<User, UserError, ReceiverError>(&mut self, frame_data_unit_indication: &FrameDataUnitIndication<'_>, user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
     where
-        User: AsyncUser<UserError>,
+        User: ServiceUser<UserError>,
     {
         let multiplexer_access_point_demultiplexing_function = match self.multiplexer_access_point_demultiplexing_functions.iter().find(|multiplexer_access_point_demultiplexing_function| multiplexer_access_point_demultiplexing_function.matches(&frame_data_unit_indication.global_virtual_channel_identifier)) {
             Some(multiplexer_access_point_demultiplexing_function) => multiplexer_access_point_demultiplexing_function,
@@ -436,7 +258,7 @@ where
                 };
 
                 for multiplexer_access_point_packet_indication in multiplexer_access_point_packets {
-                    if let Err(user_error) = AsyncSender::send(user, &multiplexer_access_point_packet_indication).await {
+                    if let Err(user_error) = user.send(&multiplexer_access_point_packet_indication).await {
                         return Err(ReceivingEndError::UserError(user_error));
                     }
                 }
@@ -450,7 +272,7 @@ where
                 };
 
                 match multiplexer_access_point_reception_function.receive(frame_data_unit_indication) {
-                    Ok(Some(multiplexer_access_point_access_indication)) => match AsyncSender::send(user, &multiplexer_access_point_access_indication).await {
+                    Ok(Some(multiplexer_access_point_access_indication)) => match user.send(&multiplexer_access_point_access_indication).await {
                         Ok(()) => Ok(()),
                         Err(user_error) => Err(ReceivingEndError::UserError(user_error)),
                     },
@@ -472,11 +294,8 @@ fn first_error<Error>(result: &mut Result<(), Error>, error: Error) {
 
 #[cfg(test)]
 mod test {
-    use core::future::Future;
-
-    use ccsds_io_rs::async_receiver::AsyncReceiver;
-    use ccsds_io_rs::sync_receiver::SyncReceiver;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::receiver::Receiver;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::function::managed_parameters::test::SPACECRAFT_IDENTIFIER;
     use crate::function::test::block_on;
@@ -529,25 +348,16 @@ mod test {
         }
     }
 
-    impl SyncReceiver for TestReceiver {
+    impl Receiver for TestReceiver {
         type Error = ();
 
-        fn receive(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
+        async fn receive(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
             self.copy(buffer)
         }
     }
 
-    impl AsyncReceiver for TestReceiver {
-        type Error = ();
-
-        fn receive(&mut self, buffer: &mut [u8]) -> impl Future<Output = Result<usize, Self::Error>> {
-            let result = self.copy(buffer);
-
-            async move { result }
-        }
-    }
-
-    fn assert_receive_from(asynchronous: bool) {
+    #[test]
+    fn receives_from_lower_layer() {
         let master_channel_frame_service_access_points: [MasterChannelIdentifier; 0] = [];
 
         loopback_fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
@@ -555,45 +365,35 @@ mod test {
         let data = [1u8, 2, 3];
         let virtual_channel_access_request = VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&data), global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 3), service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER, service_type: ServiceType::Expedited };
 
-        assert_eq!(SyncSender::send(&mut sending_end, &virtual_channel_access_request), Ok(()));
+        assert_eq!(block_on(sending_end.send(&virtual_channel_access_request)), Ok(()));
 
         let mut receiver = TestReceiver::new(sending_end.channel_coding.received());
         let mut buffer = [0u8; RECEIVER_LENGTH];
         let mut recorder = Recorder::new();
 
-        let result = if asynchronous { block_on(receiving_end.receive_from_async(&mut receiver, &mut buffer, &mut recorder)) } else { receiving_end.receive_from_sync(&mut receiver, &mut buffer, &mut recorder) };
+        let result = block_on(receiving_end.receive_from(&mut receiver, &mut buffer, &mut recorder));
 
         assert_eq!(result, Ok(()));
         assert!(recorder.find(Indication::VirtualChannelAccess).next().is_some_and(|record| record.data() == data));
 
         receiver.reported_length = RECEIVER_LENGTH + 1;
 
-        let result = if asynchronous { block_on(receiving_end.receive_from_async(&mut receiver, &mut buffer, &mut recorder)) } else { receiving_end.receive_from_sync(&mut receiver, &mut buffer, &mut recorder) };
+        let result = block_on(receiving_end.receive_from(&mut receiver, &mut buffer, &mut recorder));
 
         assert_eq!(result, Err(ReceivingEndError::InvalidReceivedLength));
 
         receiver.failing = true;
 
-        let result = if asynchronous { block_on(receiving_end.receive_from_async(&mut receiver, &mut buffer, &mut recorder)) } else { receiving_end.receive_from_sync(&mut receiver, &mut buffer, &mut recorder) };
+        let result = block_on(receiving_end.receive_from(&mut receiver, &mut buffer, &mut recorder));
 
         assert_eq!(result, Err(ReceivingEndError::ReceiverError(())));
 
         let mut failing_user = FailingUser;
         let received = sending_end.channel_coding.received();
 
-        let result = if asynchronous { block_on(receiving_end.receive_async(received, &mut failing_user)) } else { receiving_end.receive_sync(received, &mut failing_user) };
+        let result = block_on(receiving_end.receive(received, &mut failing_user));
 
         assert_eq!(result, Err(ReceivingEndError::UserError(())));
-    }
-
-    #[test]
-    fn receives_from_lower_layer_synchronously() {
-        assert_receive_from(false);
-    }
-
-    #[test]
-    fn receives_from_lower_layer_asynchronously() {
-        assert_receive_from(true);
     }
 
     #[test]
@@ -609,8 +409,8 @@ mod test {
 
         corrupted[corrupted_index] ^= 0xFF;
 
-        assert_eq!(receiving_end.receive_sync(&mut corrupted, &mut recorder), Ok(()));
-        assert_eq!(receiving_end.receive_sync(&mut unmanaged, &mut recorder), Ok(()));
+        assert_eq!(block_on(receiving_end.receive(&mut corrupted, &mut recorder)), Ok(()));
+        assert_eq!(block_on(receiving_end.receive(&mut unmanaged, &mut recorder)), Ok(()));
         assert_eq!(recorder.count, 0);
         assert_eq!(sending_end.channel_coding.count, 0);
     }

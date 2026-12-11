@@ -5,19 +5,18 @@ pub use crate::service::packet_service::packet_send_request::PacketSendRequest;
 
 use core::convert::Infallible;
 
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 /// CCSDS 851.0-M-1 - 3 Subnetwork Packet Service
-pub struct PacketServiceProvider<'c, ServiceAccessPointAddress, Sender> {
+pub struct PacketServiceProvider<'c, ServiceAccessPointAddress, LowerLayer> {
     pub maximum_transmission_unit: usize,
     pub service_access_point_addresses: &'c [ServiceAccessPointAddress],
-    pub sender: Sender,
+    pub sender: LowerLayer,
 }
 
-impl<'c, ServiceAccessPointAddress: PartialEq, Sender> PacketServiceProvider<'c, ServiceAccessPointAddress, Sender> {
+impl<'c, ServiceAccessPointAddress: PartialEq, LowerLayer> PacketServiceProvider<'c, ServiceAccessPointAddress, LowerLayer> {
     /// CCSDS 851.0-M-1 - 4.3 MIB Guidance
-    pub fn new(maximum_transmission_unit: usize, service_access_point_addresses: &'c [ServiceAccessPointAddress], sender: Sender) -> Self {
+    pub fn new(maximum_transmission_unit: usize, service_access_point_addresses: &'c [ServiceAccessPointAddress], sender: LowerLayer) -> Self {
         Self {
             maximum_transmission_unit,
             service_access_point_addresses,
@@ -26,24 +25,9 @@ impl<'c, ServiceAccessPointAddress: PartialEq, Sender> PacketServiceProvider<'c,
     }
 
     /// CCSDS 851.0-M-1 - 3.2.3 PACKET_RECEIVE.indication
-    pub fn deliver_packet_receive_indication_sync<'a, Channel, User, UserError>(&self, packet_receive_indication: &PacketReceiveIndication<'a, ServiceAccessPointAddress, Channel>, user: &mut User) -> Result<(), PacketServiceProviderError<Infallible, UserError>>
+    pub async fn deliver_packet_receive_indication<'a, Channel, User, UserError>(&self, packet_receive_indication: &PacketReceiveIndication<'a, ServiceAccessPointAddress, Channel>, user: &mut User) -> Result<(), PacketServiceProviderError<Infallible, UserError>>
     where
-        User: SyncSender<PacketReceiveIndication<'a, ServiceAccessPointAddress, Channel>, Error = UserError>,
-    {
-        if !self.service_access_point_addresses.contains(&packet_receive_indication.packet_destination_service_access_point_address) {
-            return Err(PacketServiceProviderError::UnmanagedServiceAccessPointAddress);
-        }
-
-        match user.send(packet_receive_indication) {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(PacketServiceProviderError::UserError(user_error)),
-        }
-    }
-
-    /// CCSDS 851.0-M-1 - 3.2.3 PACKET_RECEIVE.indication
-    pub async fn deliver_packet_receive_indication_async<'a, Channel, User, UserError>(&self, packet_receive_indication: &PacketReceiveIndication<'a, ServiceAccessPointAddress, Channel>, user: &mut User) -> Result<(), PacketServiceProviderError<Infallible, UserError>>
-    where
-        User: AsyncSender<PacketReceiveIndication<'a, ServiceAccessPointAddress, Channel>, Error = UserError>,
+        User: Sender<PacketReceiveIndication<'a, ServiceAccessPointAddress, Channel>, Error = UserError>,
     {
         if !self.service_access_point_addresses.contains(&packet_receive_indication.packet_destination_service_access_point_address) {
             return Err(PacketServiceProviderError::UnmanagedServiceAccessPointAddress);
@@ -56,24 +40,9 @@ impl<'c, ServiceAccessPointAddress: PartialEq, Sender> PacketServiceProvider<'c,
     }
 
     /// CCSDS 851.0-M-1 - 3.2.4 PACKET_FAILURE.indication
-    pub fn deliver_packet_failure_indication_sync<FailureMetadata, User, UserError>(&self, packet_failure_indication: &PacketFailureIndication<ServiceAccessPointAddress, FailureMetadata>, user: &mut User) -> Result<(), PacketServiceProviderError<Infallible, UserError>>
+    pub async fn deliver_packet_failure_indication<FailureMetadata, User, UserError>(&self, packet_failure_indication: &PacketFailureIndication<ServiceAccessPointAddress, FailureMetadata>, user: &mut User) -> Result<(), PacketServiceProviderError<Infallible, UserError>>
     where
-        User: SyncSender<PacketFailureIndication<ServiceAccessPointAddress, FailureMetadata>, Error = UserError>,
-    {
-        if !self.service_access_point_addresses.contains(&packet_failure_indication.packet_source_service_access_point_address) {
-            return Err(PacketServiceProviderError::UnmanagedServiceAccessPointAddress);
-        }
-
-        match user.send(packet_failure_indication) {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(PacketServiceProviderError::UserError(user_error)),
-        }
-    }
-
-    /// CCSDS 851.0-M-1 - 3.2.4 PACKET_FAILURE.indication
-    pub async fn deliver_packet_failure_indication_async<FailureMetadata, User, UserError>(&self, packet_failure_indication: &PacketFailureIndication<ServiceAccessPointAddress, FailureMetadata>, user: &mut User) -> Result<(), PacketServiceProviderError<Infallible, UserError>>
-    where
-        User: AsyncSender<PacketFailureIndication<ServiceAccessPointAddress, FailureMetadata>, Error = UserError>,
+        User: Sender<PacketFailureIndication<ServiceAccessPointAddress, FailureMetadata>, Error = UserError>,
     {
         if !self.service_access_point_addresses.contains(&packet_failure_indication.packet_source_service_access_point_address) {
             return Err(PacketServiceProviderError::UnmanagedServiceAccessPointAddress);
@@ -86,28 +55,9 @@ impl<'c, ServiceAccessPointAddress: PartialEq, Sender> PacketServiceProvider<'c,
     }
 }
 
-impl<'c, 'r, ServiceAccessPointAddress, Priority, Channel, Sender, SenderError> SyncSender<PacketSendRequest<'r, ServiceAccessPointAddress, Priority, Channel>> for PacketServiceProvider<'c, ServiceAccessPointAddress, Sender>
+impl<'c, 'r, ServiceAccessPointAddress, Priority, Channel, LowerLayer, SenderError> Sender<PacketSendRequest<'r, ServiceAccessPointAddress, Priority, Channel>> for PacketServiceProvider<'c, ServiceAccessPointAddress, LowerLayer>
 where
-    Sender: SyncSender<PacketSendRequest<'r, ServiceAccessPointAddress, Priority, Channel>, Error = SenderError>,
-{
-    type Error = PacketServiceProviderError<SenderError>;
-
-    /// CCSDS 851.0-M-1 - 3.2.2.4 Effect on Receipt
-    fn send(&mut self, packet_send_request: &PacketSendRequest<'r, ServiceAccessPointAddress, Priority, Channel>) -> Result<(), Self::Error> {
-        if packet_send_request.data.buffer.len() > self.maximum_transmission_unit {
-            return Err(PacketServiceProviderError::DataExceedsMaximumTransmissionUnit);
-        }
-
-        match self.sender.send(packet_send_request) {
-            Ok(()) => Ok(()),
-            Err(sender_error) => Err(PacketServiceProviderError::SenderError(sender_error)),
-        }
-    }
-}
-
-impl<'c, 'r, ServiceAccessPointAddress, Priority, Channel, Sender, SenderError> AsyncSender<PacketSendRequest<'r, ServiceAccessPointAddress, Priority, Channel>> for PacketServiceProvider<'c, ServiceAccessPointAddress, Sender>
-where
-    Sender: AsyncSender<PacketSendRequest<'r, ServiceAccessPointAddress, Priority, Channel>, Error = SenderError>,
+    LowerLayer: Sender<PacketSendRequest<'r, ServiceAccessPointAddress, Priority, Channel>, Error = SenderError>,
 {
     type Error = PacketServiceProviderError<SenderError>;
 
@@ -133,8 +83,7 @@ mod test {
     use core::task::Poll;
     use core::task::Waker;
 
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::service::packet_service::PacketServiceProviderError;
     use crate::service::packet_service::ServiceClass;
@@ -192,23 +141,13 @@ mod test {
         }
     }
 
-    impl<'r> SyncSender<PacketSendRequest<'r, u8, u8, u8>> for Loopback {
+    impl<'r> Sender<PacketSendRequest<'r, u8, u8, u8>> for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, packet_send_request: &PacketSendRequest<'r, u8, u8, u8>) -> Result<(), Self::Error> {
+        async fn send(&mut self, packet_send_request: &PacketSendRequest<'r, u8, u8, u8>) -> Result<(), Self::Error> {
             self.store(packet_send_request);
 
             Ok(())
-        }
-    }
-
-    impl<'r> AsyncSender<PacketSendRequest<'r, u8, u8, u8>> for Loopback {
-        type Error = Infallible;
-
-        fn send(&mut self, packet_send_request: &PacketSendRequest<'r, u8, u8, u8>) -> impl Future<Output = Result<(), Self::Error>> {
-            self.store(packet_send_request);
-
-            async { Ok(()) }
         }
     }
 
@@ -220,10 +159,10 @@ mod test {
         failure_metadata: Option<u8>,
     }
 
-    impl<'a> SyncSender<PacketReceiveIndication<'a, u8, u8>> for RecordingUser {
+    impl<'a> Sender<PacketReceiveIndication<'a, u8, u8>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, packet_receive_indication: &PacketReceiveIndication<'a, u8, u8>) -> Result<(), Self::Error> {
+        async fn send(&mut self, packet_receive_indication: &PacketReceiveIndication<'a, u8, u8>) -> Result<(), Self::Error> {
             let data = packet_receive_indication.data.buffer;
             let data_start = 0usize;
             let data_end = data_start + data.len();
@@ -236,33 +175,13 @@ mod test {
         }
     }
 
-    impl<'a> AsyncSender<PacketReceiveIndication<'a, u8, u8>> for RecordingUser {
+    impl Sender<PacketFailureIndication<u8, u8>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, packet_receive_indication: &PacketReceiveIndication<'a, u8, u8>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, packet_receive_indication);
-
-            async move { result }
-        }
-    }
-
-    impl SyncSender<PacketFailureIndication<u8, u8>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, packet_failure_indication: &PacketFailureIndication<u8, u8>) -> Result<(), Self::Error> {
+        async fn send(&mut self, packet_failure_indication: &PacketFailureIndication<u8, u8>) -> Result<(), Self::Error> {
             self.failure_metadata = Some(packet_failure_indication.failure_metadata);
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<PacketFailureIndication<u8, u8>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, packet_failure_indication: &PacketFailureIndication<u8, u8>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, packet_failure_indication);
-
-            async move { result }
         }
     }
 
@@ -285,41 +204,26 @@ mod test {
     }
 
     #[test]
-    fn transfers_data_end_to_end_synchronously() {
+    fn transfers_data_end_to_end() {
         let mut provider = PacketServiceProvider::new(8, &SERVICE_ACCESS_POINT_ADDRESSES, Loopback::new());
         let mut user = RecordingUser::default();
         let data = [0xDE, 0xAD, 0xBE, 0xEF];
 
-        if let Err(provider_error) = SyncSender::send(&mut provider, &packet_send_request(&data, 0x02)) {
+        if let Err(provider_error) = block_on(provider.send(&packet_send_request(&data, 0x02))) {
             panic!("packet send request failed: {:?}", provider_error);
         }
 
-        assert_eq!(provider.deliver_packet_receive_indication_sync(&provider.sender.packet_receive_indication(), &mut user), Ok(()));
+        assert_eq!(block_on(provider.deliver_packet_receive_indication(&provider.sender.packet_receive_indication(), &mut user)), Ok(()));
         assert_eq!(&user.data[..user.length], &data);
         assert_eq!(user.packet_source_service_access_point_address, Some(0x01));
         assert_eq!(provider.sender.channel, Some(7));
     }
 
     #[test]
-    fn transfers_data_end_to_end_asynchronously() {
-        let mut provider = PacketServiceProvider::new(8, &SERVICE_ACCESS_POINT_ADDRESSES, Loopback::new());
-        let mut user = RecordingUser::default();
-        let data = [0x01, 0x02, 0x03];
-
-        if let Err(provider_error) = block_on(AsyncSender::send(&mut provider, &packet_send_request(&data, 0x02))) {
-            panic!("packet send request failed: {:?}", provider_error);
-        }
-
-        assert_eq!(block_on(provider.deliver_packet_receive_indication_async(&provider.sender.packet_receive_indication(), &mut user)), Ok(()));
-        assert_eq!(&user.data[..user.length], &data);
-    }
-
-    #[test]
     fn rejects_data_exceeding_maximum_transmission_unit() {
         let mut provider = PacketServiceProvider::new(2, &SERVICE_ACCESS_POINT_ADDRESSES, Loopback::new());
 
-        assert_eq!(SyncSender::send(&mut provider, &packet_send_request(&[0u8; 3], 0x02)), Err(PacketServiceProviderError::DataExceedsMaximumTransmissionUnit));
-        assert_eq!(block_on(AsyncSender::send(&mut provider, &packet_send_request(&[0u8; 3], 0x02))), Err(PacketServiceProviderError::DataExceedsMaximumTransmissionUnit));
+        assert_eq!(block_on(provider.send(&packet_send_request(&[0u8; 3], 0x02))), Err(PacketServiceProviderError::DataExceedsMaximumTransmissionUnit));
     }
 
     #[test]
@@ -327,11 +231,11 @@ mod test {
         let mut provider = PacketServiceProvider::new(8, &SERVICE_ACCESS_POINT_ADDRESSES, Loopback::new());
         let mut user = RecordingUser::default();
 
-        if let Err(provider_error) = SyncSender::send(&mut provider, &packet_send_request(&[0xAA], 0x03)) {
+        if let Err(provider_error) = block_on(provider.send(&packet_send_request(&[0xAA], 0x03))) {
             panic!("packet send request failed: {:?}", provider_error);
         }
 
-        assert_eq!(provider.deliver_packet_receive_indication_sync(&provider.sender.packet_receive_indication(), &mut user), Err(PacketServiceProviderError::UnmanagedServiceAccessPointAddress));
+        assert_eq!(block_on(provider.deliver_packet_receive_indication(&provider.sender.packet_receive_indication(), &mut user)), Err(PacketServiceProviderError::UnmanagedServiceAccessPointAddress));
         assert_eq!(user.length, 0);
     }
 
@@ -340,9 +244,9 @@ mod test {
         let provider = PacketServiceProvider::new(8, &SERVICE_ACCESS_POINT_ADDRESSES, Loopback::new());
         let mut user = RecordingUser::default();
 
-        assert_eq!(provider.deliver_packet_failure_indication_sync(&PacketFailureIndication::new(0x01, 0x05, 0x09), &mut user), Ok(()));
-        assert_eq!(block_on(provider.deliver_packet_failure_indication_async(&PacketFailureIndication::new(0x02, 0x05, 0x0A), &mut user)), Ok(()));
+        assert_eq!(block_on(provider.deliver_packet_failure_indication(&PacketFailureIndication::new(0x01, 0x05, 0x09), &mut user)), Ok(()));
+        assert_eq!(block_on(provider.deliver_packet_failure_indication(&PacketFailureIndication::new(0x02, 0x05, 0x0A), &mut user)), Ok(()));
         assert_eq!(user.failure_metadata, Some(0x0A));
-        assert_eq!(provider.deliver_packet_failure_indication_sync(&PacketFailureIndication::new(0x05, 0x01, 0x0B), &mut user), Err(PacketServiceProviderError::UnmanagedServiceAccessPointAddress));
+        assert_eq!(block_on(provider.deliver_packet_failure_indication(&PacketFailureIndication::new(0x05, 0x01, 0x0B), &mut user)), Err(PacketServiceProviderError::UnmanagedServiceAccessPointAddress));
     }
 }

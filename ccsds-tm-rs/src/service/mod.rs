@@ -131,8 +131,7 @@ pub(crate) mod test {
     use core::task::Poll;
     use core::task::Waker;
 
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::service::GlobalVirtualChannelIdentifier;
     use crate::service::MasterChannelIdentifier;
@@ -188,10 +187,10 @@ pub(crate) mod test {
         }
     }
 
-    impl SyncSender<ChannelCodingRequest<'_>> for Loopback {
+    impl Sender<ChannelCodingRequest<'_>> for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, channel_coding_request: &ChannelCodingRequest<'_>) -> Result<(), Self::Error> {
+        async fn send(&mut self, channel_coding_request: &ChannelCodingRequest<'_>) -> Result<(), Self::Error> {
             let transfer_frame_start = self.length;
             let transfer_frame_end = transfer_frame_start + channel_coding_request.transfer_frame.len();
 
@@ -199,14 +198,6 @@ pub(crate) mod test {
             self.length = transfer_frame_end;
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<ChannelCodingRequest<'_>> for Loopback {
-        type Error = Infallible;
-
-        async fn send(&mut self, channel_coding_request: &ChannelCodingRequest<'_>) -> Result<(), Self::Error> {
-            SyncSender::send(self, channel_coding_request)
         }
     }
 
@@ -238,10 +229,10 @@ pub(crate) mod test {
         }
     }
 
-    impl SyncSender<VirtualChannelPacketIndication<'_>> for RecordingUser {
+    impl Sender<VirtualChannelPacketIndication<'_>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, indication: &VirtualChannelPacketIndication<'_>) -> Result<(), Self::Error> {
+        async fn send(&mut self, indication: &VirtualChannelPacketIndication<'_>) -> Result<(), Self::Error> {
             self.packets[self.packet_count][..indication.packet.buffer.len()].copy_from_slice(indication.packet.buffer);
             self.packet_lengths[self.packet_count] = indication.packet.buffer.len();
             self.packet_global_virtual_channel_identifiers[self.packet_count] = Some(indication.global_virtual_channel_identifier);
@@ -252,18 +243,10 @@ pub(crate) mod test {
         }
     }
 
-    impl AsyncSender<VirtualChannelPacketIndication<'_>> for RecordingUser {
+    impl Sender<VirtualChannelAccessIndication<'_>> for RecordingUser {
         type Error = Infallible;
 
-        async fn send(&mut self, indication: &VirtualChannelPacketIndication<'_>) -> Result<(), Self::Error> {
-            SyncSender::send(self, indication)
-        }
-    }
-
-    impl SyncSender<VirtualChannelAccessIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, indication: &VirtualChannelAccessIndication<'_>) -> Result<(), Self::Error> {
+        async fn send(&mut self, indication: &VirtualChannelAccessIndication<'_>) -> Result<(), Self::Error> {
             self.virtual_channel_access_service_data_unit[..indication.virtual_channel_access_service_data_unit.buffer.len()].copy_from_slice(indication.virtual_channel_access_service_data_unit.buffer);
             self.virtual_channel_access_count += 1;
 
@@ -271,18 +254,10 @@ pub(crate) mod test {
         }
     }
 
-    impl AsyncSender<VirtualChannelAccessIndication<'_>> for RecordingUser {
+    impl Sender<VirtualChannelFrameSecondaryHeaderIndication<'_>> for RecordingUser {
         type Error = Infallible;
 
-        async fn send(&mut self, indication: &VirtualChannelAccessIndication<'_>) -> Result<(), Self::Error> {
-            SyncSender::send(self, indication)
-        }
-    }
-
-    impl SyncSender<VirtualChannelFrameSecondaryHeaderIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, indication: &VirtualChannelFrameSecondaryHeaderIndication<'_>) -> Result<(), Self::Error> {
+        async fn send(&mut self, indication: &VirtualChannelFrameSecondaryHeaderIndication<'_>) -> Result<(), Self::Error> {
             self.virtual_channel_frame_secondary_header_service_data_unit[..indication.frame_secondary_header_service_data_unit.buffer.len()].copy_from_slice(indication.frame_secondary_header_service_data_unit.buffer);
             self.virtual_channel_frame_secondary_header_count += 1;
 
@@ -290,18 +265,10 @@ pub(crate) mod test {
         }
     }
 
-    impl AsyncSender<VirtualChannelFrameSecondaryHeaderIndication<'_>> for RecordingUser {
+    impl Sender<VirtualChannelOperationalControlFieldIndication<'_>> for RecordingUser {
         type Error = Infallible;
 
-        async fn send(&mut self, indication: &VirtualChannelFrameSecondaryHeaderIndication<'_>) -> Result<(), Self::Error> {
-            SyncSender::send(self, indication)
-        }
-    }
-
-    impl SyncSender<VirtualChannelOperationalControlFieldIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, indication: &VirtualChannelOperationalControlFieldIndication<'_>) -> Result<(), Self::Error> {
+        async fn send(&mut self, indication: &VirtualChannelOperationalControlFieldIndication<'_>) -> Result<(), Self::Error> {
             self.virtual_channel_operational_control_field_count += 1;
             self.loss_flags |= indication.operational_control_field_service_data_unit_loss_flag == Some(true);
 
@@ -309,18 +276,10 @@ pub(crate) mod test {
         }
     }
 
-    impl AsyncSender<VirtualChannelOperationalControlFieldIndication<'_>> for RecordingUser {
+    impl Sender<VirtualChannelFrameIndication<'_>> for RecordingUser {
         type Error = Infallible;
 
-        async fn send(&mut self, indication: &VirtualChannelOperationalControlFieldIndication<'_>) -> Result<(), Self::Error> {
-            SyncSender::send(self, indication)
-        }
-    }
-
-    impl SyncSender<VirtualChannelFrameIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, indication: &VirtualChannelFrameIndication<'_>) -> Result<(), Self::Error> {
+        async fn send(&mut self, indication: &VirtualChannelFrameIndication<'_>) -> Result<(), Self::Error> {
             self.virtual_channel_frame_count += 1;
             self.frame_loss_flags[self.frame_loss_flag_count] = indication.frame_loss_flag;
             self.frame_loss_flag_count += 1;
@@ -329,18 +288,10 @@ pub(crate) mod test {
         }
     }
 
-    impl AsyncSender<VirtualChannelFrameIndication<'_>> for RecordingUser {
+    impl Sender<MasterChannelFrameSecondaryHeaderIndication<'_>> for RecordingUser {
         type Error = Infallible;
 
-        async fn send(&mut self, indication: &VirtualChannelFrameIndication<'_>) -> Result<(), Self::Error> {
-            SyncSender::send(self, indication)
-        }
-    }
-
-    impl SyncSender<MasterChannelFrameSecondaryHeaderIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, indication: &MasterChannelFrameSecondaryHeaderIndication<'_>) -> Result<(), Self::Error> {
+        async fn send(&mut self, indication: &MasterChannelFrameSecondaryHeaderIndication<'_>) -> Result<(), Self::Error> {
             self.master_channel_frame_secondary_header_count += 1;
             self.loss_flags |= indication.frame_secondary_header_service_data_unit_loss_flag == Some(true);
 
@@ -348,18 +299,10 @@ pub(crate) mod test {
         }
     }
 
-    impl AsyncSender<MasterChannelFrameSecondaryHeaderIndication<'_>> for RecordingUser {
+    impl Sender<MasterChannelOperationalControlFieldIndication<'_>> for RecordingUser {
         type Error = Infallible;
 
-        async fn send(&mut self, indication: &MasterChannelFrameSecondaryHeaderIndication<'_>) -> Result<(), Self::Error> {
-            SyncSender::send(self, indication)
-        }
-    }
-
-    impl SyncSender<MasterChannelOperationalControlFieldIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, indication: &MasterChannelOperationalControlFieldIndication<'_>) -> Result<(), Self::Error> {
+        async fn send(&mut self, indication: &MasterChannelOperationalControlFieldIndication<'_>) -> Result<(), Self::Error> {
             self.master_channel_operational_control_field_service_data_unit.copy_from_slice(indication.operational_control_field_service_data_unit.buffer);
             self.master_channel_operational_control_field_count += 1;
             self.loss_flags |= indication.operational_control_field_service_data_unit_loss_flag == Some(true);
@@ -368,31 +311,15 @@ pub(crate) mod test {
         }
     }
 
-    impl AsyncSender<MasterChannelOperationalControlFieldIndication<'_>> for RecordingUser {
+    impl Sender<MasterChannelFrameIndication<'_>> for RecordingUser {
         type Error = Infallible;
 
-        async fn send(&mut self, indication: &MasterChannelOperationalControlFieldIndication<'_>) -> Result<(), Self::Error> {
-            SyncSender::send(self, indication)
-        }
-    }
-
-    impl SyncSender<MasterChannelFrameIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, indication: &MasterChannelFrameIndication<'_>) -> Result<(), Self::Error> {
+        async fn send(&mut self, indication: &MasterChannelFrameIndication<'_>) -> Result<(), Self::Error> {
             self.master_channel_frame_count += 1;
             self.frame_loss_flags[self.frame_loss_flag_count] = indication.frame_loss_flag;
             self.frame_loss_flag_count += 1;
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<MasterChannelFrameIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, indication: &MasterChannelFrameIndication<'_>) -> Result<(), Self::Error> {
-            SyncSender::send(self, indication)
         }
     }
 
@@ -467,49 +394,25 @@ pub(crate) mod test {
     }
 
     #[test]
-    fn transfers_service_data_units_sync() {
+    fn transfers_service_data_units() {
         loopback_fixture!(sending_end, receiving_end);
 
-        expect(SyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) }));
-        expect(SyncSender::send(&mut sending_end, &VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2) }));
-        expect(SyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 }));
-        expect(SyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 }));
-        expect(sending_end.release_sync());
-        expect(SyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) }));
-        expect(SyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&SHORT_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), packet_version_number: 0 }));
-        expect(sending_end.release_sync());
-        expect(sending_end.release_sync());
+        expect(block_on(sending_end.send(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) })));
+        expect(block_on(sending_end.send(&VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2) })));
+        expect(block_on(sending_end.send(&VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
+        expect(block_on(sending_end.send(&VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
+        expect(block_on(sending_end.release()));
+        expect(block_on(sending_end.send(&VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
+        expect(block_on(sending_end.send(&VirtualChannelPacketRequest { packet: Packet::new(&SHORT_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), packet_version_number: 0 })));
+        expect(block_on(sending_end.release()));
+        expect(block_on(sending_end.release()));
 
         assert_eq!(sending_end.channel_coding.length, 5 * TRANSFER_FRAME_LENGTH);
 
         let mut user = RecordingUser::default();
         let length = sending_end.channel_coding.length;
 
-        expect(receiving_end.receive_sync(&mut sending_end.channel_coding.buffer[..length], &mut user));
-
-        assert_received(&user);
-    }
-
-    #[test]
-    fn transfers_service_data_units_async() {
-        loopback_fixture!(sending_end, receiving_end);
-
-        expect(block_on(AsyncSender::send(&mut sending_end, &MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) })));
-        expect(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2) })));
-        expect(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
-        expect(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
-        expect(block_on(sending_end.release_async()));
-        expect(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
-        expect(block_on(AsyncSender::send(&mut sending_end, &VirtualChannelPacketRequest { packet: Packet::new(&SHORT_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), packet_version_number: 0 })));
-        expect(block_on(sending_end.release_async()));
-        expect(block_on(sending_end.release_async()));
-
-        assert_eq!(sending_end.channel_coding.length, 5 * TRANSFER_FRAME_LENGTH);
-
-        let mut user = RecordingUser::default();
-        let length = sending_end.channel_coding.length;
-
-        expect(block_on(receiving_end.receive_async(&mut sending_end.channel_coding.buffer[..length], &mut user)));
+        expect(block_on(receiving_end.receive(&mut sending_end.channel_coding.buffer[..length], &mut user)));
 
         assert_received(&user);
     }

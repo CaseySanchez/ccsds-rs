@@ -11,7 +11,7 @@ A workspace of implementations of CCSDS publications.
 | [ccsds-bp-rs](./ccsds-bp-rs/) | Implements the [CCSDS 734.2-B-1 Bundle Protocol Specification](https://ccsds.org/publications/bluebooks/entry/3164/) standard. |
 | [ccsds-cop1-rs](./ccsds-cop1-rs/) | Implements the [CCSDS 232.1-B-2 Communications Operation Procedure-1](https://ccsds.org/publications/bluebooks/entry/3269/) standard. |
 | [ccsds-epp-rs](./ccsds-epp-rs/) | Implements the [CCSDS 133.1-B-3 Encapsulation Packet Protocol](https://ccsds.org/publications/bluebooks/entry/3261/) standard. |
-| [ccsds-io-rs](./ccsds-io-rs/) | Defines the synchronous and asynchronous sender and receiver traits shared by the CCSDS service implementations. |
+| [ccsds-io-rs](./ccsds-io-rs/) | Defines the sender and receiver traits shared by the CCSDS service implementations. |
 | [ccsds-ltp-rs](./ccsds-ltp-rs/) | Implements the [CCSDS 734.1-B-1 Licklider Transmission Protocol](https://ccsds.org/publications/bluebooks/entry/3163/) standard. |
 | [ccsds-sabr-rs](./ccsds-sabr-rs/) | Implements the [CCSDS 734.3-B-1 Schedule-Aware Bundle Routing](https://ccsds.org/publications/bluebooks/entry/3167/) standard. |
 | [ccsds-sdds-rs](./ccsds-sdds-rs/) | Implements the [CCSDS 854.0-M-1 Spacecraft Onboard Interface Services - Subnetwork Device Discovery Service](https://ccsds.org/publications/magentabooks/entry/3299/) standard. |
@@ -31,4 +31,4 @@ A workspace of implementations of CCSDS publications.
 
 - `#![no_std]` with no heap allocation; buffers are supplied by the caller.
 - Each specification is implemented verbatim.
-- Each `*_async` function has a `*_sync` counterpart.
+- Each service provider exchanges data units through the `Sender` and `Receiver` traits of `ccsds-io-rs`.

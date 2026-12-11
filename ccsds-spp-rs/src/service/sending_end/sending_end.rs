@@ -4,22 +4,21 @@ pub use crate::service::octet_string_service::octet_string_request::OctetStringR
 pub use crate::service::packet_service::packet_request::PacketRequest;
 pub use crate::service::sending_end::SendingEndError;
 
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 use crate::protocol_data_unit::space_packet::space_packet::SpacePacket;
 
 /// CCSDS 133.0-B-2 - 4.2 Protocol Procedures at the Sending End
-pub struct SendingEnd<'c, Sender> {
+pub struct SendingEnd<'c, LowerLayer> {
     pub packet_assembly_functions: &'c mut [PacketAssemblyFunction],
     pub packet_transfer_function: PacketTransferFunction,
-    pub sender: Sender,
+    pub sender: LowerLayer,
     pub buffer: &'c mut [u8],
 }
 
-impl<'c, Sender> SendingEnd<'c, Sender> {
+impl<'c, LowerLayer> SendingEnd<'c, LowerLayer> {
     /// CCSDS 133.0-B-2 - 4.2 Protocol Procedures at the Sending End
-    pub fn new(packet_assembly_functions: &'c mut [PacketAssemblyFunction], packet_transfer_function: PacketTransferFunction, sender: Sender, buffer: &'c mut [u8]) -> Self {
+    pub fn new(packet_assembly_functions: &'c mut [PacketAssemblyFunction], packet_transfer_function: PacketTransferFunction, sender: LowerLayer, buffer: &'c mut [u8]) -> Self {
         Self {
             packet_assembly_functions,
             packet_transfer_function,
@@ -44,34 +43,9 @@ impl<'c, Sender> SendingEnd<'c, Sender> {
     }
 }
 
-impl<'c, 'r, Sender, SenderError> SyncSender<OctetStringRequest<'r>> for SendingEnd<'c, Sender>
+impl<'c, 'r, LowerLayer, SenderError> Sender<OctetStringRequest<'r>> for SendingEnd<'c, LowerLayer>
 where
-    Sender: for<'p> SyncSender<SpacePacket<'p>, Error = SenderError>,
-{
-    type Error = SendingEndError<SenderError>;
-
-    /// CCSDS 133.0-B-2 - 3.4.3.2.4 Effect on Receipt
-    fn send(&mut self, octet_string_request: &OctetStringRequest<'r>) -> Result<(), Self::Error> {
-        let space_packet = match Self::assemble(&mut *self.packet_assembly_functions, &mut *self.buffer, octet_string_request) {
-            Ok(space_packet) => space_packet,
-            Err(sending_end_error) => return Err(sending_end_error),
-        };
-
-        let space_packet = match self.packet_transfer_function.transfer(&space_packet) {
-            Ok(space_packet) => space_packet,
-            Err(packet_transfer_function_error) => return Err(SendingEndError::PacketTransferFunctionError(packet_transfer_function_error)),
-        };
-
-        match self.sender.send(space_packet) {
-            Ok(()) => Ok(()),
-            Err(sender_error) => Err(SendingEndError::SenderError(sender_error)),
-        }
-    }
-}
-
-impl<'c, 'r, Sender, SenderError> AsyncSender<OctetStringRequest<'r>> for SendingEnd<'c, Sender>
-where
-    Sender: for<'p> AsyncSender<SpacePacket<'p>, Error = SenderError>,
+    LowerLayer: for<'p> Sender<SpacePacket<'p>, Error = SenderError>,
 {
     type Error = SendingEndError<SenderError>;
 
@@ -94,30 +68,11 @@ where
     }
 }
 
-impl<'c, 'r, Sender, QualityOfServiceRequirement> SyncSender<PacketRequest<'r, QualityOfServiceRequirement>> for SendingEnd<'c, Sender>
+impl<'c, 'r, LowerLayer, QualityOfServiceRequirement> Sender<PacketRequest<'r, QualityOfServiceRequirement>> for SendingEnd<'c, LowerLayer>
 where
-    Sender: SyncSender<PacketRequest<'r, QualityOfServiceRequirement>>,
+    LowerLayer: Sender<PacketRequest<'r, QualityOfServiceRequirement>>,
 {
-    type Error = SendingEndError<<Sender as SyncSender<PacketRequest<'r, QualityOfServiceRequirement>>>::Error>;
-
-    /// CCSDS 133.0-B-2 - 3.3.3.2.4 Effect on Receipt
-    fn send(&mut self, packet_request: &PacketRequest<'r, QualityOfServiceRequirement>) -> Result<(), Self::Error> {
-        if let Err(packet_transfer_function_error) = self.packet_transfer_function.transfer(&packet_request.space_packet) {
-            return Err(SendingEndError::PacketTransferFunctionError(packet_transfer_function_error));
-        }
-
-        match self.sender.send(packet_request) {
-            Ok(()) => Ok(()),
-            Err(sender_error) => Err(SendingEndError::SenderError(sender_error)),
-        }
-    }
-}
-
-impl<'c, 'r, Sender, QualityOfServiceRequirement> AsyncSender<PacketRequest<'r, QualityOfServiceRequirement>> for SendingEnd<'c, Sender>
-where
-    Sender: AsyncSender<PacketRequest<'r, QualityOfServiceRequirement>>,
-{
-    type Error = SendingEndError<<Sender as AsyncSender<PacketRequest<'r, QualityOfServiceRequirement>>>::Error>;
+    type Error = SendingEndError<<LowerLayer as Sender<PacketRequest<'r, QualityOfServiceRequirement>>>::Error>;
 
     /// CCSDS 133.0-B-2 - 3.3.3.2.4 Effect on Receipt
     async fn send(&mut self, packet_request: &PacketRequest<'r, QualityOfServiceRequirement>) -> Result<(), Self::Error> {
@@ -134,8 +89,7 @@ where
 
 #[cfg(test)]
 mod test {
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::function::packet_transfer_function::PacketTransferFunctionError;
     use crate::service::sending_end::SendingEndError;
@@ -155,13 +109,13 @@ mod test {
         let mut sending_end = SendingEnd::new(&mut packet_assembly_functions, packet_transfer_function(LOOPBACK_LENGTH), Loopback::new(), &mut buffer);
         let octet_string = [0xDE, 0xAD];
 
-        if let Err(sending_end_error) = SyncSender::send(&mut sending_end, &octet_string_request(&octet_string, 0x124)) {
+        if let Err(sending_end_error) = block_on(sending_end.send(&octet_string_request(&octet_string, 0x124))) {
             panic!("octet string request failed: {:?}", sending_end_error);
         }
 
         assert_eq!(&sending_end.sender.buffer[..sending_end.sender.length], &[0x01, 0x24, 0xC0, 0x00, 0x00, 0x01, 0xDE, 0xAD]);
 
-        if let Err(sending_end_error) = block_on(AsyncSender::send(&mut sending_end, &octet_string_request(&octet_string, 0x124))) {
+        if let Err(sending_end_error) = block_on(sending_end.send(&octet_string_request(&octet_string, 0x124))) {
             panic!("octet string request failed: {:?}", sending_end_error);
         }
 
@@ -175,7 +129,7 @@ mod test {
         let mut sending_end = SendingEnd::new(&mut packet_assembly_functions, packet_transfer_function(LOOPBACK_LENGTH), Loopback::new(), &mut buffer);
         let space_packet = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xDE, 0xAD];
 
-        if let Err(sending_end_error) = SyncSender::send(&mut sending_end, &packet_request(&space_packet, Some(7))) {
+        if let Err(sending_end_error) = block_on(sending_end.send(&packet_request(&space_packet, Some(7)))) {
             panic!("packet request failed: {:?}", sending_end_error);
         }
 
@@ -190,7 +144,7 @@ mod test {
         let mut sending_end = SendingEnd::new(&mut packet_assembly_functions, packet_transfer_function(LOOPBACK_LENGTH), Loopback::new(), &mut buffer);
         let octet_string = [0xDE];
 
-        assert_eq!(SyncSender::send(&mut sending_end, &octet_string_request(&octet_string, 0x125)), Err(SendingEndError::UnmanagedApplicationProcessIdentifier(0x125)));
+        assert_eq!(block_on(sending_end.send(&octet_string_request(&octet_string, 0x125))), Err(SendingEndError::UnmanagedApplicationProcessIdentifier(0x125)));
     }
 
     #[test]
@@ -200,7 +154,7 @@ mod test {
         let mut sending_end = SendingEnd::new(&mut packet_assembly_functions, packet_transfer_function(7), Loopback::new(), &mut buffer);
         let space_packet = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xDE, 0xAD];
 
-        assert_eq!(SyncSender::send(&mut sending_end, &packet_request(&space_packet, None)), Err(SendingEndError::PacketTransferFunctionError(PacketTransferFunctionError::PacketLengthExceedsMaximum)));
+        assert_eq!(block_on(sending_end.send(&packet_request(&space_packet, None))), Err(SendingEndError::PacketTransferFunctionError(PacketTransferFunctionError::PacketLengthExceedsMaximum)));
         assert_eq!(sending_end.sender.length, 0);
     }
 }

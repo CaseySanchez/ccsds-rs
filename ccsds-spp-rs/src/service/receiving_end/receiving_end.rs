@@ -7,10 +7,8 @@ pub use crate::service::receiving_end::ReceivingEndError;
 
 use core::convert::Infallible;
 
-use ccsds_io_rs::async_receiver::AsyncReceiver;
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_receiver::SyncReceiver;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::receiver::Receiver;
+use ccsds_io_rs::sender::Sender;
 
 /// CCSDS 133.0-B-2 - 4.3.3 Packet Reception Function
 enum Delivery<'a> {
@@ -34,60 +32,23 @@ impl<'c> ReceivingEnd<'c> {
     }
 
     /// CCSDS 133.0-B-2 - 4.3 Protocol Procedures at the Receiving End
-    pub fn receive_sync<'a, User, UserError>(&mut self, buffer: &'a [u8], user: &mut User) -> Result<(), ReceivingEndError<Infallible, UserError>>
+    pub async fn receive<'a, User, UserError>(&mut self, buffer: &'a [u8], user: &mut User) -> Result<(), ReceivingEndError<Infallible, UserError>>
     where
-        User: SyncSender<PacketIndication<'a>, Error = UserError> + SyncSender<OctetStringIndication<'a>, Error = UserError>,
+        User: Sender<PacketIndication<'a>, Error = UserError> + Sender<OctetStringIndication<'a>, Error = UserError>,
     {
         let delivery = match self.process(buffer) {
             Ok(delivery) => delivery,
             Err(receiving_end_error) => return Err(receiving_end_error),
         };
 
-        deliver_sync(delivery, user)
+        deliver(delivery, user).await
     }
 
     /// CCSDS 133.0-B-2 - 4.3 Protocol Procedures at the Receiving End
-    pub async fn receive_async<'a, User, UserError>(&mut self, buffer: &'a [u8], user: &mut User) -> Result<(), ReceivingEndError<Infallible, UserError>>
+    pub async fn receive_from<'a, LowerLayer, User, UserError>(&mut self, receiver: &mut LowerLayer, buffer: &'a mut [u8], user: &mut User) -> Result<(), ReceivingEndError<LowerLayer::Error, UserError>>
     where
-        User: AsyncSender<PacketIndication<'a>, Error = UserError> + AsyncSender<OctetStringIndication<'a>, Error = UserError>,
-    {
-        let delivery = match self.process(buffer) {
-            Ok(delivery) => delivery,
-            Err(receiving_end_error) => return Err(receiving_end_error),
-        };
-
-        deliver_async(delivery, user).await
-    }
-
-    /// CCSDS 133.0-B-2 - 4.3 Protocol Procedures at the Receiving End
-    pub fn receive_from_sync<'a, Receiver, User, UserError>(&mut self, receiver: &mut Receiver, buffer: &'a mut [u8], user: &mut User) -> Result<(), ReceivingEndError<Receiver::Error, UserError>>
-    where
-        Receiver: SyncReceiver,
-        User: SyncSender<PacketIndication<'a>, Error = UserError> + SyncSender<OctetStringIndication<'a>, Error = UserError>,
-    {
-        let space_packet_length = match receiver.receive(buffer) {
-            Ok(space_packet_length) => space_packet_length,
-            Err(receiver_error) => return Err(ReceivingEndError::ReceiverError(receiver_error)),
-        };
-
-        let buffer = match received(buffer, space_packet_length) {
-            Ok(buffer) => buffer,
-            Err(receiving_end_error) => return Err(receiving_end_error),
-        };
-
-        let delivery = match self.process(buffer) {
-            Ok(delivery) => delivery,
-            Err(receiving_end_error) => return Err(receiving_end_error),
-        };
-
-        deliver_sync(delivery, user)
-    }
-
-    /// CCSDS 133.0-B-2 - 4.3 Protocol Procedures at the Receiving End
-    pub async fn receive_from_async<'a, Receiver, User, UserError>(&mut self, receiver: &mut Receiver, buffer: &'a mut [u8], user: &mut User) -> Result<(), ReceivingEndError<Receiver::Error, UserError>>
-    where
-        Receiver: AsyncReceiver,
-        User: AsyncSender<PacketIndication<'a>, Error = UserError> + AsyncSender<OctetStringIndication<'a>, Error = UserError>,
+        LowerLayer: Receiver,
+        User: Sender<PacketIndication<'a>, Error = UserError> + Sender<OctetStringIndication<'a>, Error = UserError>,
     {
         let space_packet_length = match receiver.receive(buffer).await {
             Ok(space_packet_length) => space_packet_length,
@@ -104,7 +65,7 @@ impl<'c> ReceivingEnd<'c> {
             Err(receiving_end_error) => return Err(receiving_end_error),
         };
 
-        deliver_async(delivery, user).await
+        deliver(delivery, user).await
     }
 
     /// CCSDS 133.0-B-2 - 4.3.3 Packet Reception Function
@@ -153,29 +114,13 @@ fn received<ReceiverError, UserError>(buffer: &mut [u8], space_packet_length: us
 }
 
 /// CCSDS 133.0-B-2 - 4.3.3 Packet Reception Function
-fn deliver_sync<'a, ReceiverError, User, UserError>(delivery: Delivery<'a>, user: &mut User) -> Result<(), ReceivingEndError<ReceiverError, UserError>>
+async fn deliver<'a, ReceiverError, User, UserError>(delivery: Delivery<'a>, user: &mut User) -> Result<(), ReceivingEndError<ReceiverError, UserError>>
 where
-    User: SyncSender<PacketIndication<'a>, Error = UserError> + SyncSender<OctetStringIndication<'a>, Error = UserError>,
+    User: Sender<PacketIndication<'a>, Error = UserError> + Sender<OctetStringIndication<'a>, Error = UserError>,
 {
     let result = match delivery {
-        Delivery::PacketIndication(packet_indication) => SyncSender::<PacketIndication<'a>>::send(user, &packet_indication),
-        Delivery::OctetStringIndication(octet_string_indication) => SyncSender::<OctetStringIndication<'a>>::send(user, &octet_string_indication),
-    };
-
-    match result {
-        Ok(()) => Ok(()),
-        Err(user_error) => Err(ReceivingEndError::UserError(user_error)),
-    }
-}
-
-/// CCSDS 133.0-B-2 - 4.3.3 Packet Reception Function
-async fn deliver_async<'a, ReceiverError, User, UserError>(delivery: Delivery<'a>, user: &mut User) -> Result<(), ReceivingEndError<ReceiverError, UserError>>
-where
-    User: AsyncSender<PacketIndication<'a>, Error = UserError> + AsyncSender<OctetStringIndication<'a>, Error = UserError>,
-{
-    let result = match delivery {
-        Delivery::PacketIndication(packet_indication) => AsyncSender::<PacketIndication<'a>>::send(user, &packet_indication).await,
-        Delivery::OctetStringIndication(octet_string_indication) => AsyncSender::<OctetStringIndication<'a>>::send(user, &octet_string_indication).await,
+        Delivery::PacketIndication(packet_indication) => Sender::<PacketIndication<'a>>::send(user, &packet_indication).await,
+        Delivery::OctetStringIndication(octet_string_indication) => Sender::<OctetStringIndication<'a>>::send(user, &octet_string_indication).await,
     };
 
     match result {
@@ -203,7 +148,7 @@ mod test {
         let mut user = RecordingUser::new();
         let buffer = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x00, 0xDE];
 
-        if let Err(receiving_end_error) = receiving_end.receive_sync(&buffer, &mut user) {
+        if let Err(receiving_end_error) = block_on(receiving_end.receive(&buffer, &mut user)) {
             panic!("packet reception failed: {:?}", receiving_end_error);
         }
 
@@ -219,7 +164,7 @@ mod test {
         let mut user = RecordingUser::new();
         let buffer = [0x01, 0x24, 0xC0, 0x00, 0x00, 0x00, 0xDE];
 
-        if let Err(receiving_end_error) = block_on(receiving_end.receive_async(&buffer, &mut user)) {
+        if let Err(receiving_end_error) = block_on(receiving_end.receive(&buffer, &mut user)) {
             panic!("packet reception failed: {:?}", receiving_end_error);
         }
 
@@ -234,7 +179,7 @@ mod test {
         let mut user = RecordingUser::new();
         let buffer = [0x01, 0x24, 0xC0, 0x00, 0x00, 0x00, 0xDE];
 
-        assert_eq!(receiving_end.receive_sync(&buffer, &mut user), Err(ReceivingEndError::MissingPacketExtractionFunction(0x124)));
+        assert_eq!(block_on(receiving_end.receive(&buffer, &mut user)), Err(ReceivingEndError::MissingPacketExtractionFunction(0x124)));
     }
 
     #[test]
@@ -244,6 +189,6 @@ mod test {
         let mut user = RecordingUser::new();
         let buffer = [0x01, 0x25, 0xC0, 0x00, 0x00, 0x00, 0xDE];
 
-        assert_eq!(receiving_end.receive_sync(&buffer, &mut user), Err(ReceivingEndError::PacketReceptionFunctionError(PacketReceptionFunctionError::UnmanagedApplicationProcessIdentifier(0x125))));
+        assert_eq!(block_on(receiving_end.receive(&buffer, &mut user)), Err(ReceivingEndError::PacketReceptionFunctionError(PacketReceptionFunctionError::UnmanagedApplicationProcessIdentifier(0x125))));
     }
 }

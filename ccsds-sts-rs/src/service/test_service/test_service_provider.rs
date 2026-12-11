@@ -5,22 +5,21 @@ pub use crate::service::test_service::test_request::TestRequest;
 
 use core::convert::Infallible;
 
-use ccsds_io_rs::async_sender::AsyncSender;
-use ccsds_io_rs::sync_sender::SyncSender;
+use ccsds_io_rs::sender::Sender;
 
 /// CCSDS 855.0-M-1 - 3 Subnetwork Test Service
-pub struct TestServiceProvider<'c, Parameters: TestServiceParameters, Sender> {
+pub struct TestServiceProvider<'c, Parameters: TestServiceParameters, LowerLayer> {
     pub service_access_point_addresses: &'c [Parameters::TestServiceAccessPointAddress],
-    pub sender: Sender,
+    pub sender: LowerLayer,
 }
 
-impl<'c, Parameters, Sender> TestServiceProvider<'c, Parameters, Sender>
+impl<'c, Parameters, LowerLayer> TestServiceProvider<'c, Parameters, LowerLayer>
 where
     Parameters: TestServiceParameters,
     Parameters::TestServiceAccessPointAddress: PartialEq,
 {
     /// CCSDS 855.0-M-1 - 4.3 MIB Guidance
-    pub fn new(service_access_point_addresses: &'c [Parameters::TestServiceAccessPointAddress], sender: Sender) -> Self {
+    pub fn new(service_access_point_addresses: &'c [Parameters::TestServiceAccessPointAddress], sender: LowerLayer) -> Self {
         Self {
             service_access_point_addresses,
             sender,
@@ -28,24 +27,9 @@ where
     }
 
     /// CCSDS 855.0-M-1 - 3.2.3 TEST.indication
-    pub fn deliver_test_indication_sync<User, UserError>(&self, test_indication: &TestIndication<Parameters>, user: &mut User) -> Result<(), TestServiceProviderError<Infallible, UserError>>
+    pub async fn deliver_test_indication<User, UserError>(&self, test_indication: &TestIndication<Parameters>, user: &mut User) -> Result<(), TestServiceProviderError<Infallible, UserError>>
     where
-        User: SyncSender<TestIndication<Parameters>, Error = UserError>,
-    {
-        if !self.service_access_point_addresses.contains(&test_indication.test_service_access_point_address) {
-            return Err(TestServiceProviderError::UnmanagedServiceAccessPointAddress);
-        }
-
-        match user.send(test_indication) {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(TestServiceProviderError::UserError(user_error)),
-        }
-    }
-
-    /// CCSDS 855.0-M-1 - 3.2.3 TEST.indication
-    pub async fn deliver_test_indication_async<User, UserError>(&self, test_indication: &TestIndication<Parameters>, user: &mut User) -> Result<(), TestServiceProviderError<Infallible, UserError>>
-    where
-        User: AsyncSender<TestIndication<Parameters>, Error = UserError>,
+        User: Sender<TestIndication<Parameters>, Error = UserError>,
     {
         if !self.service_access_point_addresses.contains(&test_indication.test_service_access_point_address) {
             return Err(TestServiceProviderError::UnmanagedServiceAccessPointAddress);
@@ -58,26 +42,10 @@ where
     }
 }
 
-impl<'c, Parameters, Sender, SenderError> SyncSender<TestRequest<Parameters>> for TestServiceProvider<'c, Parameters, Sender>
+impl<'c, Parameters, LowerLayer, SenderError> Sender<TestRequest<Parameters>> for TestServiceProvider<'c, Parameters, LowerLayer>
 where
     Parameters: TestServiceParameters,
-    Sender: SyncSender<TestRequest<Parameters>, Error = SenderError>,
-{
-    type Error = TestServiceProviderError<SenderError>;
-
-    /// CCSDS 855.0-M-1 - 3.2.2.4 Effect on Receipt
-    fn send(&mut self, test_request: &TestRequest<Parameters>) -> Result<(), Self::Error> {
-        match self.sender.send(test_request) {
-            Ok(()) => Ok(()),
-            Err(sender_error) => Err(TestServiceProviderError::SenderError(sender_error)),
-        }
-    }
-}
-
-impl<'c, Parameters, Sender, SenderError> AsyncSender<TestRequest<Parameters>> for TestServiceProvider<'c, Parameters, Sender>
-where
-    Parameters: TestServiceParameters,
-    Sender: AsyncSender<TestRequest<Parameters>, Error = SenderError>,
+    LowerLayer: Sender<TestRequest<Parameters>, Error = SenderError>,
 {
     type Error = TestServiceProviderError<SenderError>;
 
@@ -99,8 +67,7 @@ mod test {
     use core::task::Poll;
     use core::task::Waker;
 
-    use ccsds_io_rs::async_sender::AsyncSender;
-    use ccsds_io_rs::sync_sender::SyncSender;
+    use ccsds_io_rs::sender::Sender;
 
     use crate::service::test_service::GoNoGo;
     use crate::service::test_service::TestServiceProviderError;
@@ -142,23 +109,13 @@ mod test {
         }
     }
 
-    impl SyncSender<TestRequest<TestParameters>> for Loopback {
+    impl Sender<TestRequest<TestParameters>> for Loopback {
         type Error = Infallible;
 
-        fn send(&mut self, test_request: &TestRequest<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, test_request: &TestRequest<TestParameters>) -> Result<(), Self::Error> {
             self.test_request = Some((test_request.test_service_access_point_address, test_request.test_address));
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<TestRequest<TestParameters>> for Loopback {
-        type Error = Infallible;
-
-        fn send(&mut self, test_request: &TestRequest<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, test_request);
-
-            async move { result }
         }
     }
 
@@ -169,25 +126,15 @@ mod test {
         additional_test_status: Option<u8>,
     }
 
-    impl SyncSender<TestIndication<TestParameters>> for RecordingUser {
+    impl Sender<TestIndication<TestParameters>> for RecordingUser {
         type Error = Infallible;
 
-        fn send(&mut self, test_indication: &TestIndication<TestParameters>) -> Result<(), Self::Error> {
+        async fn send(&mut self, test_indication: &TestIndication<TestParameters>) -> Result<(), Self::Error> {
             self.test_address = Some(test_indication.test_address);
             self.go_no_go = Some(test_indication.test_status.go_no_go);
             self.additional_test_status = test_indication.test_status.additional_test_status;
 
             Ok(())
-        }
-    }
-
-    impl AsyncSender<TestIndication<TestParameters>> for RecordingUser {
-        type Error = Infallible;
-
-        fn send(&mut self, test_indication: &TestIndication<TestParameters>) -> impl Future<Output = Result<(), Self::Error>> {
-            let result = SyncSender::send(self, test_indication);
-
-            async move { result }
         }
     }
 
@@ -203,23 +150,23 @@ mod test {
     }
 
     #[test]
-    fn verifies_test_address_end_to_end_synchronously() {
+    fn verifies_test_address_end_to_end() {
         let mut provider = TestServiceProvider::<TestParameters, Loopback>::new(&SERVICE_ACCESS_POINT_ADDRESSES, Loopback::default());
         let mut user = RecordingUser::default();
 
-        assert_eq!(SyncSender::send(&mut provider, &TestRequest::<TestParameters> { test_service_access_point_address: 0x01, test_address: REACHABLE_TEST_ADDRESS }), Ok(()));
-        assert_eq!(provider.deliver_test_indication_sync(&provider.sender.test_indication(), &mut user), Ok(()));
+        assert_eq!(block_on(provider.send(&TestRequest::<TestParameters> { test_service_access_point_address: 0x01, test_address: REACHABLE_TEST_ADDRESS })), Ok(()));
+        assert_eq!(block_on(provider.deliver_test_indication(&provider.sender.test_indication(), &mut user)), Ok(()));
         assert_eq!(user.test_address, Some(REACHABLE_TEST_ADDRESS));
         assert_eq!(user.go_no_go, Some(GoNoGo::Go));
     }
 
     #[test]
-    fn verifies_test_address_end_to_end_asynchronously() {
+    fn reports_unreachable_test_address_end_to_end() {
         let mut provider = TestServiceProvider::<TestParameters, Loopback>::new(&SERVICE_ACCESS_POINT_ADDRESSES, Loopback::default());
         let mut user = RecordingUser::default();
 
-        assert_eq!(block_on(AsyncSender::send(&mut provider, &TestRequest::<TestParameters> { test_service_access_point_address: 0x01, test_address: 0x0020 })), Ok(()));
-        assert_eq!(block_on(provider.deliver_test_indication_async(&provider.sender.test_indication(), &mut user)), Ok(()));
+        assert_eq!(block_on(provider.send(&TestRequest::<TestParameters> { test_service_access_point_address: 0x01, test_address: 0x0020 })), Ok(()));
+        assert_eq!(block_on(provider.deliver_test_indication(&provider.sender.test_indication(), &mut user)), Ok(()));
         assert_eq!(user.go_no_go, Some(GoNoGo::NoGo));
     }
 
@@ -236,7 +183,7 @@ mod test {
             },
         };
 
-        assert_eq!(provider.deliver_test_indication_sync(&test_indication, &mut user), Ok(()));
+        assert_eq!(block_on(provider.deliver_test_indication(&test_indication, &mut user)), Ok(()));
         assert_eq!(user.additional_test_status, Some(0x05));
     }
 
@@ -245,8 +192,8 @@ mod test {
         let mut provider = TestServiceProvider::<TestParameters, Loopback>::new(&SERVICE_ACCESS_POINT_ADDRESSES, Loopback::default());
         let mut user = RecordingUser::default();
 
-        assert_eq!(SyncSender::send(&mut provider, &TestRequest::<TestParameters> { test_service_access_point_address: 0x02, test_address: REACHABLE_TEST_ADDRESS }), Ok(()));
-        assert_eq!(provider.deliver_test_indication_sync(&provider.sender.test_indication(), &mut user), Err(TestServiceProviderError::UnmanagedServiceAccessPointAddress));
+        assert_eq!(block_on(provider.send(&TestRequest::<TestParameters> { test_service_access_point_address: 0x02, test_address: REACHABLE_TEST_ADDRESS })), Ok(()));
+        assert_eq!(block_on(provider.deliver_test_indication(&provider.sender.test_indication(), &mut user)), Err(TestServiceProviderError::UnmanagedServiceAccessPointAddress));
         assert_eq!(user.go_no_go, None);
     }
 }
