@@ -1,5 +1,7 @@
 pub mod asynchronous_message_service;
+pub mod configuration_server;
 pub mod module;
+pub mod registrar;
 pub mod transport_service;
 
 #[cfg(test)]
@@ -13,7 +15,22 @@ pub(crate) mod test {
 
     use ccsds_io_rs::sender::Sender;
 
+    use crate::function::MetaAmsConfiguration;
+    use crate::function::MetaAmsIndication;
+    use crate::function::Outbox;
+    use crate::function::Transmission;
+    use crate::function::configuration_server_state::NotedCellRegistrar;
+    use crate::function::receive_meta_ams_protocol_data_unit;
+    use crate::function::configuration_server_state::configuration_server_state::ConfigurationServerState;
+    use crate::function::meta_ams_module_state::RegistrationState;
+    use crate::function::meta_ams_module_state::meta_ams_module_state::MetaAmsModuleState;
     use crate::function::module_state::NotedAssertion;
+    use crate::function::registrar_state::NotedRegistrar;
+    use crate::function::registrar_state::RegisteredModule;
+    use crate::function::registrar_state::RegistrarStatus;
+    use crate::function::registrar_state::registrar_state::RegistrarState;
+    use crate::function::test::BEST_EFFORT;
+    use crate::function::test::VENTURE_NUMBER;
     use crate::function::module_state::NotedModule;
     use crate::function::module_state::PendingQuery;
     use crate::function::module_state::module_state::ModuleState;
@@ -21,21 +38,49 @@ pub(crate) mod test {
     use crate::function::test::TestManagementInformationBase;
     use crate::function::test::noted_assertion;
     use crate::function::test::noted_module;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
+    use crate::service::asynchronous_message_service::DeliveryPointSpecification;
     use crate::service::asynchronous_message_service::FaultExpression;
+    use crate::service::asynchronous_message_service::assert_invitation_indication::AssertInvitationIndication;
+    use crate::service::asynchronous_message_service::assert_subscription_indication::AssertSubscriptionIndication;
+    use crate::service::asynchronous_message_service::assert_subscription_request::AssertSubscriptionRequest;
+    use crate::service::asynchronous_message_service::cancel_invitation_indication::CancelInvitationIndication;
+    use crate::service::asynchronous_message_service::cancel_subscription_indication::CancelSubscriptionIndication;
+    use crate::service::asynchronous_message_service::cancel_subscription_request::CancelSubscriptionRequest;
     use crate::service::asynchronous_message_service::fault_indication::FaultIndication;
     use crate::service::asynchronous_message_service::message_indication::MessageIndication;
+    use crate::service::asynchronous_message_service::module_is_dead_indication::ModuleIsDeadIndication;
     use crate::service::asynchronous_message_service::publish_request::PublishRequest;
     use crate::service::asynchronous_message_service::query_indication::QueryIndication;
     use crate::service::asynchronous_message_service::query_request::QueryRequest;
+    use crate::service::asynchronous_message_service::register_indication::RegisterIndication;
+    use crate::service::asynchronous_message_service::register_request::RegisterRequest;
     use crate::service::asynchronous_message_service::reply_indication::ReplyIndication;
     use crate::service::asynchronous_message_service::reply_request::ReplyRequest;
     use crate::service::asynchronous_message_service::send_request::SendRequest;
+    use crate::service::asynchronous_message_service::unregister_indication::UnregisterIndication;
+    use crate::service::asynchronous_message_service::unregister_request::UnregisterRequest;
+    use crate::service::configuration_server::configuration_server::ConfigurationServer;
     use crate::service::module::Clock;
     use crate::service::module::module::Module;
+    use crate::service::registrar::registrar::Registrar;
     use crate::service::transport_service::TransportIndication;
     use crate::service::transport_service::TransportRequest;
 
     pub(crate) const TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM: usize = 128;
+    pub(crate) const META_AMS_PROTOCOL_DATA_UNIT_LENGTH_MAXIMUM: usize = 256;
+    pub(crate) const OUTBOX_LENGTH: usize = 1024;
+    pub(crate) const TIME_CODE_PREAMBLE_FIELD: [u8; 1] = [0b0001_1101];
+    pub(crate) const CONFIGURATION_SERVER_ADDRESS: u32 = 10;
+    pub(crate) const REGISTRAR_ADDRESS: u32 = 20;
+    pub(crate) const REGISTRAR_ENDPOINT_NAME: &[u8] = b"host:20";
+
+    pub(crate) fn meta_ams_configuration(checksum_flag: bool) -> MetaAmsConfiguration<'static> {
+        MetaAmsConfiguration {
+            checksum_flag,
+            time_code_preamble_field: &TIME_CODE_PREAMBLE_FIELD,
+        }
+    }
 
     pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
         let mut future = pin!(future);
@@ -104,8 +149,95 @@ pub(crate) mod test {
         }
     }
 
+    pub(crate) struct QueuedMessage {
+        pub(crate) destination: u32,
+        pub(crate) source: u32,
+        pub(crate) meta_ams_protocol_data_unit: [u8; META_AMS_PROTOCOL_DATA_UNIT_LENGTH_MAXIMUM],
+        pub(crate) length: usize,
+    }
+
+    impl QueuedMessage {
+        pub(crate) fn meta_ams_protocol_data_unit_type(&self) -> MetaAmsProtocolDataUnitType {
+            receive_meta_ams_protocol_data_unit(&TestManagementInformationBase, &self.meta_ams_protocol_data_unit[..self.length]).unwrap().meta_ams_header.meta_ams_protocol_data_unit_type
+        }
+    }
+
+    pub(crate) struct QueueLowerLayer {
+        pub(crate) source: u32,
+        pub(crate) messages: [Option<QueuedMessage>; 16],
+        pub(crate) failing: bool,
+    }
+
+    impl QueueLowerLayer {
+        pub(crate) fn new(source: u32) -> Self {
+            Self {
+                source,
+                messages: [const { None }; 16],
+                failing: false,
+            }
+        }
+
+        pub(crate) fn count(&self) -> usize {
+            self.messages.iter().flatten().count()
+        }
+
+        pub(crate) fn message(&self, index: usize) -> &QueuedMessage {
+            self.messages.iter().flatten().nth(index).unwrap()
+        }
+    }
+
+    impl<'p> Sender<TransportRequest<'p, u32>> for QueueLowerLayer {
+        type Error = ();
+
+        async fn send(&mut self, transport_request: &TransportRequest<'p, u32>) -> Result<(), Self::Error> {
+            if self.failing {
+                return Err(());
+            }
+
+            let length = transport_request.transport_service_data_unit.len();
+            let mut meta_ams_protocol_data_unit = [0u8; META_AMS_PROTOCOL_DATA_UNIT_LENGTH_MAXIMUM];
+
+            meta_ams_protocol_data_unit[..length].copy_from_slice(transport_request.transport_service_data_unit);
+
+            let entry = self.messages.iter_mut().find(|entry| entry.is_none()).unwrap();
+
+            *entry = Some(QueuedMessage {
+                destination: transport_request.destination_transport_service_address,
+                source: self.source,
+                meta_ams_protocol_data_unit,
+                length,
+            });
+
+            Ok(())
+        }
+    }
+
+    #[derive(Default)]
+    pub(crate) struct RecordingMetaAmsUser {
+        pub(crate) indications: [Option<MetaAmsIndication>; 8],
+        pub(crate) count: usize,
+    }
+
+    impl Sender<MetaAmsIndication> for RecordingMetaAmsUser {
+        type Error = ();
+
+        async fn send(&mut self, meta_ams_indication: &MetaAmsIndication) -> Result<(), Self::Error> {
+            self.indications[self.count] = Some(*meta_ams_indication);
+            self.count += 1;
+
+            Ok(())
+        }
+    }
+
     #[derive(Default)]
     pub(crate) struct RecordingUser {
+        pub(crate) register_count: usize,
+        pub(crate) unregister_count: usize,
+        pub(crate) assert_subscription_count: usize,
+        pub(crate) cancel_subscription_count: usize,
+        pub(crate) assert_invitation_count: usize,
+        pub(crate) cancel_invitation_count: usize,
+        pub(crate) module_is_dead_count: usize,
         pub(crate) faults: [Option<FaultExpression>; 4],
         pub(crate) fault_count: usize,
         pub(crate) message_count: usize,
@@ -136,6 +268,76 @@ pub(crate) mod test {
         async fn send(&mut self, fault_indication: &FaultIndication) -> Result<(), Self::Error> {
             self.faults[self.fault_count] = Some(fault_indication.fault_expression);
             self.fault_count += 1;
+
+            Ok(())
+        }
+    }
+
+    impl Sender<RegisterIndication> for RecordingUser {
+        type Error = ();
+
+        async fn send(&mut self, _register_indication: &RegisterIndication) -> Result<(), Self::Error> {
+            self.register_count += 1;
+
+            Ok(())
+        }
+    }
+
+    impl Sender<UnregisterIndication> for RecordingUser {
+        type Error = ();
+
+        async fn send(&mut self, _unregister_indication: &UnregisterIndication) -> Result<(), Self::Error> {
+            self.unregister_count += 1;
+
+            Ok(())
+        }
+    }
+
+    impl Sender<AssertSubscriptionIndication> for RecordingUser {
+        type Error = ();
+
+        async fn send(&mut self, _assert_subscription_indication: &AssertSubscriptionIndication) -> Result<(), Self::Error> {
+            self.assert_subscription_count += 1;
+
+            Ok(())
+        }
+    }
+
+    impl Sender<CancelSubscriptionIndication> for RecordingUser {
+        type Error = ();
+
+        async fn send(&mut self, _cancel_subscription_indication: &CancelSubscriptionIndication) -> Result<(), Self::Error> {
+            self.cancel_subscription_count += 1;
+
+            Ok(())
+        }
+    }
+
+    impl Sender<AssertInvitationIndication> for RecordingUser {
+        type Error = ();
+
+        async fn send(&mut self, _assert_invitation_indication: &AssertInvitationIndication) -> Result<(), Self::Error> {
+            self.assert_invitation_count += 1;
+
+            Ok(())
+        }
+    }
+
+    impl Sender<CancelInvitationIndication> for RecordingUser {
+        type Error = ();
+
+        async fn send(&mut self, _cancel_invitation_indication: &CancelInvitationIndication) -> Result<(), Self::Error> {
+            self.cancel_invitation_count += 1;
+
+            Ok(())
+        }
+    }
+
+    impl Sender<ModuleIsDeadIndication> for RecordingUser {
+        type Error = ();
+
+        async fn send(&mut self, _module_is_dead_indication: &ModuleIsDeadIndication) -> Result<(), Self::Error> {
+            self.module_is_dead_count += 1;
 
             Ok(())
         }
@@ -182,7 +384,15 @@ pub(crate) mod test {
         pub(crate) transmission_buffer: [u8; TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM],
         pub(crate) envelope_buffer: [u8; TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM],
         pub(crate) reception_buffer: [u8; TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM],
+        pub(crate) contact_summary: [u8; 128],
+        pub(crate) outbox_buffer: [u8; OUTBOX_LENGTH],
+        pub(crate) transmissions: [Option<Transmission<u32>>; 8],
+        pub(crate) indications: [Option<MetaAmsIndication>; 16],
     }
+
+    pub(crate) type TestModule<'s> = Module<'s, TestManagementInformationBase, TestClock, u32, RecordingLowerLayer, QueueLowerLayer, RecordingUser>;
+    pub(crate) type TestRegistrar<'s> = Registrar<'s, TestManagementInformationBase, TestClock, u32, QueueLowerLayer, RecordingMetaAmsUser>;
+    pub(crate) type TestConfigurationServer<'s> = ConfigurationServer<'s, TestManagementInformationBase, TestClock, u32, QueueLowerLayer, RecordingMetaAmsUser>;
 
     impl Pools {
         pub(crate) fn new() -> Self {
@@ -194,13 +404,135 @@ pub(crate) mod test {
                 transmission_buffer: [0u8; TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM],
                 envelope_buffer: [0u8; TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM],
                 reception_buffer: [0u8; TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM],
+                contact_summary: [0u8; 128],
+                outbox_buffer: [0u8; OUTBOX_LENGTH],
+                transmissions: [const { None }; 8],
+                indications: [None; 16],
             }
         }
 
-        pub(crate) fn module(&mut self, module_number: u8, checksum_flag: bool) -> Module<'_, TestManagementInformationBase, TestClock, u32, RecordingLowerLayer, RecordingUser> {
+        pub(crate) fn module(&mut self, module_number: u8, checksum_flag: bool) -> TestModule<'_> {
             let module_state = ModuleState::new(0, module_number, 3, &mut self.noted_modules, &mut self.noted_subscriptions, &mut self.noted_invitations, &mut self.pending_queries);
+            let meta_ams_module_state = MetaAmsModuleState::new(&mut self.contact_summary);
+            let outbox = Outbox::new(&mut self.outbox_buffer, &mut self.transmissions, &mut self.indications);
+            let meta_ams_address = 20 + u32::from(module_number);
 
-            Module::new(TestManagementInformationBase, TestClock { now: Duration::ZERO }, module_state, checksum_flag, RecordingLowerLayer::new(), RecordingUser::default(), &mut self.transmission_buffer, &mut self.envelope_buffer, &mut self.reception_buffer)
+            Module::new(TestManagementInformationBase, TestClock { now: Duration::ZERO }, module_state, meta_ams_module_state, meta_ams_configuration(checksum_flag), RecordingLowerLayer::new(), QueueLowerLayer::new(meta_ams_address), RecordingUser::default(), outbox, &mut self.transmission_buffer, &mut self.envelope_buffer, &mut self.reception_buffer)
+        }
+    }
+
+    pub(crate) struct RegistrarPools {
+        pub(crate) registered_modules: [Option<RegisteredModule<u32>>; 4],
+        pub(crate) noted_registrars: [Option<NotedRegistrar<u32>>; 2],
+        pub(crate) outbox_buffer: [u8; OUTBOX_LENGTH],
+        pub(crate) transmissions: [Option<Transmission<u32>>; 8],
+        pub(crate) indications: [Option<MetaAmsIndication>; 8],
+    }
+
+    impl RegistrarPools {
+        pub(crate) fn new() -> Self {
+            Self {
+                registered_modules: [const { None }; 4],
+                noted_registrars: [const { None }; 2],
+                outbox_buffer: [0u8; OUTBOX_LENGTH],
+                transmissions: [const { None }; 8],
+                indications: [None; 8],
+            }
+        }
+
+        pub(crate) fn registrar(&mut self, unit_number: u16) -> TestRegistrar<'_> {
+            let registrar_state = RegistrarState::new(VENTURE_NUMBER, unit_number, REGISTRAR_ENDPOINT_NAME, &mut self.registered_modules, &mut self.noted_registrars, Duration::ZERO);
+            let outbox = Outbox::new(&mut self.outbox_buffer, &mut self.transmissions, &mut self.indications);
+
+            Registrar::new(TestManagementInformationBase, TestClock { now: Duration::ZERO }, registrar_state, meta_ams_configuration(true), outbox, QueueLowerLayer::new(REGISTRAR_ADDRESS), RecordingMetaAmsUser::default())
+        }
+    }
+
+    pub(crate) struct ConfigurationServerPools {
+        pub(crate) noted_registrars: [Option<NotedCellRegistrar<u32>>; 2],
+        pub(crate) outbox_buffer: [u8; OUTBOX_LENGTH],
+        pub(crate) transmissions: [Option<Transmission<u32>>; 8],
+        pub(crate) indications: [Option<MetaAmsIndication>; 8],
+    }
+
+    impl ConfigurationServerPools {
+        pub(crate) fn new() -> Self {
+            Self {
+                noted_registrars: [const { None }; 2],
+                outbox_buffer: [0u8; OUTBOX_LENGTH],
+                transmissions: [const { None }; 8],
+                indications: [None; 8],
+            }
+        }
+
+        pub(crate) fn configuration_server(&mut self) -> TestConfigurationServer<'_> {
+            let configuration_server_state = ConfigurationServerState::new(0, &mut self.noted_registrars, Duration::ZERO);
+            let outbox = Outbox::new(&mut self.outbox_buffer, &mut self.transmissions, &mut self.indications);
+
+            ConfigurationServer::new(TestManagementInformationBase, TestClock { now: Duration::ZERO }, configuration_server_state, meta_ams_configuration(true), outbox, QueueLowerLayer::new(CONFIGURATION_SERVER_ADDRESS), RecordingMetaAmsUser::default())
+        }
+    }
+
+    pub(crate) struct Network<'n, 's> {
+        pub(crate) configuration_server: &'n mut TestConfigurationServer<'s>,
+        pub(crate) registrar: &'n mut TestRegistrar<'s>,
+        pub(crate) modules: [&'n mut TestModule<'s>; 2],
+    }
+
+    impl Network<'_, '_> {
+        pub(crate) fn set_time(&mut self, now: Duration) {
+            self.configuration_server.clock.now = now;
+            self.registrar.clock.now = now;
+
+            for module in self.modules.iter_mut() {
+                module.clock.now = now;
+            }
+        }
+
+        pub(crate) fn poll(&mut self) {
+            assert_eq!(block_on(self.configuration_server.poll()), Ok(()));
+            assert_eq!(block_on(self.registrar.poll()), Ok(()));
+
+            for module in self.modules.iter_mut() {
+                assert_eq!(block_on(module.poll()), Ok(()));
+            }
+        }
+
+        fn take(&mut self) -> Option<QueuedMessage> {
+            let [first_module, second_module] = &mut self.modules;
+            let lower_layers = [&mut self.configuration_server.lower_layer, &mut self.registrar.lower_layer, &mut first_module.meta_ams_lower_layer, &mut second_module.meta_ams_lower_layer];
+
+            for lower_layer in lower_layers {
+                if let Some(index) = lower_layer.messages.iter().position(|entry| entry.is_some()) {
+                    let message = lower_layer.messages[index].take();
+
+                    lower_layer.messages[index..].rotate_left(1);
+
+                    return message;
+                }
+            }
+
+            None
+        }
+
+        pub(crate) fn deliver(&mut self) -> usize {
+            let mut delivered = 0;
+
+            while let Some(message) = self.take() {
+                let transport_indication = TransportIndication::new(&message.meta_ams_protocol_data_unit[..message.length], message.source, 0);
+
+                match message.destination {
+                    CONFIGURATION_SERVER_ADDRESS => assert_eq!(block_on(self.configuration_server.transport_indication(&transport_indication)), Ok(())),
+                    REGISTRAR_ADDRESS => assert_eq!(block_on(self.registrar.transport_indication(&transport_indication)), Ok(())),
+                    21 => assert_eq!(block_on(self.modules[0].meta_ams_transport_indication(&transport_indication)), Ok(())),
+                    22 => assert_eq!(block_on(self.modules[1].meta_ams_transport_indication(&transport_indication)), Ok(())),
+                    _ => {},
+                }
+
+                delivered += 1;
+            }
+
+            delivered
         }
     }
 
@@ -265,5 +597,109 @@ pub(crate) mod test {
         assert!(!first_module.module_state.is_pending_query(11));
         assert_eq!(first_module.user.fault_count, 0);
         assert_eq!(second_module.user.fault_count, 0);
+    }
+
+    #[test]
+    fn registers_modules_and_exchanges_meta_ams_messages() {
+        let mut configuration_server_pools = ConfigurationServerPools::new();
+        let mut registrar_pools = RegistrarPools::new();
+        let mut first_pools = Pools::new();
+        let mut second_pools = Pools::new();
+        let mut configuration_server = configuration_server_pools.configuration_server();
+        let mut registrar = registrar_pools.registrar(0);
+        let mut first_module = first_pools.module(1, true);
+        let mut second_module = second_pools.module(2, true);
+        let mut network = Network {
+            configuration_server: &mut configuration_server,
+            registrar: &mut registrar,
+            modules: [&mut first_module, &mut second_module],
+        };
+
+        network.poll();
+        network.deliver();
+
+        assert_eq!(network.registrar.registrar_state.status, RegistrarStatus::Running);
+        assert_eq!(network.registrar.registrar_state.configuration_server_address, Some(CONFIGURATION_SERVER_ADDRESS));
+        assert_eq!(network.configuration_server.configuration_server_state.noted_registrar_index(VENTURE_NUMBER, 0), Some(0));
+
+        network.set_time(Duration::from_secs(61));
+
+        let first_delivery_specification = [DeliveryPointSpecification { transport_service_name: b"udp", transport_service_endpoint_specification: b"@:31" }];
+        let second_delivery_specification = [DeliveryPointSpecification { transport_service_name: b"udp", transport_service_endpoint_specification: b"@:32" }];
+        let register_request = RegisterRequest::new(b"application", b"authority", 0, 3, Some(b"@:21"), Some(&first_delivery_specification)).unwrap();
+
+        assert_eq!(block_on(network.modules[0].send(&register_request)), Ok(()));
+
+        network.deliver();
+
+        assert_eq!(network.modules[0].meta_ams_module_state.registration_state, RegistrationState::Registered);
+        assert_eq!(network.modules[0].module_state.module_number, 1);
+        assert_eq!(network.modules[0].meta_ams_module_state.registrar_address, Some(REGISTRAR_ADDRESS));
+        assert_eq!(network.modules[0].user.assert_invitation_count, 1);
+
+        let register_request = RegisterRequest::new(b"application", b"authority", 0, 3, Some(b"@:22"), Some(&second_delivery_specification)).unwrap();
+
+        assert_eq!(block_on(network.modules[1].send(&register_request)), Ok(()));
+
+        network.deliver();
+
+        assert_eq!(network.modules[1].meta_ams_module_state.registration_state, RegistrationState::Registered);
+        assert_eq!(network.modules[1].module_state.module_number, 2);
+        assert_eq!(network.modules[0].user.register_count, 1);
+        assert_eq!(network.modules[1].user.register_count, 1);
+        assert_eq!(network.modules[0].user.assert_invitation_count, 2);
+        assert_eq!(network.modules[1].user.assert_invitation_count, 2);
+        assert_eq!(network.modules[0].module_state.noted_module_index(0, 2), Some(0));
+        assert_eq!(network.modules[1].module_state.noted_module_index(0, 1), Some(0));
+
+        let assert_subscription_request = AssertSubscriptionRequest::new(5, BEST_EFFORT, None, None, LOCAL_CONTINUUM_NUMBER, 0, 0).unwrap();
+
+        assert_eq!(block_on(network.modules[1].send(&assert_subscription_request)), Ok(()));
+
+        network.deliver();
+
+        assert_eq!(network.modules[0].user.assert_subscription_count, 1);
+        assert_eq!(network.modules[1].user.assert_subscription_count, 1);
+
+        let publish_request = PublishRequest::new(5, None, None, 1, Some(&[4]), None).unwrap();
+
+        assert_eq!(block_on(network.modules[0].send(&publish_request)), Ok(()));
+        assert_eq!(network.modules[0].lower_layer.count, 1);
+        assert_eq!(network.modules[0].lower_layer.addresses[0], 32);
+
+        let [first_module, second_module] = &mut network.modules;
+        let transport_indication = TransportIndication::new(first_module.lower_layer.transport_service_data_unit(0), 31u32, 0);
+
+        assert_eq!(block_on(second_module.transport_indication(&transport_indication)), Ok(()));
+        assert_eq!(network.modules[1].user.message_count, 1);
+        assert_eq!(network.modules[1].user.source_module_number, 1);
+
+        let cancel_subscription_request = CancelSubscriptionRequest::new(5, LOCAL_CONTINUUM_NUMBER, 0, 0).unwrap();
+
+        assert_eq!(block_on(network.modules[1].send(&cancel_subscription_request)), Ok(()));
+
+        network.deliver();
+
+        assert_eq!(network.modules[0].user.cancel_subscription_count, 1);
+        assert_eq!(block_on(network.modules[1].send(&cancel_subscription_request)), Ok(()));
+        assert_eq!(network.modules[1].user.faults[0], Some(FaultExpression::RedundantCancellation));
+
+        network.set_time(Duration::from_secs(81));
+        network.poll();
+
+        assert!(network.deliver() > 0);
+        assert_eq!(network.modules[0].module_state.noted_module_index(0, 2), Some(0));
+        assert_eq!(network.modules[0].user.fault_count, 0);
+
+        assert_eq!(block_on(network.modules[1].send(&UnregisterRequest::new(2))), Ok(()));
+        assert_eq!(network.modules[1].meta_ams_module_state.registration_state, RegistrationState::Stopped);
+
+        network.deliver();
+
+        assert_eq!(network.modules[0].user.unregister_count, 1);
+        assert_eq!(network.modules[0].user.cancel_invitation_count, 1);
+        assert_eq!(network.modules[0].module_state.noted_module_index(0, 2), None);
+        assert_eq!(network.registrar.registrar_state.registered_module_index(2), None);
+        assert_eq!(network.registrar.registrar_state.registered_module_index(1), Some(0));
     }
 }

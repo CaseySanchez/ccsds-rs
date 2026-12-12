@@ -1,5 +1,21 @@
 pub mod management_information_base;
 pub mod module_state;
+pub mod meta_ams_module_state;
+pub mod registrar_state;
+pub mod configuration_server_state;
+pub mod configuration_server_interrogation_procedure;
+pub mod configuration_server_initialization_procedure;
+pub mod registrar_initialization_procedure;
+pub mod registrar_location_procedure;
+pub mod module_registration_procedure;
+pub mod unregistration_procedure;
+pub mod heartbeat_procedure;
+pub mod reconnection_procedure;
+pub mod resynchronization_procedure;
+pub mod subscription_assertion_procedure;
+pub mod subscription_cancellation_procedure;
+pub mod invitation_assertion_procedure;
+pub mod invitation_cancellation_procedure;
 pub mod message_transmission_procedure;
 pub mod publish_procedure;
 pub mod remote_ams_private_message_transmission_procedure;
@@ -9,8 +25,32 @@ pub mod reply_procedure;
 pub mod announce_procedure;
 pub mod receive_procedure;
 
+use core::time::Duration;
+
+use ccsds_time_code_rs::ccsds_unsegmented_time_code::CcsdsUnsegmentedTimeCodeError;
+use ccsds_time_code_rs::ccsds_unsegmented_time_code::time_code_preamble_field::time_code_preamble_field::TimeCodePreambleField;
+
+use crate::function::management_information_base::CommonManagementInformationBase;
 use crate::function::management_information_base::ModuleManagementInformationBase;
 use crate::function::module_state::NotedAssertion;
+use crate::function::meta_ams_module_state::meta_ams_module_state::MetaAmsModuleState;
+use crate::function::module_state::ModuleStateError;
+use crate::function::module_state::NUMBER_OF_DELIVERY_VECTORS;
+use crate::function::module_state::NotedModule;
+use crate::function::registrar_state::registrar_state::RegistrarState;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::ModuleIdentifier;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::INVITATION_ASSERTION_STRUCTURE_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::MODULE_NUMBER_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::NUMBER_OF_ASSERTION_STRUCTURES_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::NUMBER_OF_MODULE_STATUS_STRUCTURES_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::ROLE_NUMBER_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::UNIT_NUMBER_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::contact_summary::ContactSummary;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::delivery_point_name::DeliveryPointName;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::invitation_assertion_structure_mut::InvitationAssertionStructureMut;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::subscription_assertion_structure_mut::SubscriptionAssertionStructureMut;
+use crate::service::asynchronous_message_service::AsynchronousMessageServiceError;
 use crate::function::module_state::module_state::ModuleState;
 use crate::protocol_data_unit::application_ams_message::ApplicationAmsMessageError;
 use crate::protocol_data_unit::application_ams_message::CHECKSUM_LENGTH;
@@ -20,6 +60,24 @@ use crate::protocol_data_unit::application_ams_message::application_ams_message_
 use crate::protocol_data_unit::application_ams_message::application_ams_message_header::RESERVED;
 use crate::protocol_data_unit::application_ams_message::application_ams_message_header::VERSION_NUMBER_APPLICATION_AMS;
 use crate::protocol_data_unit::application_ams_message::application_ams_message_mut::ApplicationAmsMessageMut;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::MetaAmsProtocolDataUnitError;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit::MetaAmsProtocolDataUnit;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::LENGTH_OF_SUPPLEMENTARY_DATA_MAXIMUM;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitHeaderError;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::TIME_TAG_START;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::VERSION_NUMBER_META_AMS;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitHeader;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_mut::MetaAmsProtocolDataUnitMut;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::SupplementaryDataError;
+use crate::service::asynchronous_message_service::assert_invitation_indication::AssertInvitationIndication;
+use crate::service::asynchronous_message_service::assert_subscription_indication::AssertSubscriptionIndication;
+use crate::service::asynchronous_message_service::cancel_invitation_indication::CancelInvitationIndication;
+use crate::service::asynchronous_message_service::cancel_subscription_indication::CancelSubscriptionIndication;
+use crate::service::asynchronous_message_service::fault_indication::FaultIndication;
+use crate::service::asynchronous_message_service::module_is_dead_indication::ModuleIsDeadIndication;
+use crate::service::asynchronous_message_service::register_indication::RegisterIndication;
+use crate::service::asynchronous_message_service::unregister_indication::UnregisterIndication;
 use crate::service::asynchronous_message_service::CONTINUUM_NUMBER_ALL_CONTINUA;
 use crate::service::asynchronous_message_service::FaultExpression;
 use crate::service::asynchronous_message_service::ROLE_NUMBER_ALL_ROLES;
@@ -203,32 +261,1044 @@ pub(crate) fn construct_application_ams_message<ManagementInformationBase: Modul
     Ok(application_ams_message_end)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetaAmsProcedureError<ManagementInformationBaseError> {
+    InvalidLength,
+    OutboxFull,
+    PoolFull,
+    InvalidDigitalSignatureLength,
+    InvalidSupplementaryDataLength,
+    InvalidDeliverySpecification,
+    InvalidMetaAmsEndpointName,
+    UnknownVenture,
+    InvalidContinuumNumber,
+    Inauthentic,
+    ManagementInformationBaseError(ManagementInformationBaseError),
+    SupplementaryDataError(SupplementaryDataError),
+    MetaAmsProtocolDataUnitError(MetaAmsProtocolDataUnitError),
+    MetaAmsProtocolDataUnitHeaderError(MetaAmsProtocolDataUnitHeaderError),
+    ModuleStateError(ModuleStateError),
+    AsynchronousMessageServiceError(AsynchronousMessageServiceError),
+}
+
+/// CCSDS 735.1-B-1 - 3.1.1 Summary of Primitives
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetaAmsIndication {
+    RegisterIndication(RegisterIndication),
+    UnregisterIndication(UnregisterIndication),
+    AssertInvitationIndication(AssertInvitationIndication),
+    CancelInvitationIndication(CancelInvitationIndication),
+    AssertSubscriptionIndication(AssertSubscriptionIndication),
+    CancelSubscriptionIndication(CancelSubscriptionIndication),
+    FaultIndication(FaultIndication),
+    ModuleIsDeadIndication(ModuleIsDeadIndication),
+    CeaseOperations,
+    RestartRegistrar { venture_number: u8, unit_number: u16 },
+}
+
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transmission<Address> {
+    pub address: Address,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+pub struct Outbox<'o, Address> {
+    pub buffer: &'o mut [u8],
+    pub length: usize,
+    pub transmissions: &'o mut [Option<Transmission<Address>>],
+    pub indications: &'o mut [Option<MetaAmsIndication>],
+}
+
+impl<'o, Address> Outbox<'o, Address> {
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn new(buffer: &'o mut [u8], transmissions: &'o mut [Option<Transmission<Address>>], indications: &'o mut [Option<MetaAmsIndication>]) -> Self {
+        Self {
+            buffer,
+            length: 0,
+            transmissions,
+            indications,
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn clear(&mut self) {
+        self.length = 0;
+        self.transmissions.iter_mut().for_each(|transmission| *transmission = None);
+        self.indications.iter_mut().for_each(|indication| *indication = None);
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn message(&self, start: usize, end: usize) -> &[u8] {
+        match self.buffer.get(start..end) {
+            Some(message) => message,
+            None => &[],
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn store<ManagementInformationBaseError>(&mut self, message: &[u8]) -> Result<(usize, usize), MetaAmsProcedureError<ManagementInformationBaseError>> {
+        let message_start = self.length;
+        let message_end = message_start + message.len();
+
+        match self.buffer.get_mut(message_start..message_end) {
+            Some(field) => field.copy_from_slice(message),
+            None => return Err(MetaAmsProcedureError::OutboxFull),
+        }
+
+        self.length = message_end;
+
+        Ok((message_start, message_end))
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn transmit<ManagementInformationBaseError>(&mut self, address: Address, start: usize, end: usize) -> Result<(), MetaAmsProcedureError<ManagementInformationBaseError>> {
+        match self.transmissions.iter_mut().find(|transmission| transmission.is_none()) {
+            Some(transmission) => {
+                *transmission = Some(Transmission { address, start, end });
+
+                Ok(())
+            },
+            None => Err(MetaAmsProcedureError::OutboxFull),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn indicate<ManagementInformationBaseError>(&mut self, indication: MetaAmsIndication) -> Result<(), MetaAmsProcedureError<ManagementInformationBaseError>> {
+        match self.indications.iter_mut().find(|entry| entry.is_none()) {
+            Some(entry) => {
+                *entry = Some(indication);
+
+                Ok(())
+            },
+            None => Err(MetaAmsProcedureError::OutboxFull),
+        }
+    }
+}
+
+/// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MetaAmsConfiguration<'c> {
+    pub checksum_flag: bool,
+    pub time_code_preamble_field: &'c [u8],
+}
+
+/// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MetaAmsHeader {
+    pub meta_ams_protocol_data_unit_type: MetaAmsProtocolDataUnitType,
+    pub senders_venture_number: u8,
+    pub senders_unit_number: u16,
+    pub senders_role_number: u8,
+    pub reference: u32,
+}
+
+/// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MetaAmsMessage<'a> {
+    pub meta_ams_header: MetaAmsHeader,
+    pub supplementary_data: &'a [u8],
+    pub meta_ams_protocol_data_unit: &'a [u8],
+}
+
+/// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+pub(crate) fn construct_meta_ams_protocol_data_unit<ManagementInformationBase: CommonManagementInformationBase, SupplementaryData: FnOnce(&mut [u8]) -> Result<usize, SupplementaryDataError>>(management_information_base: &ManagementInformationBase, meta_ams_configuration: &MetaAmsConfiguration<'_>, meta_ams_header: &MetaAmsHeader, now: Duration, supplementary_data: SupplementaryData, buffer: &mut [u8]) -> Result<usize, MetaAmsProcedureError<ManagementInformationBase::Error>> {
+    let time_code_preamble_field_start = TIME_TAG_START;
+    let time_code_preamble_field_end = time_code_preamble_field_start + meta_ams_configuration.time_code_preamble_field.len();
+
+    match buffer.get_mut(time_code_preamble_field_start..time_code_preamble_field_end) {
+        Some(field) => field.copy_from_slice(meta_ams_configuration.time_code_preamble_field),
+        None => return Err(MetaAmsProcedureError::InvalidLength),
+    }
+
+    let time_code_preamble_field = match TimeCodePreambleField::new(meta_ams_configuration.time_code_preamble_field) {
+        Ok(time_code_preamble_field) => time_code_preamble_field,
+        Err(time_code_preamble_field_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitHeaderError(MetaAmsProtocolDataUnitHeaderError::CcsdsUnsegmentedTimeCodeError(CcsdsUnsegmentedTimeCodeError::TimeCodePreambleFieldError(time_code_preamble_field_error)))),
+    };
+
+    let basic_time_unit_start = time_code_preamble_field_end;
+    let basic_time_unit_end = basic_time_unit_start + time_code_preamble_field.basic_time_unit_length();
+    let fractional_time_unit_start = basic_time_unit_end;
+    let fractional_time_unit_end = fractional_time_unit_start + time_code_preamble_field.fractional_time_unit_length();
+
+    let time_specification_field = match buffer.get_mut(basic_time_unit_start..fractional_time_unit_end) {
+        Some(time_specification_field) => time_specification_field,
+        None => return Err(MetaAmsProcedureError::InvalidLength),
+    };
+
+    let (basic_time_unit, fractional_time_unit) = time_specification_field.split_at_mut(time_code_preamble_field.basic_time_unit_length());
+    let seconds = now.as_secs().to_be_bytes();
+
+    for (index, octet) in basic_time_unit.iter_mut().rev().enumerate() {
+        *octet = match seconds.len().checked_sub(index + 1) {
+            Some(seconds_index) => seconds[seconds_index],
+            None => 0,
+        };
+    }
+
+    let nanoseconds = u128::from(now.subsec_nanos());
+    let fractional_time_unit_bits = 8 * fractional_time_unit.len();
+    // $fraction = \lfloor nanoseconds \cdot 2^{bits} / 10^9 \rfloor$
+    let fraction = (nanoseconds << fractional_time_unit_bits) / 1_000_000_000;
+    let fraction = fraction.to_be_bytes();
+
+    for (index, octet) in fractional_time_unit.iter_mut().rev().enumerate() {
+        *octet = match fraction.len().checked_sub(index + 1) {
+            Some(fraction_index) => fraction[fraction_index],
+            None => 0,
+        };
+    }
+
+    let meta_ams_protocol_data_unit_header_end = fractional_time_unit_end;
+    let digital_signature_start = meta_ams_protocol_data_unit_header_end;
+
+    let length_of_digital_signature = match buffer.get_mut(digital_signature_start..) {
+        Some(field) => match management_information_base.digital_signature(field) {
+            Ok(length_of_digital_signature) => length_of_digital_signature,
+            Err(management_information_base_error) => return Err(MetaAmsProcedureError::ManagementInformationBaseError(management_information_base_error)),
+        },
+        None => return Err(MetaAmsProcedureError::InvalidLength),
+    };
+
+    let length_of_digital_signature = match u8::try_from(length_of_digital_signature) {
+        Ok(length_of_digital_signature) => length_of_digital_signature,
+        Err(_) => return Err(MetaAmsProcedureError::InvalidDigitalSignatureLength),
+    };
+
+    let supplementary_data_start = digital_signature_start + usize::from(length_of_digital_signature);
+
+    let length_of_supplementary_data = match buffer.get_mut(supplementary_data_start..) {
+        Some(field) => match supplementary_data(field) {
+            Ok(length_of_supplementary_data) => length_of_supplementary_data,
+            Err(supplementary_data_error) => return Err(MetaAmsProcedureError::SupplementaryDataError(supplementary_data_error)),
+        },
+        None => return Err(MetaAmsProcedureError::InvalidLength),
+    };
+
+    let length_of_supplementary_data = match u16::try_from(length_of_supplementary_data) {
+        Ok(length_of_supplementary_data) if length_of_supplementary_data <= LENGTH_OF_SUPPLEMENTARY_DATA_MAXIMUM => length_of_supplementary_data,
+        _ => return Err(MetaAmsProcedureError::InvalidSupplementaryDataLength),
+    };
+
+    let supplementary_data_end = supplementary_data_start + usize::from(length_of_supplementary_data);
+    let meta_ams_protocol_data_unit_end = if meta_ams_configuration.checksum_flag { supplementary_data_end + crate::protocol_data_unit::meta_ams_protocol_data_unit::CHECKSUM_LENGTH } else { supplementary_data_end };
+
+    let meta_ams_protocol_data_unit_buffer = match buffer.get_mut(..meta_ams_protocol_data_unit_end) {
+        Some(meta_ams_protocol_data_unit_buffer) => meta_ams_protocol_data_unit_buffer,
+        None => return Err(MetaAmsProcedureError::InvalidLength),
+    };
+
+    let mut meta_ams_protocol_data_unit = match MetaAmsProtocolDataUnitMut::new(meta_ams_protocol_data_unit_buffer) {
+        Ok(meta_ams_protocol_data_unit) => meta_ams_protocol_data_unit,
+        Err(meta_ams_protocol_data_unit_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error)),
+    };
+
+    let mut meta_ams_protocol_data_unit_header = match meta_ams_protocol_data_unit.meta_ams_protocol_data_unit_header_mut() {
+        Ok(meta_ams_protocol_data_unit_header) => meta_ams_protocol_data_unit_header,
+        Err(meta_ams_protocol_data_unit_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error)),
+    };
+
+    if let Err(meta_ams_protocol_data_unit_header_error) = meta_ams_protocol_data_unit_header.set_version_number(VERSION_NUMBER_META_AMS) {
+        return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitHeaderError(meta_ams_protocol_data_unit_header_error));
+    }
+
+    if let Err(meta_ams_protocol_data_unit_header_error) = meta_ams_protocol_data_unit_header.set_meta_ams_protocol_data_unit_type(meta_ams_header.meta_ams_protocol_data_unit_type) {
+        return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitHeaderError(meta_ams_protocol_data_unit_header_error));
+    }
+
+    meta_ams_protocol_data_unit_header.set_checksum_flag(meta_ams_configuration.checksum_flag);
+    meta_ams_protocol_data_unit_header.set_senders_venture_number(meta_ams_header.senders_venture_number);
+    meta_ams_protocol_data_unit_header.set_senders_unit_number(meta_ams_header.senders_unit_number);
+    meta_ams_protocol_data_unit_header.set_senders_role_number(meta_ams_header.senders_role_number);
+    meta_ams_protocol_data_unit_header.set_length_of_digital_signature(length_of_digital_signature);
+    meta_ams_protocol_data_unit_header.set_reference(meta_ams_header.reference);
+
+    meta_ams_protocol_data_unit_header.set_length_of_supplementary_data(length_of_supplementary_data);
+
+    if meta_ams_configuration.checksum_flag {
+        let checksum = match meta_ams_protocol_data_unit.computed_checksum() {
+            Ok(checksum) => checksum,
+            Err(meta_ams_protocol_data_unit_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error)),
+        };
+
+        if let Err(meta_ams_protocol_data_unit_error) = meta_ams_protocol_data_unit.set_checksum(checksum) {
+            return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error));
+        }
+    }
+
+    Ok(meta_ams_protocol_data_unit_end)
+}
+
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+pub(crate) fn store_meta_ams_protocol_data_unit<ManagementInformationBase: CommonManagementInformationBase, SupplementaryData: FnOnce(&mut [u8]) -> Result<usize, SupplementaryDataError>>(management_information_base: &ManagementInformationBase, meta_ams_configuration: &MetaAmsConfiguration<'_>, meta_ams_header: &MetaAmsHeader, now: Duration, supplementary_data: SupplementaryData, outbox: &mut Outbox<'_, ManagementInformationBase::Address>) -> Result<(usize, usize), MetaAmsProcedureError<ManagementInformationBase::Error>> {
+    let message_start = outbox.length;
+
+    let message_length = match outbox.buffer.get_mut(message_start..) {
+        Some(field) => match construct_meta_ams_protocol_data_unit(management_information_base, meta_ams_configuration, meta_ams_header, now, supplementary_data, field) {
+            Ok(message_length) => message_length,
+            Err(MetaAmsProcedureError::InvalidLength) => return Err(MetaAmsProcedureError::OutboxFull),
+            Err(meta_ams_procedure_error) => return Err(meta_ams_procedure_error),
+        },
+        None => return Err(MetaAmsProcedureError::OutboxFull),
+    };
+
+    let message_end = message_start + message_length;
+
+    outbox.length = message_end;
+
+    Ok((message_start, message_end))
+}
+
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn transmit_meta_ams_protocol_data_unit<ManagementInformationBase: CommonManagementInformationBase, SupplementaryData: FnOnce(&mut [u8]) -> Result<usize, SupplementaryDataError>>(management_information_base: &ManagementInformationBase, meta_ams_configuration: &MetaAmsConfiguration<'_>, meta_ams_header: &MetaAmsHeader, now: Duration, supplementary_data: SupplementaryData, address: ManagementInformationBase::Address, outbox: &mut Outbox<'_, ManagementInformationBase::Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>> {
+    let (message_start, message_end) = match store_meta_ams_protocol_data_unit(management_information_base, meta_ams_configuration, meta_ams_header, now, supplementary_data, outbox) {
+        Ok(range) => range,
+        Err(meta_ams_procedure_error) => return Err(meta_ams_procedure_error),
+    };
+
+    outbox.transmit(address, message_start, message_end)
+}
+
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+pub(crate) fn transmit_to_cell<Address: Clone, ManagementInformationBaseError>(registrar_state: &RegistrarState<'_, Address>, message_start: usize, message_end: usize, excluded_module_number: Option<u8>, to_registrars: bool, outbox: &mut Outbox<'_, Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBaseError>> {
+    for registered_module in registrar_state.registered_modules.iter().flatten() {
+        if Some(registered_module.module_number) != excluded_module_number
+            && let Err(meta_ams_procedure_error) = outbox.transmit(registered_module.address.clone(), message_start, message_end)
+        {
+            return Err(meta_ams_procedure_error);
+        }
+    }
+
+    if to_registrars {
+        for noted_registrar in registrar_state.noted_registrars.iter().flatten() {
+            if let Err(meta_ams_procedure_error) = outbox.transmit(noted_registrar.address.clone(), message_start, message_end) {
+                return Err(meta_ams_procedure_error);
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+pub(crate) fn copy_supplementary_data(supplementary_data: &[u8], buffer: &mut [u8]) -> Result<usize, SupplementaryDataError> {
+    match buffer.get_mut(..supplementary_data.len()) {
+        Some(field) => {
+            field.copy_from_slice(supplementary_data);
+
+            Ok(supplementary_data.len())
+        },
+        None => Err(SupplementaryDataError::InvalidLength),
+    }
+}
+
+/// CCSDS 735.1-B-1 - 4.1 General
+pub fn receive_meta_ams_protocol_data_unit<'a, ManagementInformationBase: CommonManagementInformationBase>(management_information_base: &ManagementInformationBase, transport_service_data_unit: &'a [u8]) -> Result<MetaAmsMessage<'a>, MetaAmsProcedureError<ManagementInformationBase::Error>> {
+    let meta_ams_protocol_data_unit = match MetaAmsProtocolDataUnit::new(transport_service_data_unit) {
+        Ok(meta_ams_protocol_data_unit) => meta_ams_protocol_data_unit,
+        Err(meta_ams_protocol_data_unit_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error)),
+    };
+
+    if let Err(meta_ams_protocol_data_unit_error) = meta_ams_protocol_data_unit.validate() {
+        return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error));
+    }
+
+    let meta_ams_protocol_data_unit_header = match meta_ams_protocol_data_unit.meta_ams_protocol_data_unit_header() {
+        Ok(meta_ams_protocol_data_unit_header) => meta_ams_protocol_data_unit_header,
+        Err(meta_ams_protocol_data_unit_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error)),
+    };
+
+    let meta_ams_header = MetaAmsHeader {
+        meta_ams_protocol_data_unit_type: meta_ams_protocol_data_unit_header.meta_ams_protocol_data_unit_type(),
+        senders_venture_number: meta_ams_protocol_data_unit_header.senders_venture_number(),
+        senders_unit_number: meta_ams_protocol_data_unit_header.senders_unit_number(),
+        senders_role_number: meta_ams_protocol_data_unit_header.senders_role_number(),
+        reference: meta_ams_protocol_data_unit_header.reference(),
+    };
+
+    let digital_signature_start = match MetaAmsProtocolDataUnitHeader::length(transport_service_data_unit) {
+        Ok(meta_ams_protocol_data_unit_header_length) => meta_ams_protocol_data_unit_header_length,
+        Err(meta_ams_protocol_data_unit_header_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitHeaderError(meta_ams_protocol_data_unit_header_error)),
+    };
+
+    let digital_signature_end = digital_signature_start + usize::from(meta_ams_protocol_data_unit_header.length_of_digital_signature());
+    let supplementary_data_start = digital_signature_end;
+    let supplementary_data_end = supplementary_data_start + usize::from(meta_ams_protocol_data_unit_header.length_of_supplementary_data());
+
+    let (digital_signature, supplementary_data) = match (transport_service_data_unit.get(digital_signature_start..digital_signature_end), transport_service_data_unit.get(supplementary_data_start..supplementary_data_end)) {
+        (Some(digital_signature), Some(supplementary_data)) => (digital_signature, supplementary_data),
+        _ => return Err(MetaAmsProcedureError::InvalidLength),
+    };
+
+    if !management_information_base.is_authentic(meta_ams_header.senders_venture_number, meta_ams_header.senders_unit_number, meta_ams_header.senders_role_number, digital_signature) {
+        return Err(MetaAmsProcedureError::Inauthentic);
+    }
+
+    Ok(MetaAmsMessage {
+        meta_ams_header,
+        supplementary_data,
+        meta_ams_protocol_data_unit: transport_service_data_unit,
+    })
+}
+
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetaAmsSource {
+    Member(u8),
+    Registrar,
+    Other,
+}
+
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+pub(crate) fn meta_ams_source<Address>(registrar_state: &RegistrarState<'_, Address>, meta_ams_header: &MetaAmsHeader) -> MetaAmsSource {
+    if meta_ams_header.senders_venture_number != registrar_state.venture_number {
+        return MetaAmsSource::Other;
+    }
+
+    if meta_ams_header.senders_unit_number != registrar_state.unit_number {
+        return MetaAmsSource::Registrar;
+    }
+
+    let module_identifier = ModuleIdentifier::from(meta_ams_header.reference);
+
+    if meta_ams_header.senders_role_number != 0 && module_identifier.unit_number == registrar_state.unit_number && module_identifier.role_number == meta_ams_header.senders_role_number && registrar_state.registered_module_index(module_identifier.module_number).is_some() {
+        return MetaAmsSource::Member(module_identifier.module_number);
+    }
+
+    MetaAmsSource::Other
+}
+
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+pub(crate) fn forward_meta_ams_protocol_data_unit<Address: Clone, ManagementInformationBaseError>(registrar_state: &RegistrarState<'_, Address>, meta_ams_protocol_data_unit: &[u8], excluded_module_number: Option<u8>, to_registrars: bool, outbox: &mut Outbox<'_, Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBaseError>> {
+    let (message_start, message_end) = match outbox.store(meta_ams_protocol_data_unit) {
+        Ok(range) => range,
+        Err(meta_ams_procedure_error) => return Err(meta_ams_procedure_error),
+    };
+
+    transmit_to_cell(registrar_state, message_start, message_end, excluded_module_number, to_registrars, outbox)
+}
+
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+pub(crate) fn forward_by_source<Address: Clone, ManagementInformationBaseError>(registrar_state: &RegistrarState<'_, Address>, meta_ams_message: &MetaAmsMessage<'_>, outbox: &mut Outbox<'_, Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBaseError>> {
+    match meta_ams_source(registrar_state, &meta_ams_message.meta_ams_header) {
+        MetaAmsSource::Member(module_number) => forward_meta_ams_protocol_data_unit(registrar_state, meta_ams_message.meta_ams_protocol_data_unit, Some(module_number), true, outbox),
+        MetaAmsSource::Registrar => forward_meta_ams_protocol_data_unit(registrar_state, meta_ams_message.meta_ams_protocol_data_unit, None, false, outbox),
+        MetaAmsSource::Other => Ok(()),
+    }
+}
+
+/// CCSDS 735.1-B-1 - 4.2.5.5.8 Module Registration
+pub(crate) fn noted_module_from_contact_summary<ManagementInformationBase: ModuleManagementInformationBase>(management_information_base: &ManagementInformationBase, unit_number: u16, module_number: u8, role_number: u8, contact_summary: &ContactSummary<'_>) -> Result<NotedModule<ManagementInformationBase::Address>, MetaAmsProcedureError<ManagementInformationBase::Error>> {
+    if let Err(supplementary_data_error) = contact_summary.validate() {
+        return Err(MetaAmsProcedureError::SupplementaryDataError(supplementary_data_error));
+    }
+
+    let mut best_fit_delivery_points: [Option<ManagementInformationBase::Address>; NUMBER_OF_DELIVERY_VECTORS] = core::array::from_fn(|_| None);
+
+    for delivery_vector in contact_summary.delivery_vector_list().delivery_vectors() {
+        let best_fit_delivery_point = delivery_vector.delivery_point_names().find_map(|delivery_point_name| match DeliveryPointName::decode(delivery_point_name) {
+            Ok(delivery_point_name) => management_information_base.delivery_point_address(delivery_point_name.transport_service_name, delivery_point_name.endpoint_name),
+            Err(_) => None,
+        });
+
+        if let Some(entry) = best_fit_delivery_points.get_mut(usize::from(delivery_vector.delivery_vector_number())) {
+            *entry = best_fit_delivery_point;
+        }
+    }
+
+    Ok(NotedModule {
+        unit_number,
+        module_number,
+        role_number,
+        meta_ams_address: management_information_base.meta_ams_address(contact_summary.meta_ams_endpoint_name().meta_ams_endpoint_name()),
+        best_fit_delivery_points,
+    })
+}
+
+/// CCSDS 735.1-B-1 - 4.2.10.4 Subscription Assertion
+pub(crate) fn note_subscription<ManagementInformationBase: ModuleManagementInformationBase>(management_information_base: &ManagementInformationBase, module_state: &mut ModuleState<'_, ManagementInformationBase::Address>, noted_subscription: NotedAssertion, outbox: &mut Outbox<'_, ManagementInformationBase::Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>> {
+    if let Err(module_state_error) = module_state.note_subscription(noted_subscription) {
+        return Err(MetaAmsProcedureError::ModuleStateError(module_state_error));
+    }
+
+    let service_mode = match management_information_base.service_mode(noted_subscription.delivery_vector_number) {
+        Some(service_mode) => service_mode,
+        None => return Ok(()),
+    };
+
+    match AssertSubscriptionIndication::new(noted_subscription.asserting_module_number, noted_subscription.asserting_unit_number, noted_subscription.subject_number, service_mode, noted_subscription.priority, noted_subscription.flow_label, noted_subscription.continuum_number, noted_subscription.unit_number, noted_subscription.role_number) {
+        Ok(assert_subscription_indication) => outbox.indicate(MetaAmsIndication::AssertSubscriptionIndication(assert_subscription_indication)),
+        Err(asynchronous_message_service_error) => Err(MetaAmsProcedureError::AsynchronousMessageServiceError(asynchronous_message_service_error)),
+    }
+}
+
+/// CCSDS 735.1-B-1 - 4.2.12.4 Invitation Assertion
+pub(crate) fn note_invitation<ManagementInformationBase: ModuleManagementInformationBase>(management_information_base: &ManagementInformationBase, module_state: &mut ModuleState<'_, ManagementInformationBase::Address>, noted_invitation: NotedAssertion, outbox: &mut Outbox<'_, ManagementInformationBase::Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>> {
+    if let Err(module_state_error) = module_state.note_invitation(noted_invitation) {
+        return Err(MetaAmsProcedureError::ModuleStateError(module_state_error));
+    }
+
+    let service_mode = match management_information_base.service_mode(noted_invitation.delivery_vector_number) {
+        Some(service_mode) => service_mode,
+        None => return Ok(()),
+    };
+
+    match AssertInvitationIndication::new(noted_invitation.asserting_module_number, noted_invitation.asserting_unit_number, noted_invitation.subject_number, service_mode, noted_invitation.priority, noted_invitation.flow_label, noted_invitation.continuum_number, noted_invitation.unit_number, noted_invitation.role_number) {
+        Ok(assert_invitation_indication) => outbox.indicate(MetaAmsIndication::AssertInvitationIndication(assert_invitation_indication)),
+        Err(asynchronous_message_service_error) => Err(MetaAmsProcedureError::AsynchronousMessageServiceError(asynchronous_message_service_error)),
+    }
+}
+
+/// CCSDS 735.1-B-1 - 4.2.11.4 Subscription Cancellation
+pub(crate) fn forget_subscription<Address, ManagementInformationBaseError>(module_state: &mut ModuleState<'_, Address>, noted_subscription: &NotedAssertion, outbox: &mut Outbox<'_, Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBaseError>> {
+    let forgotten_subscription = match module_state.forget_subscription(noted_subscription) {
+        Some(forgotten_subscription) => forgotten_subscription,
+        None => return Ok(()),
+    };
+
+    match CancelSubscriptionIndication::new(forgotten_subscription.asserting_module_number, forgotten_subscription.asserting_unit_number, forgotten_subscription.subject_number, forgotten_subscription.continuum_number, forgotten_subscription.unit_number, forgotten_subscription.role_number) {
+        Ok(cancel_subscription_indication) => outbox.indicate(MetaAmsIndication::CancelSubscriptionIndication(cancel_subscription_indication)),
+        Err(asynchronous_message_service_error) => Err(MetaAmsProcedureError::AsynchronousMessageServiceError(asynchronous_message_service_error)),
+    }
+}
+
+/// CCSDS 735.1-B-1 - 4.2.13.4 Invitation Cancellation
+pub(crate) fn forget_invitation<Address, ManagementInformationBaseError>(module_state: &mut ModuleState<'_, Address>, noted_invitation: &NotedAssertion, outbox: &mut Outbox<'_, Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBaseError>> {
+    let forgotten_invitation = match module_state.forget_invitation(noted_invitation) {
+        Some(forgotten_invitation) => forgotten_invitation,
+        None => return Ok(()),
+    };
+
+    match CancelInvitationIndication::new(forgotten_invitation.asserting_module_number, forgotten_invitation.asserting_unit_number, forgotten_invitation.subject_number, forgotten_invitation.continuum_number, forgotten_invitation.unit_number, forgotten_invitation.role_number) {
+        Ok(cancel_invitation_indication) => outbox.indicate(MetaAmsIndication::CancelInvitationIndication(cancel_invitation_indication)),
+        Err(asynchronous_message_service_error) => Err(MetaAmsProcedureError::AsynchronousMessageServiceError(asynchronous_message_service_error)),
+    }
+}
+
+/// CCSDS 735.1-B-1 - 4.2.6.4 Unregistration
+pub(crate) fn forget_module<Address, ManagementInformationBaseError>(module_state: &mut ModuleState<'_, Address>, unit_number: u16, module_number: u8, outbox: &mut Outbox<'_, Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBaseError>> {
+    if module_state.forget_module(unit_number, module_number).is_some()
+        && let Err(meta_ams_procedure_error) = outbox.indicate(MetaAmsIndication::UnregisterIndication(UnregisterIndication::new(module_number, unit_number)))
+    {
+        return Err(meta_ams_procedure_error);
+    }
+
+    for index in 0..module_state.noted_invitations.len() {
+        if let Some(noted_invitation) = module_state.noted_invitations[index]
+            && noted_invitation.asserting_unit_number == unit_number
+            && noted_invitation.asserting_module_number == module_number
+            && let Err(meta_ams_procedure_error) = forget_invitation(module_state, &noted_invitation, outbox)
+        {
+            return Err(meta_ams_procedure_error);
+        }
+    }
+
+    for index in 0..module_state.noted_subscriptions.len() {
+        if let Some(noted_subscription) = module_state.noted_subscriptions[index]
+            && noted_subscription.asserting_unit_number == unit_number
+            && noted_subscription.asserting_module_number == module_number
+            && let Err(meta_ams_procedure_error) = forget_subscription(module_state, &noted_subscription, outbox)
+        {
+            return Err(meta_ams_procedure_error);
+        }
+    }
+
+    Ok(())
+}
+
+/// CCSDS 735.1-B-1 - 5.1.5.10 Subscription Assertion Structure
+pub(crate) fn encode_subscription_assertion_structure(noted_subscription: &NotedAssertion, buffer: &mut [u8]) -> Result<usize, SupplementaryDataError> {
+    let field = match buffer.get_mut(..SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH) {
+        Some(field) => field,
+        None => return Err(SupplementaryDataError::InvalidLength),
+    };
+
+    let mut subscription_assertion_structure = match SubscriptionAssertionStructureMut::new(field) {
+        Ok(subscription_assertion_structure) => subscription_assertion_structure,
+        Err(supplementary_data_error) => return Err(supplementary_data_error),
+    };
+
+    subscription_assertion_structure.set_subject_number(noted_subscription.subject_number);
+
+    if let Err(supplementary_data_error) = subscription_assertion_structure.set_reserved(0) {
+        return Err(supplementary_data_error);
+    }
+
+    if let Err(supplementary_data_error) = subscription_assertion_structure.set_continuum_number(noted_subscription.continuum_number) {
+        return Err(supplementary_data_error);
+    }
+
+    subscription_assertion_structure.set_unit_number(noted_subscription.unit_number);
+    subscription_assertion_structure.set_role_number(noted_subscription.role_number);
+
+    if let Err(supplementary_data_error) = subscription_assertion_structure.set_delivery_vector_number(noted_subscription.delivery_vector_number) {
+        return Err(supplementary_data_error);
+    }
+
+    if let Err(supplementary_data_error) = subscription_assertion_structure.set_priority(noted_subscription.priority) {
+        return Err(supplementary_data_error);
+    }
+
+    subscription_assertion_structure.set_flow_label(noted_subscription.flow_label);
+
+    Ok(SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH)
+}
+
+/// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
+pub(crate) fn encode_invitation_assertion_structure(noted_invitation: &NotedAssertion, buffer: &mut [u8]) -> Result<usize, SupplementaryDataError> {
+    let field = match buffer.get_mut(..INVITATION_ASSERTION_STRUCTURE_LENGTH) {
+        Some(field) => field,
+        None => return Err(SupplementaryDataError::InvalidLength),
+    };
+
+    let mut invitation_assertion_structure = match InvitationAssertionStructureMut::new(field) {
+        Ok(invitation_assertion_structure) => invitation_assertion_structure,
+        Err(supplementary_data_error) => return Err(supplementary_data_error),
+    };
+
+    invitation_assertion_structure.set_subject_number(noted_invitation.subject_number);
+
+    if let Err(supplementary_data_error) = invitation_assertion_structure.set_reserved(0) {
+        return Err(supplementary_data_error);
+    }
+
+    if let Err(supplementary_data_error) = invitation_assertion_structure.set_continuum_number(noted_invitation.continuum_number) {
+        return Err(supplementary_data_error);
+    }
+
+    invitation_assertion_structure.set_unit_number(noted_invitation.unit_number);
+    invitation_assertion_structure.set_role_number(noted_invitation.role_number);
+
+    if let Err(supplementary_data_error) = invitation_assertion_structure.set_delivery_vector_number(noted_invitation.delivery_vector_number) {
+        return Err(supplementary_data_error);
+    }
+
+    if let Err(supplementary_data_error) = invitation_assertion_structure.set_priority(noted_invitation.priority) {
+        return Err(supplementary_data_error);
+    }
+
+    invitation_assertion_structure.set_flow_label(noted_invitation.flow_label);
+
+    Ok(INVITATION_ASSERTION_STRUCTURE_LENGTH)
+}
+
+/// CCSDS 735.1-B-1 - 5.1.5.15 Module Status Structure
+pub(crate) fn encode_module_status_structure<Address>(module_state: &ModuleState<'_, Address>, contact_summary: &[u8], buffer: &mut [u8]) -> Result<usize, SupplementaryDataError> {
+    let unit_number_start = 0;
+    let unit_number_end = unit_number_start + UNIT_NUMBER_LENGTH;
+    let module_number_start = unit_number_end;
+    let module_number_end = module_number_start + MODULE_NUMBER_LENGTH;
+    let role_number_start = module_number_end;
+    let role_number_end = role_number_start + ROLE_NUMBER_LENGTH;
+    let contact_summary_start = role_number_end;
+    let contact_summary_end = contact_summary_start + contact_summary.len();
+
+    match buffer.get_mut(unit_number_start..contact_summary_end) {
+        Some(field) => {
+            field[unit_number_start..unit_number_end].copy_from_slice(&module_state.unit_number.to_be_bytes());
+            field[module_number_start..module_number_end].copy_from_slice(&[module_state.module_number]);
+            field[role_number_start..role_number_end].copy_from_slice(&[module_state.role_number]);
+            field[contact_summary_start..contact_summary_end].copy_from_slice(contact_summary);
+        },
+        None => return Err(SupplementaryDataError::InvalidLength),
+    }
+
+    let subscription_list_start = contact_summary_end;
+
+    let subscription_list_end = match encode_own_assertions(module_state, module_state.noted_subscriptions, encode_subscription_assertion_structure, buffer, subscription_list_start) {
+        Ok(subscription_list_end) => subscription_list_end,
+        Err(supplementary_data_error) => return Err(supplementary_data_error),
+    };
+
+    let invitation_list_start = subscription_list_end;
+
+    encode_own_assertions(module_state, module_state.noted_invitations, encode_invitation_assertion_structure, buffer, invitation_list_start)
+}
+
+/// CCSDS 735.1-B-1 - 5.1.5.12 Subscription List
+fn encode_own_assertions<Address>(module_state: &ModuleState<'_, Address>, noted_assertions: &[Option<NotedAssertion>], encode_assertion_structure: fn(&NotedAssertion, &mut [u8]) -> Result<usize, SupplementaryDataError>, buffer: &mut [u8], list_start: usize) -> Result<usize, SupplementaryDataError> {
+    let number_of_assertion_structures_start = list_start;
+    let number_of_assertion_structures_end = number_of_assertion_structures_start + NUMBER_OF_ASSERTION_STRUCTURES_LENGTH;
+    let mut number_of_assertion_structures = 0u16;
+    let mut list_end = number_of_assertion_structures_end;
+
+    for noted_assertion in noted_assertions.iter().flatten() {
+        if noted_assertion.asserting_unit_number != module_state.unit_number || noted_assertion.asserting_module_number != module_state.module_number {
+            continue;
+        }
+
+        let assertion_structure = match buffer.get_mut(list_end..) {
+            Some(assertion_structure) => assertion_structure,
+            None => return Err(SupplementaryDataError::InvalidLength),
+        };
+
+        match encode_assertion_structure(noted_assertion, assertion_structure) {
+            Ok(assertion_structure_length) => list_end += assertion_structure_length,
+            Err(supplementary_data_error) => return Err(supplementary_data_error),
+        }
+
+        number_of_assertion_structures = match number_of_assertion_structures.checked_add(1) {
+            Some(number_of_assertion_structures) => number_of_assertion_structures,
+            None => return Err(SupplementaryDataError::InvalidNumberOfEntries),
+        };
+    }
+
+    match buffer.get_mut(number_of_assertion_structures_start..number_of_assertion_structures_end) {
+        Some(field) => field.copy_from_slice(&number_of_assertion_structures.to_be_bytes()),
+        None => return Err(SupplementaryDataError::InvalidLength),
+    }
+
+    Ok(list_end)
+}
+
+/// CCSDS 735.1-B-1 - 5.1.5.16 Module Status List
+pub(crate) fn encode_module_status_list<Address>(module_state: &ModuleState<'_, Address>, contact_summary: &[u8], buffer: &mut [u8]) -> Result<usize, SupplementaryDataError> {
+    let number_of_module_status_structures_start = 0;
+    let number_of_module_status_structures_end = number_of_module_status_structures_start + NUMBER_OF_MODULE_STATUS_STRUCTURES_LENGTH;
+
+    match buffer.get_mut(number_of_module_status_structures_start..number_of_module_status_structures_end) {
+        Some(field) => field.copy_from_slice(&1u32.to_be_bytes()),
+        None => return Err(SupplementaryDataError::InvalidLength),
+    }
+
+    let module_status_structure_start = number_of_module_status_structures_end;
+
+    match buffer.get_mut(module_status_structure_start..) {
+        Some(field) => match encode_module_status_structure(module_state, contact_summary, field) {
+            Ok(module_status_structure_length) => Ok(module_status_structure_start + module_status_structure_length),
+            Err(supplementary_data_error) => Err(supplementary_data_error),
+        },
+        None => Err(SupplementaryDataError::InvalidLength),
+    }
+}
+
+/// CCSDS 735.1-B-1 - 4.2.10.4 Subscription Assertion
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn noted_assertion(module_identifier: ModuleIdentifier, subject_number: i16, continuum_number: u16, unit_number: u16, role_number: u8, delivery_vector_number: u8, priority: u8, flow_label: u8) -> NotedAssertion {
+    NotedAssertion {
+        asserting_unit_number: module_identifier.unit_number,
+        asserting_module_number: module_identifier.module_number,
+        subject_number,
+        continuum_number,
+        unit_number,
+        role_number,
+        delivery_vector_number,
+        priority,
+        flow_label,
+    }
+}
+
+/// CCSDS 735.1-B-1 - 5.1.3 Meta-AMS Reference Values
+pub(crate) fn own_module_identifier<Address>(module_state: &ModuleState<'_, Address>) -> ModuleIdentifier {
+    ModuleIdentifier {
+        module_number: module_state.module_number,
+        unit_number: module_state.unit_number,
+        role_number: module_state.role_number,
+    }
+}
+
+/// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+pub(crate) fn module_header<Address>(meta_ams_protocol_data_unit_type: MetaAmsProtocolDataUnitType, meta_ams_module_state: &MetaAmsModuleState<'_, Address>, module_state: &ModuleState<'_, Address>, reference: u32) -> MetaAmsHeader {
+    MetaAmsHeader {
+        meta_ams_protocol_data_unit_type,
+        senders_venture_number: meta_ams_module_state.venture_number,
+        senders_unit_number: module_state.unit_number,
+        senders_role_number: module_state.role_number,
+        reference,
+    }
+}
+
+/// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+pub(crate) fn registrar_header<Address>(meta_ams_protocol_data_unit_type: MetaAmsProtocolDataUnitType, registrar_state: &RegistrarState<'_, Address>, reference: u32) -> MetaAmsHeader {
+    MetaAmsHeader {
+        meta_ams_protocol_data_unit_type,
+        senders_venture_number: registrar_state.venture_number,
+        senders_unit_number: registrar_state.unit_number,
+        senders_role_number: 0,
+        reference,
+    }
+}
+
+/// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+pub(crate) fn configuration_server_header(meta_ams_protocol_data_unit_type: MetaAmsProtocolDataUnitType, reference: u32) -> MetaAmsHeader {
+    MetaAmsHeader {
+        meta_ams_protocol_data_unit_type,
+        senders_venture_number: 0,
+        senders_unit_number: 0,
+        senders_role_number: 0,
+        reference,
+    }
+}
+
+/// CCSDS 735.1-B-1 - 5.1.3 Meta-AMS Reference Values
+pub(crate) fn no_supplementary_data(_buffer: &mut [u8]) -> Result<usize, SupplementaryDataError> {
+    Ok(0)
+}
+
 #[cfg(test)]
 pub(crate) mod test {
+    use core::time::Duration;
+
     use crate::function::Destination;
     use crate::function::MessageParameters;
+    use crate::function::MetaAmsConfiguration;
+    use crate::function::MetaAmsHeader;
+    use crate::function::MetaAmsIndication;
+    use crate::function::MetaAmsMessage;
+    use crate::function::Outbox;
+    use crate::function::Transmission;
+    use crate::function::construct_meta_ams_protocol_data_unit;
+    use crate::function::copy_supplementary_data;
+    use crate::function::meta_ams_module_state::RegistrationState;
+    use crate::function::meta_ams_module_state::meta_ams_module_state::MetaAmsModuleState;
+    use crate::function::module_state::module_state::ModuleState;
+    use crate::function::receive_meta_ams_protocol_data_unit;
+    use crate::function::registrar_state::NotedRegistrar;
+    use crate::function::registrar_state::RegisteredModule;
+    use crate::function::registrar_state::RegistrarStatus;
+    use crate::function::registrar_state::registrar_state::RegistrarState;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::delivery_point_name::DeliveryPointName;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::delivery_vector::DeliveryVector;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::meta_ams_endpoint_name::MetaAmsEndpointName;
     use crate::function::applicable_assertion;
     use crate::function::construct_application_ams_message;
     use crate::function::domain_includes;
+    use crate::function::management_information_base::CommonManagementInformationBase;
+    use crate::function::management_information_base::ConfigurationServerManagementInformationBase;
     use crate::function::management_information_base::ModuleManagementInformationBase;
+    use crate::function::management_information_base::RegistrarManagementInformationBase;
     use crate::function::module_state::NotedAssertion;
     use crate::function::module_state::NotedModule;
     use crate::protocol_data_unit::application_ams_message::application_ams_message::ApplicationAmsMessage;
     use crate::protocol_data_unit::application_ams_message::application_ams_message_header::MessageType;
+    use crate::service::asynchronous_message_service::DeliveryPointSpecification;
+    use crate::service::asynchronous_message_service::Diligence;
+    use crate::service::asynchronous_message_service::Sequence;
+    use crate::service::asynchronous_message_service::ServiceMode;
 
     pub(crate) const LOCAL_CONTINUUM_NUMBER: u16 = 1;
     pub(crate) const RESTRICTED_SUBJECT_NUMBER: i16 = 99;
     pub(crate) const AUTHORIZED_ROLE_NUMBER: u8 = 9;
+    pub(crate) const VENTURE_NUMBER: u8 = 4;
+    pub(crate) const SINGLE_CELL_VENTURE_NUMBER: u8 = 5;
+    pub(crate) const TEST_META_AMS_CONFIGURATION: MetaAmsConfiguration<'static> = MetaAmsConfiguration {
+        checksum_flag: false,
+        time_code_preamble_field: &[0b0001_0000],
+    };
+
+    pub(crate) struct TestOutbox {
+        pub(crate) buffer: [u8; 2048],
+        pub(crate) transmissions: [Option<Transmission<u32>>; 16],
+        pub(crate) indications: [Option<MetaAmsIndication>; 16],
+    }
+
+    impl TestOutbox {
+        pub(crate) fn new() -> Self {
+            Self {
+                buffer: [0u8; 2048],
+                transmissions: [const { None }; 16],
+                indications: [None; 16],
+            }
+        }
+
+        pub(crate) fn outbox(&mut self) -> Outbox<'_, u32> {
+            Outbox::new(&mut self.buffer, &mut self.transmissions, &mut self.indications)
+        }
+    }
+
+    pub(crate) fn transmitted<'o>(outbox: &'o Outbox<'_, u32>, index: usize) -> (u32, MetaAmsMessage<'o>) {
+        let transmission = outbox.transmissions.iter().flatten().nth(index).unwrap();
+
+        (transmission.address, receive_meta_ams_protocol_data_unit(&TestManagementInformationBase, outbox.message(transmission.start, transmission.end)).unwrap())
+    }
+
+    pub(crate) fn transmission_count(outbox: &Outbox<'_, u32>) -> usize {
+        outbox.transmissions.iter().flatten().count()
+    }
+
+    pub(crate) fn indications<'o>(outbox: &'o Outbox<'_, u32>) -> impl Iterator<Item = &'o MetaAmsIndication> {
+        outbox.indications.iter().flatten()
+    }
+
+    pub(crate) struct TestMessage {
+        pub(crate) buffer: [u8; 512],
+        pub(crate) length: usize,
+    }
+
+    impl TestMessage {
+        pub(crate) fn new(meta_ams_protocol_data_unit_type: MetaAmsProtocolDataUnitType, senders_venture_number: u8, senders_unit_number: u16, senders_role_number: u8, reference: u32, supplementary_data: &[u8]) -> Self {
+            let meta_ams_header = MetaAmsHeader {
+                meta_ams_protocol_data_unit_type,
+                senders_venture_number,
+                senders_unit_number,
+                senders_role_number,
+                reference,
+            };
+            let mut buffer = [0u8; 512];
+            let length = construct_meta_ams_protocol_data_unit(&TestManagementInformationBase, &TEST_META_AMS_CONFIGURATION, &meta_ams_header, Duration::ZERO, |field| copy_supplementary_data(supplementary_data, field), &mut buffer).unwrap();
+
+            Self { buffer, length }
+        }
+
+        pub(crate) fn message(&self) -> MetaAmsMessage<'_> {
+            receive_meta_ams_protocol_data_unit(&TestManagementInformationBase, &self.buffer[..self.length]).unwrap()
+        }
+    }
+
+    pub(crate) fn contact_summary(meta_ams_endpoint_name: &[u8], endpoint_name: &[u8], buffer: &mut [u8]) -> usize {
+        let delivery_vector_list_start = MetaAmsEndpointName::encode(meta_ams_endpoint_name, buffer).unwrap();
+        let delivery_vector_start = delivery_vector_list_start + 1;
+        let delivery_point_name = DeliveryPointName::new(b"udp", endpoint_name).unwrap();
+
+        buffer[delivery_vector_list_start] = 1;
+
+        delivery_vector_start + DeliveryVector::encode(1, &[delivery_point_name], &mut buffer[delivery_vector_start..]).unwrap()
+    }
+
+    pub(crate) struct ModulePools {
+        pub(crate) noted_modules: [Option<NotedModule<u32>>; 4],
+        pub(crate) noted_subscriptions: [Option<NotedAssertion>; 4],
+        pub(crate) noted_invitations: [Option<NotedAssertion>; 4],
+        pub(crate) contact_summary: [u8; 64],
+    }
+
+    impl ModulePools {
+        pub(crate) fn new() -> Self {
+            Self {
+                noted_modules: [const { None }; 4],
+                noted_subscriptions: [None; 4],
+                noted_invitations: [None; 4],
+                contact_summary: [0u8; 64],
+            }
+        }
+
+        pub(crate) fn states(&mut self, module_number: u8, registrar_address: Option<u32>) -> (ModuleState<'_, u32>, MetaAmsModuleState<'_, u32>) {
+            let contact_summary_length = contact_summary(b"host:21", b"host:31", &mut self.contact_summary);
+            let mut meta_ams_module_state = MetaAmsModuleState::new(&mut self.contact_summary);
+
+            meta_ams_module_state.venture_number = VENTURE_NUMBER;
+            meta_ams_module_state.registrar_address = registrar_address;
+            meta_ams_module_state.contact_summary_length = contact_summary_length;
+            meta_ams_module_state.registration_state = RegistrationState::Registered;
+
+            (ModuleState::new(0, module_number, 3, &mut self.noted_modules, &mut self.noted_subscriptions, &mut self.noted_invitations, &mut []), meta_ams_module_state)
+        }
+    }
+
+    pub(crate) struct TestRegistrarPools {
+        pub(crate) registered_modules: [Option<RegisteredModule<u32>>; 3],
+        pub(crate) noted_registrars: [Option<NotedRegistrar<u32>>; 2],
+    }
+
+    impl TestRegistrarPools {
+        pub(crate) fn new() -> Self {
+            Self {
+                registered_modules: [const { None }; 3],
+                noted_registrars: [const { None }; 2],
+            }
+        }
+
+        pub(crate) fn registrar_state(&mut self) -> RegistrarState<'_, u32> {
+            let mut registrar_state = RegistrarState::new(VENTURE_NUMBER, 0, b"host:20", &mut self.registered_modules, &mut self.noted_registrars, Duration::ZERO);
+
+            registrar_state.status = RegistrarStatus::Running;
+
+            registrar_state
+        }
+    }
+
+    pub(crate) fn registered_module(module_number: u8) -> Option<RegisteredModule<u32>> {
+        Some(RegisteredModule {
+            module_number,
+            role_number: 3,
+            address: 20 + u32::from(module_number),
+            heartbeat_received: Duration::ZERO,
+        })
+    }
 
     pub(crate) struct TestManagementInformationBase;
 
-    impl ModuleManagementInformationBase for TestManagementInformationBase {
+    pub(crate) const CONFIGURATION_SERVER_ADDRESSES: [u32; 2] = [10, 11];
+
+    pub(crate) const DELIVERY_SPECIFICATION: [DeliveryPointSpecification<'static>; 2] = [
+        DeliveryPointSpecification {
+            transport_service_name: b"udp",
+            transport_service_endpoint_specification: b"@:9",
+        },
+        DeliveryPointSpecification {
+            transport_service_name: b"tcp",
+            transport_service_endpoint_specification: b"@:8",
+        },
+    ];
+
+    pub(crate) const ASSURED: ServiceMode = ServiceMode { sequence: Sequence::TransmissionOrder, diligence: Diligence::Assured };
+    pub(crate) const BEST_EFFORT: ServiceMode = ServiceMode { sequence: Sequence::ArrivalOrder, diligence: Diligence::BestEffort };
+
+    pub(crate) fn endpoint_number(endpoint_name: &[u8]) -> Option<u32> {
+        let number_start = match endpoint_name.iter().position(|octet| *octet == b':') {
+            Some(separator_index) => separator_index + 1,
+            None => return None,
+        };
+
+        let mut number = 0u32;
+
+        for octet in &endpoint_name[number_start..] {
+            if !octet.is_ascii_digit() {
+                return None;
+            }
+
+            number = number * 10 + u32::from(octet - b'0');
+        }
+
+        Some(number)
+    }
+
+    impl CommonManagementInformationBase for TestManagementInformationBase {
+        type Address = u32;
         type Error = ();
 
         fn local_continuum_number(&self) -> u16 {
             LOCAL_CONTINUUM_NUMBER
         }
 
+        fn configuration_server_response_interval(&self) -> Duration {
+            Duration::from_secs(5)
+        }
+
+        fn registrar_response_interval(&self) -> Duration {
+            Duration::from_secs(5)
+        }
+
+        fn registrar_heartbeat_interval(&self) -> Duration {
+            Duration::from_secs(10)
+        }
+
+        fn missing_heartbeat_limit(&self) -> u32 {
+            3
+        }
+
+        fn configuration_server_addresses(&self) -> &[u32] {
+            &CONFIGURATION_SERVER_ADDRESSES
+        }
+
+        fn meta_ams_address(&self, meta_ams_endpoint_name: &[u8]) -> Option<u32> {
+            endpoint_number(meta_ams_endpoint_name)
+        }
+
+        fn digital_signature(&self, _buffer: &mut [u8]) -> Result<usize, Self::Error> {
+            Ok(0)
+        }
+
+        fn is_authentic(&self, _senders_venture_number: u8, _senders_unit_number: u16, _senders_role_number: u8, digital_signature: &[u8]) -> bool {
+            digital_signature.is_empty()
+        }
+    }
+
+    impl ModuleManagementInformationBase for TestManagementInformationBase {
         fn unit_contains(&self, containing_unit_number: u16, contained_unit_number: u16) -> bool {
             containing_unit_number == 0 || containing_unit_number == contained_unit_number
         }
@@ -255,6 +1325,84 @@ pub(crate) mod test {
         fn decode_application_data(&self, subject_number: i16, application_data: &[u8], buffer: &mut [u8]) -> Result<usize, Self::Error> {
             self.encode_application_data(subject_number, application_data, buffer)
         }
+
+        fn venture_number(&self, application_name: &[u8], authority_name: &[u8]) -> Option<u8> {
+            if application_name == b"application" && authority_name == b"authority" { Some(VENTURE_NUMBER) } else { None }
+        }
+
+        fn primary_transport_service_name(&self) -> &[u8] {
+            b"udp"
+        }
+
+        fn default_meta_ams_delivery_point_specification(&self) -> &[u8] {
+            b"@:1"
+        }
+
+        fn default_delivery_specification(&self) -> &[DeliveryPointSpecification<'_>] {
+            &DELIVERY_SPECIFICATION
+        }
+
+        fn endpoint_name(&self, _transport_service_name: &[u8], transport_service_endpoint_specification: &[u8], buffer: &mut [u8]) -> Result<usize, Self::Error> {
+            let endpoint_specification = match transport_service_endpoint_specification.strip_prefix(b"@") {
+                Some(port) => port,
+                None => transport_service_endpoint_specification,
+            };
+            let host_end = 4;
+            let endpoint_name_end = host_end + endpoint_specification.len();
+
+            match buffer.get_mut(..endpoint_name_end) {
+                Some(field) => {
+                    field[..host_end].copy_from_slice(b"host");
+                    field[host_end..endpoint_name_end].copy_from_slice(endpoint_specification);
+
+                    Ok(endpoint_name_end)
+                },
+                None => Err(()),
+            }
+        }
+
+        fn transport_service_mode(&self, transport_service_name: &[u8]) -> Option<ServiceMode> {
+            match transport_service_name {
+                b"tcp" => Some(ASSURED),
+                b"udp" => Some(BEST_EFFORT),
+                _ => None,
+            }
+        }
+
+        fn delivery_vector_number(&self, service_mode: ServiceMode) -> u8 {
+            if service_mode == ASSURED { 2 } else { 1 }
+        }
+
+        fn service_mode(&self, delivery_vector_number: u8) -> Option<ServiceMode> {
+            match delivery_vector_number {
+                1 => Some(BEST_EFFORT),
+                2 => Some(ASSURED),
+                _ => None,
+            }
+        }
+
+        fn delivery_point_address(&self, transport_service_name: &[u8], endpoint_name: &[u8]) -> Option<u32> {
+            match transport_service_name {
+                b"udp" | b"tcp" => endpoint_number(endpoint_name),
+                _ => None,
+            }
+        }
+    }
+
+    impl RegistrarManagementInformationBase for TestManagementInformationBase {
+        fn resynchronization_interval(&self) -> Duration {
+            Duration::from_secs(60)
+        }
+    }
+
+    impl ConfigurationServerManagementInformationBase for TestManagementInformationBase {
+        fn is_known_cell(&self, venture_number: u8, unit_number: u16) -> bool {
+            (venture_number == VENTURE_NUMBER && unit_number <= 1) || (venture_number == SINGLE_CELL_VENTURE_NUMBER && unit_number == 0)
+        }
+
+        fn number_of_cells(&self, venture_number: u8) -> usize {
+            if venture_number == VENTURE_NUMBER { 2 } else { 1 }
+        }
     }
 
     pub(crate) fn noted_module(unit_number: u16, module_number: u8, role_number: u8) -> NotedModule<u32> {
@@ -266,6 +1414,7 @@ pub(crate) mod test {
             unit_number,
             module_number,
             role_number,
+            meta_ams_address: None,
             best_fit_delivery_points,
         }
     }

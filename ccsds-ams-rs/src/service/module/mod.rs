@@ -3,6 +3,7 @@ pub mod module;
 use core::convert::Infallible;
 use core::time::Duration;
 
+use crate::function::MetaAmsProcedureError;
 use crate::function::message_transmission_procedure::MessageTransmissionProcedureError;
 use crate::function::module_state::ModuleStateError;
 use crate::function::receive_procedure::ReceiveProcedureError;
@@ -21,5 +22,6 @@ pub enum ModuleError<ManagementInformationBaseError, UserError = Infallible> {
     MessageTransmissionProcedureError(MessageTransmissionProcedureError<ManagementInformationBaseError>),
     RemoteAmsPrivateMessageTransmissionProcedureError(RemoteAmsPrivateMessageTransmissionProcedureError<ManagementInformationBaseError>),
     ReceiveProcedureError(ReceiveProcedureError<ManagementInformationBaseError>),
+    MetaAmsProcedureError(MetaAmsProcedureError<ManagementInformationBaseError>),
     UserError(UserError),
 }

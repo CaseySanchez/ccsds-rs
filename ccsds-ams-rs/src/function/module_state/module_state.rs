@@ -32,7 +32,12 @@ impl<'s, Address> ModuleState<'s, Address> {
 
     /// CCSDS 735.1-B-1 - 4.2.5 Module Registration
     pub fn note_module(&mut self, noted_module: NotedModule<Address>) -> Result<usize, ModuleStateError> {
-        match self.noted_modules.iter().position(|entry| entry.is_none()) {
+        let index = match self.noted_module_index(noted_module.unit_number, noted_module.module_number) {
+            Some(index) => Some(index),
+            None => self.noted_modules.iter().position(|entry| entry.is_none()),
+        };
+
+        match index {
             Some(index) => {
                 self.noted_modules[index] = Some(noted_module);
 
@@ -48,9 +53,14 @@ impl<'s, Address> ModuleState<'s, Address> {
             return Err(ModuleStateError::InvalidDeliveryVectorNumber);
         }
 
-        match self.noted_subscriptions.iter_mut().find(|entry| entry.is_none()) {
-            Some(entry) => {
-                *entry = Some(noted_subscription);
+        let index = match self.noted_subscriptions.iter().position(|entry| is_same_assertion(entry, &noted_subscription)) {
+            Some(index) => Some(index),
+            None => self.noted_subscriptions.iter().position(|entry| entry.is_none()),
+        };
+
+        match index {
+            Some(index) => {
+                self.noted_subscriptions[index] = Some(noted_subscription);
 
                 Ok(())
             },
@@ -64,9 +74,14 @@ impl<'s, Address> ModuleState<'s, Address> {
             return Err(ModuleStateError::InvalidDeliveryVectorNumber);
         }
 
-        match self.noted_invitations.iter_mut().find(|entry| entry.is_none()) {
-            Some(entry) => {
-                *entry = Some(noted_invitation);
+        let index = match self.noted_invitations.iter().position(|entry| is_same_assertion(entry, &noted_invitation)) {
+            Some(index) => Some(index),
+            None => self.noted_invitations.iter().position(|entry| entry.is_none()),
+        };
+
+        match index {
+            Some(index) => {
+                self.noted_invitations[index] = Some(noted_invitation);
 
                 Ok(())
             },
@@ -112,12 +127,53 @@ impl<'s, Address> ModuleState<'s, Address> {
         })
     }
 
+    /// CCSDS 735.1-B-1 - 4.2.6 Unregistration
+    pub fn forget_module(&mut self, unit_number: u16, module_number: u8) -> Option<NotedModule<Address>> {
+        match self.noted_module_index(unit_number, module_number) {
+            Some(index) => self.noted_modules[index].take(),
+            None => None,
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.11 Subscription Cancellation
+    pub fn forget_subscription(&mut self, noted_subscription: &NotedAssertion) -> Option<NotedAssertion> {
+        match self.noted_subscriptions.iter().position(|entry| is_same_assertion(entry, noted_subscription)) {
+            Some(index) => self.noted_subscriptions[index].take(),
+            None => None,
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.13 Invitation Cancellation
+    pub fn forget_invitation(&mut self, noted_invitation: &NotedAssertion) -> Option<NotedAssertion> {
+        match self.noted_invitations.iter().position(|entry| is_same_assertion(entry, noted_invitation)) {
+            Some(index) => self.noted_invitations[index].take(),
+            None => None,
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.11 Subscription Cancellation
+    pub fn is_noted_subscription(&self, noted_subscription: &NotedAssertion) -> bool {
+        self.noted_subscriptions.iter().any(|entry| is_same_assertion(entry, noted_subscription))
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.13 Invitation Cancellation
+    pub fn is_noted_invitation(&self, noted_invitation: &NotedAssertion) -> bool {
+        self.noted_invitations.iter().any(|entry| is_same_assertion(entry, noted_invitation))
+    }
+
     /// CCSDS 735.1-B-1 - 4.3 Application AMS Communication Procedures
     pub fn noted_module(&self, index: usize) -> Option<&NotedModule<Address>> {
         match self.noted_modules.get(index) {
             Some(entry) => entry.as_ref(),
             None => None,
         }
+    }
+}
+
+fn is_same_assertion(entry: &Option<NotedAssertion>, noted_assertion: &NotedAssertion) -> bool {
+    match entry {
+        Some(entry) => entry.asserting_unit_number == noted_assertion.asserting_unit_number && entry.asserting_module_number == noted_assertion.asserting_module_number && entry.subject_number == noted_assertion.subject_number && entry.continuum_number == noted_assertion.continuum_number && entry.unit_number == noted_assertion.unit_number && entry.role_number == noted_assertion.role_number,
+        None => false,
     }
 }
 
@@ -152,16 +208,21 @@ mod test {
             unit_number: 3,
             module_number: 4,
             role_number: 5,
+            meta_ams_address: None,
             best_fit_delivery_points: [None; 16],
         };
 
         assert_eq!(module_state.note_module(noted_module.clone()), Ok(0));
-        assert_eq!(module_state.note_module(noted_module), Err(ModuleStateError::PoolFull));
+        assert_eq!(module_state.note_module(noted_module.clone()), Ok(0));
+        assert_eq!(module_state.note_module(NotedModule { module_number: 6, ..noted_module.clone() }), Err(ModuleStateError::PoolFull));
         assert_eq!(module_state.noted_module_index(3, 4), Some(0));
         assert_eq!(module_state.noted_module_index(3, 5), None);
         assert_eq!(module_state.noted_module(0).unwrap().role_number, 5);
         assert_eq!(module_state.note_subscription(ASSERTION), Ok(()));
-        assert_eq!(module_state.note_subscription(ASSERTION), Err(ModuleStateError::PoolFull));
+        assert_eq!(module_state.note_subscription(NotedAssertion { priority: 3, ..ASSERTION }), Ok(()));
+        assert_eq!(module_state.note_subscription(NotedAssertion { subject_number: 6, ..ASSERTION }), Err(ModuleStateError::PoolFull));
+        assert!(module_state.is_noted_subscription(&ASSERTION));
+        assert!(!module_state.is_noted_subscription(&NotedAssertion { role_number: 1, ..ASSERTION }));
         assert_eq!(module_state.note_invitation(NotedAssertion { delivery_vector_number: 16, ..ASSERTION }), Err(ModuleStateError::InvalidDeliveryVectorNumber));
         assert_eq!(module_state.note_invitation(ASSERTION), Ok(()));
         assert_eq!(module_state.note_pending_query(PendingQuery { context: 7, deadline: None }), Ok(()));
@@ -170,5 +231,11 @@ mod test {
         assert_eq!(module_state.forget_pending_query(7), Some(PendingQuery { context: 7, deadline: None }));
         assert!(!module_state.is_pending_query(7));
         assert_eq!(module_state.forget_pending_query(7), None);
+        assert!(module_state.is_noted_invitation(&ASSERTION));
+        assert_eq!(module_state.forget_invitation(&ASSERTION), Some(ASSERTION));
+        assert_eq!(module_state.forget_invitation(&ASSERTION), None);
+        assert_eq!(module_state.forget_subscription(&ASSERTION), Some(NotedAssertion { priority: 3, ..ASSERTION }));
+        assert_eq!(module_state.forget_module(3, 4), Some(noted_module));
+        assert_eq!(module_state.forget_module(3, 4), None);
     }
 }

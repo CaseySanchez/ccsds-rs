@@ -9,10 +9,47 @@ pub use crate::function::reply_procedure::reply_procedure::ReplyProcedure;
 pub use crate::function::send_procedure::send_procedure::SendProcedure;
 pub use crate::service::module::Clock;
 pub use crate::service::module::ModuleError;
+pub use crate::function::MetaAmsConfiguration;
+pub use crate::function::Outbox;
+pub use crate::function::configuration_server_interrogation_procedure::configuration_server_interrogation_procedure::ConfigurationServerInterrogationProcedure;
+pub use crate::function::heartbeat_procedure::heartbeat_procedure::HeartbeatProcedure;
+pub use crate::function::invitation_assertion_procedure::invitation_assertion_procedure::InvitationAssertionProcedure;
+pub use crate::function::invitation_cancellation_procedure::invitation_cancellation_procedure::InvitationCancellationProcedure;
+pub use crate::function::meta_ams_module_state::meta_ams_module_state::MetaAmsModuleState;
+pub use crate::function::module_registration_procedure::module_registration_procedure::ModuleRegistrationProcedure;
+pub use crate::function::reconnection_procedure::reconnection_procedure::ReconnectionProcedure;
+pub use crate::function::registrar_location_procedure::registrar_location_procedure::RegistrarLocationProcedure;
+pub use crate::function::resynchronization_procedure::resynchronization_procedure::ResynchronizationProcedure;
+pub use crate::function::subscription_assertion_procedure::subscription_assertion_procedure::SubscriptionAssertionProcedure;
+pub use crate::function::subscription_cancellation_procedure::subscription_cancellation_procedure::SubscriptionCancellationProcedure;
+pub use crate::function::unregistration_procedure::unregistration_procedure::UnregistrationProcedure;
+
+use core::time::Duration;
 
 use ccsds_io_rs::sender::Sender;
 
 use crate::function::Destination;
+use crate::function::MetaAmsIndication;
+use crate::function::MetaAmsMessage;
+use crate::function::MetaAmsProcedureError;
+use crate::function::heartbeat_procedure::heartbeat_procedure::HeartbeatOutcome;
+use crate::function::meta_ams_module_state::RegistrationState;
+use crate::function::receive_meta_ams_protocol_data_unit;
+use crate::function::registrar_location_procedure::registrar_location_procedure::RegistrarLocation;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
+use crate::service::asynchronous_message_service::assert_invitation_indication::AssertInvitationIndication;
+use crate::service::asynchronous_message_service::assert_invitation_request::AssertInvitationRequest;
+use crate::service::asynchronous_message_service::assert_subscription_indication::AssertSubscriptionIndication;
+use crate::service::asynchronous_message_service::assert_subscription_request::AssertSubscriptionRequest;
+use crate::service::asynchronous_message_service::cancel_invitation_indication::CancelInvitationIndication;
+use crate::service::asynchronous_message_service::cancel_invitation_request::CancelInvitationRequest;
+use crate::service::asynchronous_message_service::cancel_subscription_indication::CancelSubscriptionIndication;
+use crate::service::asynchronous_message_service::cancel_subscription_request::CancelSubscriptionRequest;
+use crate::service::asynchronous_message_service::module_is_dead_indication::ModuleIsDeadIndication;
+use crate::service::asynchronous_message_service::register_indication::RegisterIndication;
+use crate::service::asynchronous_message_service::register_request::RegisterRequest;
+use crate::service::asynchronous_message_service::unregister_indication::UnregisterIndication;
+use crate::service::asynchronous_message_service::unregister_request::UnregisterRequest;
 use crate::function::MessageParameters;
 use crate::function::PrivateMessageTransmission;
 use crate::function::management_information_base::ModuleManagementInformationBase;
@@ -40,7 +77,7 @@ use crate::service::transport_service::TransportIndication;
 use crate::service::transport_service::TransportRequest;
 
 /// CCSDS 735.1-B-1 - 4.3 Application AMS Communication Procedures
-pub struct Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User> {
+pub struct Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User> {
     pub management_information_base: ManagementInformationBase,
     pub clock: ModuleClock,
     pub module_state: ModuleState<'s, Address>,
@@ -52,17 +89,33 @@ pub struct Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLaye
     pub reply_procedure: ReplyProcedure,
     pub announce_procedure: AnnounceProcedure,
     pub receive_procedure: ReceiveProcedure,
+    pub meta_ams_module_state: MetaAmsModuleState<'s, Address>,
+    pub configuration_server_interrogation_procedure: ConfigurationServerInterrogationProcedure,
+    pub registrar_location_procedure: RegistrarLocationProcedure<'s>,
+    pub module_registration_procedure: ModuleRegistrationProcedure<'s>,
+    pub unregistration_procedure: UnregistrationProcedure<'s>,
+    pub heartbeat_procedure: HeartbeatProcedure<'s>,
+    pub reconnection_procedure: ReconnectionProcedure<'s>,
+    pub resynchronization_procedure: ResynchronizationProcedure<'s>,
+    pub subscription_assertion_procedure: SubscriptionAssertionProcedure<'s>,
+    pub subscription_cancellation_procedure: SubscriptionCancellationProcedure<'s>,
+    pub invitation_assertion_procedure: InvitationAssertionProcedure<'s>,
+    pub invitation_cancellation_procedure: InvitationCancellationProcedure<'s>,
+    pub outbox: Outbox<'s, Address>,
     pub lower_layer: LowerLayer,
+    pub meta_ams_lower_layer: MetaAmsLowerLayer,
     pub user: User,
     pub transmission_buffer: &'s mut [u8],
     pub envelope_buffer: &'s mut [u8],
     pub reception_buffer: &'s mut [u8],
 }
 
-impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User> Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User> {
+impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User> Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User> {
     /// CCSDS 735.1-B-1 - 4.3 Application AMS Communication Procedures
     #[allow(clippy::too_many_arguments)]
-    pub fn new(management_information_base: ManagementInformationBase, clock: ModuleClock, module_state: ModuleState<'s, Address>, checksum_flag: bool, lower_layer: LowerLayer, user: User, transmission_buffer: &'s mut [u8], envelope_buffer: &'s mut [u8], reception_buffer: &'s mut [u8]) -> Self {
+    pub fn new(management_information_base: ManagementInformationBase, clock: ModuleClock, module_state: ModuleState<'s, Address>, meta_ams_module_state: MetaAmsModuleState<'s, Address>, meta_ams_configuration: MetaAmsConfiguration<'s>, lower_layer: LowerLayer, meta_ams_lower_layer: MetaAmsLowerLayer, user: User, outbox: Outbox<'s, Address>, transmission_buffer: &'s mut [u8], envelope_buffer: &'s mut [u8], reception_buffer: &'s mut [u8]) -> Self {
+        let checksum_flag = meta_ams_configuration.checksum_flag;
+
         Self {
             management_information_base,
             clock,
@@ -75,7 +128,21 @@ impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User> Modu
             reply_procedure: ReplyProcedure::new(),
             announce_procedure: AnnounceProcedure::new(),
             receive_procedure: ReceiveProcedure::new(),
+            meta_ams_module_state,
+            configuration_server_interrogation_procedure: ConfigurationServerInterrogationProcedure::new(),
+            registrar_location_procedure: RegistrarLocationProcedure::new(meta_ams_configuration),
+            module_registration_procedure: ModuleRegistrationProcedure::new(meta_ams_configuration),
+            unregistration_procedure: UnregistrationProcedure::new(meta_ams_configuration),
+            heartbeat_procedure: HeartbeatProcedure::new(meta_ams_configuration),
+            reconnection_procedure: ReconnectionProcedure::new(meta_ams_configuration),
+            resynchronization_procedure: ResynchronizationProcedure::new(meta_ams_configuration),
+            subscription_assertion_procedure: SubscriptionAssertionProcedure::new(meta_ams_configuration),
+            subscription_cancellation_procedure: SubscriptionCancellationProcedure::new(meta_ams_configuration),
+            invitation_assertion_procedure: InvitationAssertionProcedure::new(meta_ams_configuration),
+            invitation_cancellation_procedure: InvitationCancellationProcedure::new(meta_ams_configuration),
+            outbox,
             lower_layer,
+            meta_ams_lower_layer,
             user,
             transmission_buffer,
             envelope_buffer,
@@ -84,16 +151,21 @@ impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User> Modu
     }
 }
 
-impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User, UserError> Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User>
+impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
 where
-    ManagementInformationBase: ModuleManagementInformationBase,
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
     ModuleClock: Clock,
-    Address: Clone,
+    Address: Clone + PartialEq,
     LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
-    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
 {
     /// CCSDS 735.1-B-1 - 4.3.8 Receive
     pub async fn transport_indication(&mut self, transport_indication: &TransportIndication<'_, Address>) -> Result<(), ModuleError<ManagementInformationBase::Error, UserError>> {
+        if self.meta_ams_module_state.registration_state == RegistrationState::Stopped {
+            return Ok(());
+        }
+
         let reception = self.receive_procedure.receive(&self.management_information_base, &mut self.module_state, transport_indication.transport_service_data_unit, &mut *self.reception_buffer);
 
         let user_result = match reception {
@@ -113,7 +185,16 @@ where
 
     /// CCSDS 735.1-B-1 - 4.3.5 Query
     pub async fn poll(&mut self) -> Result<(), ModuleError<ManagementInformationBase::Error, UserError>> {
+        if self.meta_ams_module_state.registration_state == RegistrationState::Stopped {
+            return Ok(());
+        }
+
         let now = self.clock.now();
+        let result = self.poll_meta_ams(now);
+
+        if let Err(module_error) = self.conclude(result).await {
+            return Err(module_error);
+        }
 
         for index in 0..self.module_state.pending_queries.len() {
             let expired = match &self.module_state.pending_queries[index] {
@@ -128,6 +209,185 @@ where
                 return Err(module_error);
             }
         }
+
+        Ok(())
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub async fn meta_ams_transport_indication(&mut self, transport_indication: &TransportIndication<'_, Address>) -> Result<(), ModuleError<ManagementInformationBase::Error, UserError>> {
+        if self.meta_ams_module_state.registration_state == RegistrationState::Stopped {
+            return Ok(());
+        }
+
+        let meta_ams_message = match receive_meta_ams_protocol_data_unit(&self.management_information_base, transport_indication.transport_service_data_unit) {
+            Ok(meta_ams_message) => meta_ams_message,
+            Err(_) => return Ok(()),
+        };
+
+        let now = self.clock.now();
+        let result = self.receive_meta_ams_message(&meta_ams_message, transport_indication.source_transport_service_address.clone(), now);
+
+        self.conclude(result).await
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    fn receive_meta_ams_message(&mut self, meta_ams_message: &MetaAmsMessage<'_>, source_address: Address, now: Duration) -> Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>> {
+        let management_information_base = &self.management_information_base;
+        let meta_ams_module_state = &mut self.meta_ams_module_state;
+        let module_state = &mut self.module_state;
+        let outbox = &mut self.outbox;
+
+        match meta_ams_message.meta_ams_header.meta_ams_protocol_data_unit_type {
+            MetaAmsProtocolDataUnitType::CellSpecification => match self.registrar_location_procedure.receive_cell_specification(management_information_base, meta_ams_module_state, meta_ams_message, source_address) {
+                Ok(Some(registrar_location)) => self.conclude_registrar_location(registrar_location, now),
+                Ok(None) => Ok(()),
+                Err(meta_ams_procedure_error) => Err(meta_ams_procedure_error),
+            },
+            MetaAmsProtocolDataUnitType::RegistrarUnknown => match self.registrar_location_procedure.receive_registrar_unknown(meta_ams_module_state, meta_ams_message, source_address) {
+                Some(registrar_location) => self.conclude_registrar_location(registrar_location, now),
+                None => Ok(()),
+            },
+            MetaAmsProtocolDataUnitType::Rejection => self.module_registration_procedure.receive_rejection(meta_ams_module_state, meta_ams_message, outbox),
+            MetaAmsProtocolDataUnitType::YouAreIn => self.module_registration_procedure.receive_you_are_in(management_information_base, meta_ams_module_state, module_state, meta_ams_message, now, outbox),
+            MetaAmsProtocolDataUnitType::IAmStarting | MetaAmsProtocolDataUnitType::ModuleHasStarted => self.module_registration_procedure.note_module(management_information_base, meta_ams_module_state, module_state, meta_ams_message, now, outbox),
+            MetaAmsProtocolDataUnitType::IAmHere => self.module_registration_procedure.note_modules(management_information_base, meta_ams_module_state, module_state, meta_ams_message, outbox),
+            MetaAmsProtocolDataUnitType::IAmStopping => self.unregistration_procedure.receive_i_am_stopping(meta_ams_module_state, module_state, meta_ams_message, outbox),
+            MetaAmsProtocolDataUnitType::Heartbeat => {
+                self.heartbeat_procedure.receive_module_heartbeat(meta_ams_module_state, now);
+
+                Ok(())
+            },
+            MetaAmsProtocolDataUnitType::YouAreDead => self.reconnection_procedure.receive_you_are_dead(meta_ams_module_state, outbox),
+            MetaAmsProtocolDataUnitType::Reconnected => {
+                self.reconnection_procedure.receive_reconnected(meta_ams_module_state, meta_ams_message, now);
+
+                Ok(())
+            },
+            MetaAmsProtocolDataUnitType::CellStatus => self.resynchronization_procedure.receive_cell_status(management_information_base, meta_ams_module_state, module_state, meta_ams_message, now, outbox),
+            MetaAmsProtocolDataUnitType::ModuleStatus => self.resynchronization_procedure.receive_module_status(management_information_base, meta_ams_module_state, module_state, meta_ams_message, outbox),
+            MetaAmsProtocolDataUnitType::Subscribe => self.subscription_assertion_procedure.receive(management_information_base, meta_ams_module_state, module_state, meta_ams_message, outbox),
+            MetaAmsProtocolDataUnitType::Unsubscribe => self.subscription_cancellation_procedure.receive(meta_ams_module_state, module_state, meta_ams_message, outbox),
+            MetaAmsProtocolDataUnitType::Invite => self.invitation_assertion_procedure.receive(management_information_base, meta_ams_module_state, module_state, meta_ams_message, outbox),
+            MetaAmsProtocolDataUnitType::Disinvite => self.invitation_cancellation_procedure.receive(meta_ams_module_state, module_state, meta_ams_message, outbox),
+            _ => Ok(()),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.4 Registrar Location
+    fn locate_registrar(&mut self, now: Duration) -> Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>> {
+        let query_number = self.meta_ams_module_state.next_query_number();
+
+        match self.configuration_server_interrogation_procedure.interrogate(&self.management_information_base, self.meta_ams_module_state.configuration_server_address.as_ref(), query_number, now) {
+            Some((interrogation, address)) => {
+                self.meta_ams_module_state.interrogation = Some(interrogation);
+
+                self.registrar_location_procedure.query(&self.management_information_base, &self.meta_ams_module_state, &self.module_state, address, query_number, now, &mut self.outbox)
+            },
+            None => self.conclude_registrar_location(RegistrarLocation::Failed, now),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.4 Registrar Location
+    fn conclude_registrar_location(&mut self, registrar_location: RegistrarLocation, now: Duration) -> Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>> {
+        match (self.meta_ams_module_state.registration_state, registrar_location) {
+            (RegistrationState::LocatingRegistrar, RegistrarLocation::Succeeded) => self.module_registration_procedure.request_registration(&self.management_information_base, &mut self.meta_ams_module_state, &self.module_state, now, &mut self.outbox),
+            (RegistrationState::LocatingRegistrar, RegistrarLocation::Failed) => self.module_registration_procedure.abandon(&mut self.meta_ams_module_state, FaultExpression::RegistrarLocationFailed, &mut self.outbox),
+            (RegistrationState::Reconnecting, RegistrarLocation::Succeeded) => self.reconnection_procedure.reconnect(&self.management_information_base, &mut self.meta_ams_module_state, &self.module_state, now, &mut self.outbox),
+            (RegistrationState::Reconnecting, RegistrarLocation::Failed) => self.reconnection_procedure.terminate(&mut self.meta_ams_module_state),
+            _ => Ok(()),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    fn poll_meta_ams(&mut self, now: Duration) -> Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>> {
+        if let Err(meta_ams_procedure_error) = self.module_registration_procedure.expire(&mut self.meta_ams_module_state, now, &mut self.outbox) {
+            return Err(meta_ams_procedure_error);
+        }
+
+        if let Some(mut interrogation) = self.meta_ams_module_state.interrogation {
+            let address = self.configuration_server_interrogation_procedure.iterate(&self.management_information_base, &mut interrogation, now);
+
+            self.meta_ams_module_state.interrogation = Some(interrogation);
+
+            if let Some(address) = address
+                && let Err(meta_ams_procedure_error) = self.registrar_location_procedure.query(&self.management_information_base, &self.meta_ams_module_state, &self.module_state, address, interrogation.query_number, now, &mut self.outbox)
+            {
+                return Err(meta_ams_procedure_error);
+            }
+        }
+
+        match self.heartbeat_procedure.beat_module(&self.management_information_base, &mut self.meta_ams_module_state, &self.module_state, now, &mut self.outbox) {
+            Ok(HeartbeatOutcome::Reconnect) => {
+                self.meta_ams_module_state.registration_state = RegistrationState::Reconnecting;
+
+                self.locate_registrar(now)
+            },
+            Ok(_) => Ok(()),
+            Err(meta_ams_procedure_error) => Err(meta_ams_procedure_error),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    async fn conclude(&mut self, result: Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>>) -> Result<(), ModuleError<ManagementInformationBase::Error, UserError>> {
+        match result {
+            Ok(()) => self.flush().await,
+            Err(MetaAmsProcedureError::SupplementaryDataError(_) | MetaAmsProcedureError::InvalidSupplementaryDataLength | MetaAmsProcedureError::InvalidMetaAmsEndpointName) => {
+                self.outbox.clear();
+
+                Ok(())
+            },
+            Err(meta_ams_procedure_error) => {
+                self.outbox.clear();
+
+                Err(ModuleError::MetaAmsProcedureError(meta_ams_procedure_error))
+            },
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    async fn flush(&mut self) -> Result<(), ModuleError<ManagementInformationBase::Error, UserError>> {
+        for index in 0..self.outbox.transmissions.len() {
+            let transmission = match &self.outbox.transmissions[index] {
+                Some(transmission) => transmission,
+                None => continue,
+            };
+
+            let transport_request = TransportRequest {
+                transport_service_data_unit: self.outbox.message(transmission.start, transmission.end),
+                destination_transport_service_address: transmission.address.clone(),
+                flow_label: FLOW_LABEL_DEFAULT,
+            };
+
+            if self.meta_ams_lower_layer.send(&transport_request).await.is_err()
+                && let Err(module_error) = Self::deliver_fault(&mut self.user, FaultExpression::TransmissionFailed).await
+            {
+                self.outbox.clear();
+
+                return Err(module_error);
+            }
+        }
+
+        for index in 0..self.outbox.indications.len() {
+            let user_result = match self.outbox.indications[index] {
+                Some(MetaAmsIndication::RegisterIndication(register_indication)) => self.user.send(&register_indication).await,
+                Some(MetaAmsIndication::UnregisterIndication(unregister_indication)) => self.user.send(&unregister_indication).await,
+                Some(MetaAmsIndication::AssertSubscriptionIndication(assert_subscription_indication)) => self.user.send(&assert_subscription_indication).await,
+                Some(MetaAmsIndication::CancelSubscriptionIndication(cancel_subscription_indication)) => self.user.send(&cancel_subscription_indication).await,
+                Some(MetaAmsIndication::AssertInvitationIndication(assert_invitation_indication)) => self.user.send(&assert_invitation_indication).await,
+                Some(MetaAmsIndication::CancelInvitationIndication(cancel_invitation_indication)) => self.user.send(&cancel_invitation_indication).await,
+                Some(MetaAmsIndication::FaultIndication(fault_indication)) => self.user.send(&fault_indication).await,
+                Some(MetaAmsIndication::ModuleIsDeadIndication(module_is_dead_indication)) => self.user.send(&module_is_dead_indication).await,
+                Some(MetaAmsIndication::CeaseOperations | MetaAmsIndication::RestartRegistrar { .. }) | None => Ok(()),
+            };
+
+            if let Err(user_error) = user_result {
+                self.outbox.clear();
+
+                return Err(ModuleError::UserError(user_error));
+            }
+        }
+
+        self.outbox.clear();
 
         Ok(())
     }
@@ -236,13 +496,14 @@ where
     }
 }
 
-impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, User, UserError> Sender<PublishRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User>
+impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<PublishRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
 where
-    ManagementInformationBase: ModuleManagementInformationBase,
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
     ModuleClock: Clock,
-    Address: Clone,
+    Address: Clone + PartialEq,
     LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
-    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
 {
     type Error = ModuleError<ManagementInformationBase::Error, UserError>;
 
@@ -252,13 +513,14 @@ where
     }
 }
 
-impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, User, UserError> Sender<SendRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User>
+impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<SendRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
 where
-    ManagementInformationBase: ModuleManagementInformationBase,
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
     ModuleClock: Clock,
-    Address: Clone,
+    Address: Clone + PartialEq,
     LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
-    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
 {
     type Error = ModuleError<ManagementInformationBase::Error, UserError>;
 
@@ -271,13 +533,14 @@ where
     }
 }
 
-impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, User, UserError> Sender<QueryRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User>
+impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<QueryRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
 where
-    ManagementInformationBase: ModuleManagementInformationBase,
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
     ModuleClock: Clock,
-    Address: Clone,
+    Address: Clone + PartialEq,
     LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
-    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
 {
     type Error = ModuleError<ManagementInformationBase::Error, UserError>;
 
@@ -302,13 +565,14 @@ where
     }
 }
 
-impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, User, UserError> Sender<ReplyRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User>
+impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<ReplyRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
 where
-    ManagementInformationBase: ModuleManagementInformationBase,
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
     ModuleClock: Clock,
-    Address: Clone,
+    Address: Clone + PartialEq,
     LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
-    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
 {
     type Error = ModuleError<ManagementInformationBase::Error, UserError>;
 
@@ -321,13 +585,14 @@ where
     }
 }
 
-impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, User, UserError> Sender<AnnounceRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, User>
+impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<AnnounceRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
 where
-    ManagementInformationBase: ModuleManagementInformationBase,
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
     ModuleClock: Clock,
-    Address: Clone,
+    Address: Clone + PartialEq,
     LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
-    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
 {
     type Error = ModuleError<ManagementInformationBase::Error, UserError>;
 
@@ -375,6 +640,152 @@ where
     }
 }
 
+impl<'s, 'r, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<RegisterRequest<'r>> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
+where
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
+    ModuleClock: Clock,
+    Address: Clone + PartialEq,
+    LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
+{
+    type Error = ModuleError<ManagementInformationBase::Error, UserError>;
+
+    /// CCSDS 735.1-B-1 - 4.2.5 Module Registration
+    async fn send(&mut self, register_request: &RegisterRequest<'r>) -> Result<(), Self::Error> {
+        let now = self.clock.now();
+
+        let result = match self.module_registration_procedure.register(&self.management_information_base, &mut self.meta_ams_module_state, &mut self.module_state, register_request, &mut self.outbox) {
+            Ok(true) if self.meta_ams_module_state.registrar_address.is_some() => self.module_registration_procedure.request_registration(&self.management_information_base, &mut self.meta_ams_module_state, &self.module_state, now, &mut self.outbox),
+            Ok(true) => self.locate_registrar(now),
+            Ok(false) => Ok(()),
+            Err(meta_ams_procedure_error) => Err(meta_ams_procedure_error),
+        };
+
+        self.conclude(result).await
+    }
+}
+
+impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<UnregisterRequest> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
+where
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
+    ModuleClock: Clock,
+    Address: Clone + PartialEq,
+    LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
+{
+    type Error = ModuleError<ManagementInformationBase::Error, UserError>;
+
+    /// CCSDS 735.1-B-1 - 4.2.6 Unregistration
+    async fn send(&mut self, _unregister_request: &UnregisterRequest) -> Result<(), Self::Error> {
+        if self.meta_ams_module_state.registration_state == RegistrationState::Stopped {
+            return Ok(());
+        }
+
+        let now = self.clock.now();
+        let result = self.unregistration_procedure.unregister(&self.management_information_base, &mut self.meta_ams_module_state, &self.module_state, now, &mut self.outbox);
+
+        self.conclude(result).await
+    }
+}
+
+impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<AssertSubscriptionRequest> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
+where
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
+    ModuleClock: Clock,
+    Address: Clone + PartialEq,
+    LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
+{
+    type Error = ModuleError<ManagementInformationBase::Error, UserError>;
+
+    /// CCSDS 735.1-B-1 - 4.2.10 Subscription Assertion
+    async fn send(&mut self, assert_subscription_request: &AssertSubscriptionRequest) -> Result<(), Self::Error> {
+        if self.meta_ams_module_state.registration_state == RegistrationState::Stopped {
+            return Ok(());
+        }
+
+        let now = self.clock.now();
+        let result = self.subscription_assertion_procedure.assert_subscription(&self.management_information_base, &self.meta_ams_module_state, &mut self.module_state, assert_subscription_request, now, &mut self.outbox);
+
+        self.conclude(result).await
+    }
+}
+
+impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<CancelSubscriptionRequest> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
+where
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
+    ModuleClock: Clock,
+    Address: Clone + PartialEq,
+    LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
+{
+    type Error = ModuleError<ManagementInformationBase::Error, UserError>;
+
+    /// CCSDS 735.1-B-1 - 4.2.11 Subscription Cancellation
+    async fn send(&mut self, cancel_subscription_request: &CancelSubscriptionRequest) -> Result<(), Self::Error> {
+        if self.meta_ams_module_state.registration_state == RegistrationState::Stopped {
+            return Ok(());
+        }
+
+        let now = self.clock.now();
+        let result = self.subscription_cancellation_procedure.cancel(&self.management_information_base, &self.meta_ams_module_state, &mut self.module_state, cancel_subscription_request, now, &mut self.outbox);
+
+        self.conclude(result).await
+    }
+}
+
+impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<AssertInvitationRequest> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
+where
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
+    ModuleClock: Clock,
+    Address: Clone + PartialEq,
+    LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
+{
+    type Error = ModuleError<ManagementInformationBase::Error, UserError>;
+
+    /// CCSDS 735.1-B-1 - 4.2.12 Invitation Assertion
+    async fn send(&mut self, assert_invitation_request: &AssertInvitationRequest) -> Result<(), Self::Error> {
+        if self.meta_ams_module_state.registration_state == RegistrationState::Stopped {
+            return Ok(());
+        }
+
+        let now = self.clock.now();
+        let result = self.invitation_assertion_procedure.assert_invitation(&self.management_information_base, &self.meta_ams_module_state, &mut self.module_state, assert_invitation_request, now, &mut self.outbox);
+
+        self.conclude(result).await
+    }
+}
+
+impl<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User, UserError> Sender<CancelInvitationRequest> for Module<'s, ManagementInformationBase, ModuleClock, Address, LowerLayer, MetaAmsLowerLayer, User>
+where
+    ManagementInformationBase: ModuleManagementInformationBase<Address = Address>,
+    ModuleClock: Clock,
+    Address: Clone + PartialEq,
+    LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    MetaAmsLowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
+    User: Sender<FaultIndication, Error = UserError> + for<'p> Sender<MessageIndication<'p>, Error = UserError> + for<'p> Sender<QueryIndication<'p>, Error = UserError> + for<'p> Sender<ReplyIndication<'p>, Error = UserError> + Sender<RegisterIndication, Error = UserError> + Sender<UnregisterIndication, Error = UserError> + Sender<AssertSubscriptionIndication, Error = UserError> + Sender<CancelSubscriptionIndication, Error = UserError> + Sender<AssertInvitationIndication, Error = UserError> + Sender<CancelInvitationIndication, Error = UserError> + Sender<ModuleIsDeadIndication, Error = UserError>,
+{
+    type Error = ModuleError<ManagementInformationBase::Error, UserError>;
+
+    /// CCSDS 735.1-B-1 - 4.2.13 Invitation Cancellation
+    async fn send(&mut self, cancel_invitation_request: &CancelInvitationRequest) -> Result<(), Self::Error> {
+        if self.meta_ams_module_state.registration_state == RegistrationState::Stopped {
+            return Ok(());
+        }
+
+        let now = self.clock.now();
+        let result = self.invitation_cancellation_procedure.cancel(&self.management_information_base, &self.meta_ams_module_state, &mut self.module_state, cancel_invitation_request, now, &mut self.outbox);
+
+        self.conclude(result).await
+    }
+}
+
 #[cfg(test)]
 mod test {
     use core::time::Duration;
@@ -397,6 +808,15 @@ mod test {
     use crate::service::test::Pools;
     use crate::service::test::block_on;
     use crate::service::transport_service::TransportIndication;
+    use crate::function::meta_ams_module_state::RegistrationState;
+    use crate::function::test::TestMessage;
+    use crate::function::test::VENTURE_NUMBER;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
+    use crate::service::asynchronous_message_service::assert_subscription_request::AssertSubscriptionRequest;
+    use crate::service::asynchronous_message_service::register_request::RegisterRequest;
+    use crate::service::test::CONFIGURATION_SERVER_ADDRESS;
+    use crate::service::test::REGISTRAR_ADDRESS;
+    use crate::function::test::BEST_EFFORT;
 
     #[test]
     fn publishes_to_each_subscriber() {
@@ -530,5 +950,89 @@ mod test {
         assert_eq!(block_on(module.transport_indication(&transport_indication)), Ok(()));
         assert_eq!(module.user.fault_count, 0);
         assert_eq!(module.user.message_count, 0);
+    }
+
+    #[test]
+    fn interrogates_configuration_servers_to_locate_registrar() {
+        let mut pools = Pools::new();
+        let mut module = pools.module(1, false);
+        let register_request = RegisterRequest::new(b"application", b"authority", 0, 3, None, None).unwrap();
+
+        assert_eq!(block_on(module.send(&register_request)), Ok(()));
+        assert_eq!(module.meta_ams_module_state.registration_state, RegistrationState::LocatingRegistrar);
+        assert_eq!(module.meta_ams_lower_layer.count(), 1);
+        assert_eq!(module.meta_ams_lower_layer.message(0).destination, CONFIGURATION_SERVER_ADDRESS);
+        assert_eq!(module.meta_ams_lower_layer.message(0).meta_ams_protocol_data_unit_type(), MetaAmsProtocolDataUnitType::RegistrarQuery);
+
+        module.clock.now = Duration::from_secs(5);
+
+        assert_eq!(block_on(module.poll()), Ok(()));
+        assert_eq!(module.meta_ams_lower_layer.count(), 2);
+        assert_eq!(module.meta_ams_lower_layer.message(1).destination, 11);
+
+        let registrar_unknown = TestMessage::new(MetaAmsProtocolDataUnitType::RegistrarUnknown, 0, 0, 0, 1, &[]);
+        let transport_indication = TransportIndication::new(&registrar_unknown.buffer[..registrar_unknown.length], 11, 0);
+
+        assert_eq!(block_on(module.meta_ams_transport_indication(&transport_indication)), Ok(()));
+        assert_eq!(module.meta_ams_module_state.registration_state, RegistrationState::Unregistered);
+        assert_eq!(module.user.faults[0], Some(FaultExpression::RegistrarLocationFailed));
+    }
+
+    #[test]
+    fn times_out_registration() {
+        let mut pools = Pools::new();
+        let mut module = pools.module(1, false);
+        let register_request = RegisterRequest::new(b"application", b"authority", 0, 3, None, None).unwrap();
+
+        module.meta_ams_module_state.registrar_address = Some(REGISTRAR_ADDRESS);
+
+        assert_eq!(block_on(module.send(&register_request)), Ok(()));
+        assert_eq!(module.meta_ams_lower_layer.message(0).destination, REGISTRAR_ADDRESS);
+        assert_eq!(module.meta_ams_lower_layer.message(0).meta_ams_protocol_data_unit_type(), MetaAmsProtocolDataUnitType::ModuleRegistration);
+
+        module.clock.now = Duration::from_secs(4);
+
+        assert_eq!(block_on(module.poll()), Ok(()));
+        assert_eq!(module.user.fault_count, 0);
+
+        module.clock.now = Duration::from_secs(5);
+
+        assert_eq!(block_on(module.poll()), Ok(()));
+        assert_eq!(module.user.faults[0], Some(FaultExpression::RegistrationTimedOut));
+        assert_eq!(module.meta_ams_module_state.registration_state, RegistrationState::Unregistered);
+    }
+
+    #[test]
+    fn stops_when_declared_dead() {
+        let mut pools = Pools::new();
+        let mut module = pools.module(1, false);
+        let you_are_dead = TestMessage::new(MetaAmsProtocolDataUnitType::YouAreDead, VENTURE_NUMBER, 0, 0, 0, &[]);
+        let transport_indication = TransportIndication::new(&you_are_dead.buffer[..you_are_dead.length], REGISTRAR_ADDRESS, 0);
+        let assert_subscription_request = AssertSubscriptionRequest::new(5, BEST_EFFORT, None, None, 0, 0, 0).unwrap();
+
+        module.meta_ams_module_state.registrar_address = Some(REGISTRAR_ADDRESS);
+        module.meta_ams_module_state.registration_state = RegistrationState::Registered;
+
+        assert_eq!(block_on(module.meta_ams_transport_indication(&transport_indication)), Ok(()));
+        assert_eq!(module.meta_ams_module_state.registration_state, RegistrationState::Stopped);
+        assert_eq!(module.user.module_is_dead_count, 1);
+        assert_eq!(block_on(module.send(&assert_subscription_request)), Ok(()));
+        assert_eq!(block_on(module.meta_ams_transport_indication(&transport_indication)), Ok(()));
+        assert_eq!(block_on(module.poll()), Ok(()));
+        assert_eq!(module.meta_ams_lower_layer.count(), 0);
+        assert_eq!(module.user.module_is_dead_count, 1);
+        assert_eq!(module.user.assert_subscription_count, 0);
+    }
+
+    #[test]
+    fn reports_failed_meta_ams_transmission() {
+        let mut pools = Pools::new();
+        let mut module = pools.module(1, false);
+        let register_request = RegisterRequest::new(b"application", b"authority", 0, 3, None, None).unwrap();
+
+        module.meta_ams_lower_layer.failing = true;
+
+        assert_eq!(block_on(module.send(&register_request)), Ok(()));
+        assert_eq!(module.user.faults[0], Some(FaultExpression::TransmissionFailed));
     }
 }

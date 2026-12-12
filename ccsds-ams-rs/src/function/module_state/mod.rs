@@ -17,6 +17,7 @@ pub struct NotedModule<Address> {
     pub unit_number: u16,
     pub module_number: u8,
     pub role_number: u8,
+    pub meta_ams_address: Option<Address>,
     pub best_fit_delivery_points: [Option<Address>; NUMBER_OF_DELIVERY_VECTORS],
 }
 
