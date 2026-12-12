@@ -119,3 +119,10 @@ dependencies = [
 [[package]]
 name = "ccsds-uslp-rs"
 version = "0.1.0"
+dependencies = [
+ "ccsds-cop1-rs",
+ "ccsds-epp-rs",
+ "ccsds-io-rs",
+ "ccsds-sdls-rs",
+ "ccsds-spp-rs",
+]

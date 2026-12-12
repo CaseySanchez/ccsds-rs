@@ -4,6 +4,11 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
+ccsds-cop1-rs = { path = "../ccsds-cop1-rs" }
+ccsds-epp-rs = { path = "../ccsds-epp-rs" }
+ccsds-io-rs = { path = "../ccsds-io-rs" }
+ccsds-sdls-rs = { path = "../ccsds-sdls-rs" }
+ccsds-spp-rs = { path = "../ccsds-spp-rs" }
 
 [lints]
 workspace = true

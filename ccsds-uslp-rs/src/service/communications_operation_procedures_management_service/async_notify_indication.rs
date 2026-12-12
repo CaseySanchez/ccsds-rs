@@ -1,0 +1,26 @@
+use ccsds_cop1_rs::service::asynchronous_notification::NotificationType;
+
+use crate::service::GlobalVirtualChannelIdentifier;
+
+/// CCSDS 732.1-B-3 - 3.12.3.4 Async_Notify.indication
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AsyncNotifyIndication {
+    pub global_virtual_channel_identifier: GlobalVirtualChannelIdentifier,
+    pub notification_type: NotificationType,
+}
+
+#[cfg(test)]
+mod test {
+    use ccsds_cop1_rs::service::asynchronous_notification::NotificationType;
+
+    use crate::service::communications_operation_procedures_management_service::async_notify_indication::AsyncNotifyIndication;
+    use crate::service::test::global_virtual_channel_identifier;
+
+    #[test]
+    fn holds_parameters() {
+        let async_notify_indication = AsyncNotifyIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), notification_type: NotificationType::Suspend };
+
+        assert_eq!(async_notify_indication.global_virtual_channel_identifier, global_virtual_channel_identifier(1, 2));
+        assert_eq!(async_notify_indication.notification_type, NotificationType::Suspend);
+    }
+}

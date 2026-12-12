@@ -1,0 +1,47 @@
+use crate::protocol_data_unit::uslp_transfer_frame::frame_error_control_field::FRAME_ERROR_CONTROL_FIELD_LENGTH;
+
+pub use crate::protocol_data_unit::uslp_transfer_frame::frame_error_control_field::FrameErrorControlFieldError;
+
+/// CCSDS 732.1-B-3 - 4.1.6 Frame Error Control Field
+pub struct FrameErrorControlField<'a> {
+    pub buffer: &'a [u8],
+}
+
+impl<'a> FrameErrorControlField<'a> {
+    /// CCSDS 732.1-B-3 - 4.1.6.2 General
+    pub fn new(buffer: &'a [u8]) -> Result<Self, FrameErrorControlFieldError> {
+        if buffer.len() != FRAME_ERROR_CONTROL_FIELD_LENGTH {
+            return Err(FrameErrorControlFieldError::InvalidLength);
+        }
+
+        Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.6 Frame Error Control Field
+    pub fn frame_error_control_field(&self) -> u16 {
+        let mut frame_error_control_field = 0u16;
+
+        frame_error_control_field |= (self.buffer[0] as u16) << 8;
+        frame_error_control_field |= self.buffer[1] as u16;
+
+        frame_error_control_field
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::protocol_data_unit::uslp_transfer_frame::frame_error_control_field::frame_error_control_field::FrameErrorControlField;
+    use crate::protocol_data_unit::uslp_transfer_frame::frame_error_control_field::frame_error_control_field::FrameErrorControlFieldError;
+
+    #[test]
+    fn decodes_field() {
+        let buffer = [0x29, 0xB1];
+
+        match FrameErrorControlField::new(&buffer) {
+            Ok(frame_error_control_field) => assert_eq!(frame_error_control_field.frame_error_control_field(), 0x29B1),
+            Err(_) => panic!("invalid frame error control field"),
+        }
+
+        assert!(matches!(FrameErrorControlField::new(&[0]), Err(FrameErrorControlFieldError::InvalidLength)));
+    }
+}
