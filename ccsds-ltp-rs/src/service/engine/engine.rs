@@ -13,6 +13,9 @@ use crate::function::data_segment_reception_procedure::data_segment_reception_pr
 use crate::function::engine_state::engine_state::EngineState;
 use crate::function::handle_miscolored_segment_procedure::handle_miscolored_segment_procedure::HandleMiscoloredSegmentProcedure;
 use crate::function::is_reception_session_complete;
+use crate::function::licklider_transmission_protocol_authentication::AuthenticationCryptography;
+use crate::function::licklider_transmission_protocol_authentication::AuthenticationStatus;
+use crate::function::licklider_transmission_protocol_authentication::licklider_transmission_protocol_authentication::LickliderTransmissionProtocolAuthentication;
 use crate::function::management_information_base::ManagementInformationBase;
 use crate::function::resume_timers_procedure::resume_timers_procedure::ResumeTimersProcedure;
 use crate::function::retransmit_cancellation_segment_procedure::retransmit_cancellation_segment_procedure::RetransmitCancellationSegmentProcedure;
@@ -56,16 +59,19 @@ use crate::service::underlying_communication_protocol_service::SegmentIndication
 use crate::service::underlying_communication_protocol_service::SegmentRequest;
 
 /// RFC 5326 - 6 Internal Procedures
-pub struct Engine<'s, Mib: ManagementInformationBase, EngineClock, Random, LowerLayer, User> {
+pub struct Engine<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, LowerLayer, User> {
     pub management_information_base: Mib,
     pub clock: EngineClock,
     pub random_number_generator: Random,
+    pub cryptography: Cryptography,
     pub engine_state: EngineState<'s, Mib::Address>,
     pub outbox: IndicationOutbox<'s>,
     pub client_service_identifiers: &'s [u64],
     pub lower_layer: LowerLayer,
     pub user: User,
     pub transmission_buffer: &'s mut [u8],
+    pub authentication_buffer: &'s mut [u8],
+    pub licklider_transmission_protocol_authentication: LickliderTransmissionProtocolAuthentication,
     pub transmission_request_procedure: TransmissionRequestProcedure,
     pub cancellation_request_procedure: CancellationRequestProcedure,
     pub start_transmission_procedure: StartTransmissionProcedure,
@@ -90,30 +96,35 @@ pub struct Engine<'s, Mib: ManagementInformationBase, EngineClock, Random, Lower
     pub handle_miscolored_segment_procedure: HandleMiscoloredSegmentProcedure,
 }
 
-impl<'s, Mib: ManagementInformationBase, EngineClock, Random, LowerLayer, User> Engine<'s, Mib, EngineClock, Random, LowerLayer, User> {
+impl<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, LowerLayer, User> Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User> {
     /// RFC 5326 - 6 Internal Procedures
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         management_information_base: Mib,
         clock: EngineClock,
         random_number_generator: Random,
+        cryptography: Cryptography,
         engine_state: EngineState<'s, Mib::Address>,
         outbox: IndicationOutbox<'s>,
         client_service_identifiers: &'s [u64],
         lower_layer: LowerLayer,
         user: User,
         transmission_buffer: &'s mut [u8],
+        authentication_buffer: &'s mut [u8],
     ) -> Self {
         Self {
             management_information_base,
             clock,
             random_number_generator,
+            cryptography,
             engine_state,
             outbox,
             client_service_identifiers,
             lower_layer,
             user,
             transmission_buffer,
+            authentication_buffer,
+            licklider_transmission_protocol_authentication: LickliderTransmissionProtocolAuthentication::new(),
             transmission_request_procedure: TransmissionRequestProcedure::new(),
             cancellation_request_procedure: CancellationRequestProcedure::new(),
             start_transmission_procedure: StartTransmissionProcedure::new(),
@@ -140,11 +151,12 @@ impl<'s, Mib: ManagementInformationBase, EngineClock, Random, LowerLayer, User> 
     }
 }
 
-impl<'s, Mib, EngineClock, Random, LowerLayer, User, UserError, LowerLayerError> Engine<'s, Mib, EngineClock, Random, LowerLayer, User>
+impl<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User>
 where
     Mib: ManagementInformationBase,
     EngineClock: Clock,
     Random: RandomNumberGenerator,
+    Cryptography: AuthenticationCryptography<Error = CryptographyError>,
     LowerLayer: for<'p> Sender<SegmentRequest<'p, Mib::Address>, Error = LowerLayerError>,
     User: Sender<TransmissionSessionStartIndication, Error = UserError>
         + Sender<ReceptionSessionStartIndication, Error = UserError>
@@ -156,7 +168,7 @@ where
         + Sender<ReceptionSessionCancellationIndication, Error = UserError>,
 {
     /// RFC 5326 - 4.1 Transmission Request
-    pub async fn transmission_request(&mut self, transmission_request: &TransmissionRequest<'_>) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    pub async fn transmission_request(&mut self, transmission_request: &TransmissionRequest<'_>) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let result = match self.transmission_request_procedure.request(&self.management_information_base, &mut self.random_number_generator, &mut self.engine_state, transmission_request, &mut self.outbox) {
             Ok(_) => Ok(()),
             Err(procedure_error) => Err(procedure_error),
@@ -166,35 +178,35 @@ where
     }
 
     /// RFC 5326 - 4.2 Cancellation Request
-    pub async fn cancel_transmission(&mut self, cancel_transmission_request: &CancelTransmissionRequest) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    pub async fn cancel_transmission(&mut self, cancel_transmission_request: &CancelTransmissionRequest) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let result = self.cancellation_request_procedure.cancel_transmission(&self.management_information_base, &mut self.engine_state, cancel_transmission_request);
 
         self.conclude(result, None).await
     }
 
     /// RFC 5326 - 4.2 Cancellation Request
-    pub async fn cancel_reception(&mut self, cancel_reception_request: &CancelReceptionRequest) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    pub async fn cancel_reception(&mut self, cancel_reception_request: &CancelReceptionRequest) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let result = self.cancellation_request_procedure.cancel_reception(&self.management_information_base, &mut self.engine_state, cancel_reception_request);
 
         self.conclude(result, None).await
     }
 
     /// RFC 5326 - 6.1 Start Transmission
-    pub async fn start_transmission(&mut self, remote_engine_identifier: u64) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    pub async fn start_transmission(&mut self, remote_engine_identifier: u64) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let result = self.start_transmission_procedure.start(&mut self.engine_state, remote_engine_identifier);
 
         self.conclude(result, None).await
     }
 
     /// RFC 5326 - 6.4 Stop Transmission
-    pub async fn stop_transmission(&mut self, remote_engine_identifier: u64) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    pub async fn stop_transmission(&mut self, remote_engine_identifier: u64) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let result = self.stop_transmission_procedure.stop(&mut self.engine_state, remote_engine_identifier);
 
         self.conclude(result, None).await
     }
 
     /// RFC 5326 - 6.6 Resume Timers
-    pub async fn start_reception(&mut self, remote_engine_identifier: u64) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    pub async fn start_reception(&mut self, remote_engine_identifier: u64) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let now = self.clock.now();
         let result = self.resume_timers_procedure.resume(&self.management_information_base, &mut self.engine_state, remote_engine_identifier, now);
 
@@ -202,7 +214,7 @@ where
     }
 
     /// RFC 5326 - 6.5 Suspend Timers
-    pub async fn stop_reception(&mut self, remote_engine_identifier: u64) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    pub async fn stop_reception(&mut self, remote_engine_identifier: u64) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let now = self.clock.now();
         let result = self.suspend_timers_procedure.suspend(&self.management_information_base, &mut self.engine_state, remote_engine_identifier, now);
 
@@ -210,7 +222,7 @@ where
     }
 
     /// RFC 5326 - 6 Internal Procedures
-    pub async fn poll(&mut self) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    pub async fn poll(&mut self) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let now = self.clock.now();
         let result = self.expire_timers(now);
 
@@ -218,9 +230,9 @@ where
     }
 
     /// RFC 5326 - 6 Internal Procedures
-    pub async fn segment_indication(&mut self, segment_indication: &SegmentIndication<'_, Mib::Address>) -> Result<(), EngineError<UserError, LowerLayerError>> {
-        let segment = match Segment::decode(segment_indication.segment) {
-            Ok((segment, _)) => segment,
+    pub async fn segment_indication(&mut self, segment_indication: &SegmentIndication<'_, Mib::Address>) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
+        let (segment, segment_length) = match Segment::decode(segment_indication.segment) {
+            Ok(decoded) => decoded,
             Err(_) => return Ok(()),
         };
 
@@ -230,6 +242,31 @@ where
 
         let segment_type_code = segment.segment_header.segment_type_code;
         let session_identifier = segment.segment_header.session_identifier;
+        let local_engine_identifier = self.management_information_base.local_engine_configuration_information().local_engine_identifier;
+        let remote_engine_identifier = if session_identifier.session_originator == local_engine_identifier {
+            self.engine_state
+                .transmission_session_index(session_identifier.session_number)
+                .and_then(|transmission_session_index| self.engine_state.transmission_sessions[transmission_session_index].state)
+                .map(|state| state.destination_ltp_engine_identifier)
+        } else {
+            Some(session_identifier.session_originator)
+        };
+        let authentication_status = self.licklider_transmission_protocol_authentication.verify(&self.management_information_base, &mut self.cryptography, remote_engine_identifier, &segment, &segment_indication.segment[..segment_length]);
+
+        match authentication_status {
+            AuthenticationStatus::Rejected => return Ok(()),
+            AuthenticationStatus::Unauthenticated => {
+                let authentication_required = remote_engine_identifier
+                    .and_then(|remote_engine_identifier| self.management_information_base.remote_engine_configuration_information(remote_engine_identifier))
+                    .is_some_and(|remote_engine_configuration_information| remote_engine_configuration_information.require_authentication_on_incoming_sessions);
+                let first_segment = segment_type_code.is_data_segment() && session_identifier.session_originator != local_engine_identifier && self.engine_state.reception_session_index(session_identifier).is_none();
+
+                if authentication_required && first_segment {
+                    return Ok(());
+                }
+            },
+            AuthenticationStatus::Authenticated => {},
+        }
         let underlying_communication_protocols_address = segment_indication.underlying_communication_protocols_address;
         let mut green_part_bytes = None;
         let result = match segment.segment_content {
@@ -416,9 +453,13 @@ where
     }
 
     /// RFC 5326 - 6.1 Start Transmission
-    async fn transmit(&mut self) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    async fn transmit(&mut self) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         loop {
-            let dequeued_segment = match self.start_transmission_procedure.dequeue(&self.management_information_base, &mut self.engine_state, &mut *self.transmission_buffer) {
+            let management_information_base = &self.management_information_base;
+            let cryptography = &self.cryptography;
+            let licklider_transmission_protocol_authentication = &self.licklider_transmission_protocol_authentication;
+            let authentication_overhead = |remote_engine_identifier| licklider_transmission_protocol_authentication.overhead(management_information_base, cryptography, remote_engine_identifier);
+            let dequeued_segment = match self.start_transmission_procedure.dequeue(management_information_base, &mut self.engine_state, authentication_overhead, &mut *self.transmission_buffer) {
                 Ok(Some(dequeued_segment)) => dequeued_segment,
                 Ok(None) => return Ok(()),
                 Err(procedure_error) => return Err(EngineError::ProcedureError(procedure_error)),
@@ -427,6 +468,19 @@ where
             let segment = match self.transmission_buffer.get(..dequeued_segment.length) {
                 Some(segment) => segment,
                 None => return Err(EngineError::ProcedureError(ProcedureError::MaximumSegmentLengthTooSmall)),
+            };
+
+            let authenticated_length = match dequeued_segment.remote_engine_identifier {
+                Some(remote_engine_identifier) => match self.licklider_transmission_protocol_authentication.authenticate(&self.management_information_base, &mut self.cryptography, remote_engine_identifier, segment, &mut *self.authentication_buffer) {
+                    Ok(authenticated_length) => authenticated_length,
+                    Err(error) => return Err(EngineError::LickliderTransmissionProtocolAuthenticationError(error)),
+                },
+                None => None,
+            };
+
+            let segment = match authenticated_length {
+                Some(authenticated_length) => &self.authentication_buffer[..authenticated_length],
+                None => segment,
             };
 
             if let Err(lower_layer_error) = self.lower_layer.send(&SegmentRequest::new(segment, dequeued_segment.underlying_communication_protocols_address)).await {
@@ -442,7 +496,7 @@ where
     }
 
     /// RFC 5326 - 7 Notices to Client Service
-    async fn deliver(&mut self, green_part_bytes: Option<&[u8]>) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    async fn deliver(&mut self, green_part_bytes: Option<&[u8]>) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let mut result = Ok(());
 
         for index in 0..self.outbox.length {
@@ -501,7 +555,7 @@ where
     }
 
     /// RFC 5326 - 6 Internal Procedures
-    async fn conclude(&mut self, result: Result<(), ProcedureError>, green_part_bytes: Option<&[u8]>) -> Result<(), EngineError<UserError, LowerLayerError>> {
+    async fn conclude(&mut self, result: Result<(), ProcedureError>, green_part_bytes: Option<&[u8]>) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let transmit_result = self.transmit().await;
         let deliver_result = self.deliver(green_part_bytes).await;
 
@@ -519,11 +573,12 @@ where
     }
 }
 
-impl<'s, 'r, Mib, EngineClock, Random, LowerLayer, User, UserError, LowerLayerError> Sender<TransmissionRequest<'r>> for Engine<'s, Mib, EngineClock, Random, LowerLayer, User>
+impl<'s, 'r, Mib, EngineClock, Random, Cryptography, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<TransmissionRequest<'r>> for Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User>
 where
     Mib: ManagementInformationBase,
     EngineClock: Clock,
     Random: RandomNumberGenerator,
+    Cryptography: AuthenticationCryptography<Error = CryptographyError>,
     LowerLayer: for<'p> Sender<SegmentRequest<'p, Mib::Address>, Error = LowerLayerError>,
     User: Sender<TransmissionSessionStartIndication, Error = UserError>
         + Sender<ReceptionSessionStartIndication, Error = UserError>
@@ -534,7 +589,7 @@ where
         + Sender<TransmissionSessionCancellationIndication, Error = UserError>
         + Sender<ReceptionSessionCancellationIndication, Error = UserError>,
 {
-    type Error = EngineError<UserError, LowerLayerError>;
+    type Error = EngineError<UserError, LowerLayerError, CryptographyError>;
 
     /// CCSDS 734.1-B-1 - 4.4.1 Transmission.request
     async fn send(&mut self, transmission_request: &TransmissionRequest<'r>) -> Result<(), Self::Error> {
@@ -542,11 +597,12 @@ where
     }
 }
 
-impl<'s, Mib, EngineClock, Random, LowerLayer, User, UserError, LowerLayerError> Sender<CancelTransmissionRequest> for Engine<'s, Mib, EngineClock, Random, LowerLayer, User>
+impl<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<CancelTransmissionRequest> for Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User>
 where
     Mib: ManagementInformationBase,
     EngineClock: Clock,
     Random: RandomNumberGenerator,
+    Cryptography: AuthenticationCryptography<Error = CryptographyError>,
     LowerLayer: for<'p> Sender<SegmentRequest<'p, Mib::Address>, Error = LowerLayerError>,
     User: Sender<TransmissionSessionStartIndication, Error = UserError>
         + Sender<ReceptionSessionStartIndication, Error = UserError>
@@ -557,7 +613,7 @@ where
         + Sender<TransmissionSessionCancellationIndication, Error = UserError>
         + Sender<ReceptionSessionCancellationIndication, Error = UserError>,
 {
-    type Error = EngineError<UserError, LowerLayerError>;
+    type Error = EngineError<UserError, LowerLayerError, CryptographyError>;
 
     /// CCSDS 734.1-B-1 - 4.4.2 CancelTransmission.request
     async fn send(&mut self, cancel_transmission_request: &CancelTransmissionRequest) -> Result<(), Self::Error> {
@@ -565,11 +621,12 @@ where
     }
 }
 
-impl<'s, Mib, EngineClock, Random, LowerLayer, User, UserError, LowerLayerError> Sender<CancelReceptionRequest> for Engine<'s, Mib, EngineClock, Random, LowerLayer, User>
+impl<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<CancelReceptionRequest> for Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User>
 where
     Mib: ManagementInformationBase,
     EngineClock: Clock,
     Random: RandomNumberGenerator,
+    Cryptography: AuthenticationCryptography<Error = CryptographyError>,
     LowerLayer: for<'p> Sender<SegmentRequest<'p, Mib::Address>, Error = LowerLayerError>,
     User: Sender<TransmissionSessionStartIndication, Error = UserError>
         + Sender<ReceptionSessionStartIndication, Error = UserError>
@@ -580,7 +637,7 @@ where
         + Sender<TransmissionSessionCancellationIndication, Error = UserError>
         + Sender<ReceptionSessionCancellationIndication, Error = UserError>,
 {
-    type Error = EngineError<UserError, LowerLayerError>;
+    type Error = EngineError<UserError, LowerLayerError, CryptographyError>;
 
     /// CCSDS 734.1-B-1 - 4.4.3 CancelReception.request
     async fn send(&mut self, cancel_reception_request: &CancelReceptionRequest) -> Result<(), Self::Error> {

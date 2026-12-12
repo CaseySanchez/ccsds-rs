@@ -16,6 +16,7 @@ pub(crate) mod test {
     use crate::function::test::CLIENT_SERVICE_IDENTIFIER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::REMOTE_ENGINE_IDENTIFIER;
+    use crate::function::test::TestCryptography;
     use crate::function::test::TestManagementInformationBase;
     use crate::function::test::TestRandomNumberGenerator;
     use crate::function::test::test_engine_state;
@@ -207,7 +208,7 @@ pub(crate) mod test {
         }
     }
 
-    type TestEngine<'s> = Engine<'s, TestManagementInformationBase, TestClock, TestRandomNumberGenerator, TestLowerLayer, TestUser>;
+    type TestEngine<'s> = Engine<'s, TestManagementInformationBase, TestClock, TestRandomNumberGenerator, TestCryptography, TestLowerLayer, TestUser>;
 
     const CLIENT_SERVICE_IDENTIFIERS: [u64; 1] = [CLIENT_SERVICE_IDENTIFIER];
 
@@ -250,27 +251,33 @@ pub(crate) mod test {
 
             let mut sender_transmission_buffer = [0u8; 1024];
             let mut receiver_transmission_buffer = [0u8; 1024];
+            let mut sender_authentication_buffer = [0u8; 1024];
+            let mut receiver_authentication_buffer = [0u8; 1024];
             let mut $sender: TestEngine<'_> = Engine::new(
                 TestManagementInformationBase::new(LOCAL_ENGINE_IDENTIFIER),
                 TestClock::default(),
                 TestRandomNumberGenerator,
+                TestCryptography,
                 sender_engine_state,
                 sender_outbox,
                 &CLIENT_SERVICE_IDENTIFIERS,
                 TestLowerLayer::new(),
                 TestUser::new(),
                 &mut sender_transmission_buffer,
+                &mut sender_authentication_buffer,
             );
             let mut $receiver: TestEngine<'_> = Engine::new(
                 TestManagementInformationBase::new(REMOTE_ENGINE_IDENTIFIER),
                 TestClock::default(),
                 TestRandomNumberGenerator,
+                TestCryptography,
                 receiver_engine_state,
                 receiver_outbox,
                 &CLIENT_SERVICE_IDENTIFIERS,
                 TestLowerLayer::new(),
                 TestUser::new(),
                 &mut receiver_transmission_buffer,
+                &mut receiver_authentication_buffer,
             );
 
             assert_eq!(block_on($sender.start_transmission(REMOTE_ENGINE_IDENTIFIER)), Ok(()));
@@ -459,5 +466,64 @@ pub(crate) mod test {
         assert!(receiver.user.indications().eq([]));
         assert!(is_idle(&receiver));
         assert!(is_idle(&sender));
+    }
+
+    #[test]
+    fn transfers_an_authenticated_red_block() {
+        test_engines!(sender, receiver);
+
+        let block = block();
+
+        sender.management_information_base.use_authentication_when_sending = true;
+        sender.management_information_base.require_authentication_on_incoming_sessions = true;
+        sender.management_information_base.maximum_segment_length = 40;
+        receiver.management_information_base.use_authentication_when_sending = true;
+        receiver.management_information_base.require_authentication_on_incoming_sessions = true;
+
+        assert_eq!(block_on(sender.transmission_request(&TransmissionRequest::new(CLIENT_SERVICE_IDENTIFIER, REMOTE_ENGINE_IDENTIFIER, &block, 40).unwrap())), Ok(()));
+        assert!(sender.lower_layer.lengths[..sender.lower_layer.count].iter().all(|length| *length <= 40));
+
+        exchange(&mut sender, &mut receiver);
+
+        assert!(sender.user.indications().eq([TestIndication::TransmissionSessionStart, TestIndication::InitialTransmissionCompletion, TestIndication::TransmissionSessionCompletion]));
+        assert!(receiver.user.indications().eq([TestIndication::ReceptionSessionStart, TestIndication::RedPartReception { length: 40, end_of_block: true }]));
+        assert_eq!(receiver.user.block[..40], block);
+        assert!(is_idle(&sender));
+        assert!(is_idle(&receiver));
+    }
+
+    #[test]
+    fn discards_segments_that_fail_authentication() {
+        test_engines!(sender, receiver);
+
+        let block = block();
+
+        sender.management_information_base.use_authentication_when_sending = true;
+
+        assert_eq!(block_on(sender.transmission_request(&TransmissionRequest::new(CLIENT_SERVICE_IDENTIFIER, REMOTE_ENGINE_IDENTIFIER, &block, 40).unwrap())), Ok(()));
+
+        let length = sender.lower_layer.lengths[0];
+
+        sender.lower_layer.segments[0][length - 1] ^= 0xFF;
+        forward(&mut sender, &mut receiver, |_| false);
+
+        assert!(receiver.user.indications().eq([]));
+        assert!(is_idle(&receiver));
+    }
+
+    #[test]
+    fn discards_unauthenticated_first_segments_when_authentication_is_required() {
+        test_engines!(sender, receiver);
+
+        let block = block();
+
+        receiver.management_information_base.require_authentication_on_incoming_sessions = true;
+
+        assert_eq!(block_on(sender.transmission_request(&TransmissionRequest::new(CLIENT_SERVICE_IDENTIFIER, REMOTE_ENGINE_IDENTIFIER, &block, 40).unwrap())), Ok(()));
+
+        forward(&mut sender, &mut receiver, |_| false);
+
+        assert!(receiver.user.indications().eq([]));
+        assert!(is_idle(&receiver));
     }
 }

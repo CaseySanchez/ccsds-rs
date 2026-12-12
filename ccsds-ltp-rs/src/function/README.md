@@ -1,6 +1,6 @@
 # function
 
-Implements the LTP internal procedures (RFC 5326 6) and the management information base (annex C).
+Implements the LTP internal procedures (RFC 5326 6), LTP authentication (RFC 5327 2.1), and the management information base (annex C).
 
 ## Submodules
 
@@ -14,6 +14,7 @@ Implements the LTP internal procedures (RFC 5326 6) and the management informati
 | [engine_state](./engine_state/) | Implements the LTP engine state: sessions, outbound queue, and remote engine link state. |
 | [handle_miscolored_segment_procedure](./handle_miscolored_segment_procedure/) | Implements the Handle Miscolored Segment procedure (RFC 5326 6.21). |
 | [handling_system_error_conditions_procedure](./handling_system_error_conditions_procedure/) | Implements the Handling System Error Conditions procedure (RFC 5326 6.22). |
+| [licklider_transmission_protocol_authentication](./licklider_transmission_protocol_authentication/) | Implements LTP authentication (RFC 5327 2.1). |
 | [management_information_base](./management_information_base.rs) | Implements the local and remote engine configuration information (C2, C3). |
 | [reception_session](./reception_session/) | Implements the reception session state record (RFC 5326 6). |
 | [resume_timers_procedure](./resume_timers_procedure/) | Implements the Resume Timers procedure (RFC 5326 6.6). |

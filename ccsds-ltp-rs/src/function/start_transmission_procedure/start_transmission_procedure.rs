@@ -40,7 +40,7 @@ impl StartTransmissionProcedure {
     }
 
     /// RFC 5326 - 6.1 Start Transmission
-    pub fn dequeue<Mib: ManagementInformationBase>(&self, management_information_base: &Mib, engine_state: &mut EngineState<'_, Mib::Address>, buffer: &mut [u8]) -> Result<Option<DequeuedSegment<Mib::Address>>, ProcedureError> {
+    pub fn dequeue<Mib: ManagementInformationBase>(&self, management_information_base: &Mib, engine_state: &mut EngineState<'_, Mib::Address>, authentication_overhead: impl Fn(u64) -> usize, buffer: &mut [u8]) -> Result<Option<DequeuedSegment<Mib::Address>>, ProcedureError> {
         while let Some(queue_entry_index) = engine_state.next_queue_entry_index() {
             let queue_entry = match engine_state.queue[queue_entry_index] {
                 Some(queue_entry) => queue_entry,
@@ -50,7 +50,7 @@ impl StartTransmissionProcedure {
             engine_state.queue[queue_entry_index] = None;
 
             let maximum_segment_length = match queue_entry.remote_engine_identifier.and_then(|remote_engine_identifier| management_information_base.remote_engine_configuration_information(remote_engine_identifier)) {
-                Some(remote_engine_configuration_information) => remote_engine_configuration_information.maximum_segment_length.min(buffer.len()),
+                Some(remote_engine_configuration_information) => remote_engine_configuration_information.maximum_segment_length.saturating_sub(authentication_overhead(remote_engine_configuration_information.remote_engine_identifier)).min(buffer.len()),
                 None => buffer.len(),
             };
 
@@ -280,14 +280,14 @@ mod test {
             .request(&management_information_base, &mut TestRandomNumberGenerator, &mut engine_state, &TransmissionRequest::new(CLIENT_SERVICE_IDENTIFIER, REMOTE_ENGINE_IDENTIFIER, &data, 15).unwrap(), &mut outbox)
             .unwrap();
 
-        assert_eq!(procedure.dequeue(&management_information_base, &mut engine_state, &mut buffer), Ok(None));
+        assert_eq!(procedure.dequeue(&management_information_base, &mut engine_state, |_| 0, &mut buffer), Ok(None));
         assert_eq!(procedure.start(&mut engine_state, REMOTE_ENGINE_IDENTIFIER), Ok(()));
 
         let mut segment_type_codes = [None; 5];
         let mut offset_end = 0;
 
         for segment_type_code in segment_type_codes.iter_mut() {
-            let dequeued_segment = procedure.dequeue(&management_information_base, &mut engine_state, &mut buffer).unwrap().unwrap();
+            let dequeued_segment = procedure.dequeue(&management_information_base, &mut engine_state, |_| 0, &mut buffer).unwrap().unwrap();
             let (segment, segment_length) = Segment::decode(&buffer[..dequeued_segment.length]).unwrap();
 
             assert!(dequeued_segment.length <= 16);
@@ -316,7 +316,7 @@ mod test {
             [Some(SegmentTypeCode::RedData), Some(SegmentTypeCode::RedData), Some(SegmentTypeCode::RedDataCheckpointEndOfRedPart), Some(SegmentTypeCode::GreenDataEndOfBlock), None]
         );
         assert!(engine_state.transmission_sessions[0].state.unwrap().data_segment_dequeued);
-        assert_eq!(procedure.dequeue(&management_information_base, &mut engine_state, &mut buffer), Ok(None));
+        assert_eq!(procedure.dequeue(&management_information_base, &mut engine_state, |_| 0, &mut buffer), Ok(None));
     }
 
     #[test]
@@ -332,7 +332,7 @@ mod test {
             .unwrap();
         procedure.start(&mut engine_state, REMOTE_ENGINE_IDENTIFIER).unwrap();
 
-        let dequeued_segment = procedure.dequeue(&management_information_base, &mut engine_state, &mut buffer).unwrap().unwrap();
+        let dequeued_segment = procedure.dequeue(&management_information_base, &mut engine_state, |_| 0, &mut buffer).unwrap().unwrap();
 
         assert_eq!(dequeued_segment.segment_type_code, SegmentTypeCode::RedDataCheckpointEndOfRedPartEndOfBlock);
         assert_eq!(dequeued_segment.checkpoint_serial_number, Some(INITIAL_SERIAL_NUMBER));
@@ -368,12 +368,12 @@ mod test {
             )
             .unwrap();
 
-        let retransmitted = procedure.dequeue(&management_information_base, &mut engine_state, &mut buffer).unwrap().unwrap();
+        let retransmitted = procedure.dequeue(&management_information_base, &mut engine_state, |_| 0, &mut buffer).unwrap().unwrap();
         let (segment, _) = Segment::decode(&buffer[..retransmitted.length]).unwrap();
 
         assert_eq!(retransmitted.segment_type_code, SegmentTypeCode::RedDataCheckpointEndOfRedPartEndOfBlock);
         assert!(matches!(segment.segment_content, SegmentContent::DataSegment(data_segment) if data_segment.client_service_data == [7, 8]));
-        assert_eq!(procedure.dequeue(&management_information_base, &mut engine_state, &mut buffer).unwrap().unwrap().segment_type_code, SegmentTypeCode::ReportAcknowledgmentSegment);
+        assert_eq!(procedure.dequeue(&management_information_base, &mut engine_state, |_| 0, &mut buffer).unwrap().unwrap().segment_type_code, SegmentTypeCode::ReportAcknowledgmentSegment);
     }
 
     #[test]
@@ -391,6 +391,6 @@ mod test {
             .unwrap();
         procedure.start(&mut engine_state, REMOTE_ENGINE_IDENTIFIER).unwrap();
 
-        assert_eq!(procedure.dequeue(&management_information_base, &mut engine_state, &mut buffer), Err(ProcedureError::MaximumSegmentLengthTooSmall));
+        assert_eq!(procedure.dequeue(&management_information_base, &mut engine_state, |_| 0, &mut buffer), Err(ProcedureError::MaximumSegmentLengthTooSmall));
     }
 }

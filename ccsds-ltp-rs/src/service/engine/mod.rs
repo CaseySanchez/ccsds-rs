@@ -2,6 +2,7 @@ use core::convert::Infallible;
 use core::time::Duration;
 
 use crate::function::ProcedureError;
+use crate::function::licklider_transmission_protocol_authentication::LickliderTransmissionProtocolAuthenticationError;
 
 pub mod engine;
 
@@ -12,8 +13,9 @@ pub trait Clock {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EngineError<UserError = Infallible, LowerLayerError = Infallible> {
+pub enum EngineError<UserError = Infallible, LowerLayerError = Infallible, CryptographyError = Infallible> {
     ProcedureError(ProcedureError),
+    LickliderTransmissionProtocolAuthenticationError(LickliderTransmissionProtocolAuthenticationError<CryptographyError>),
     UserError(UserError),
     LowerLayerError(LowerLayerError),
 }

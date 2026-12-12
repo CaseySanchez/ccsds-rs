@@ -19,6 +19,7 @@ pub mod data_segment_reception_procedure;
 pub mod engine_state;
 pub mod handle_miscolored_segment_procedure;
 pub mod handling_system_error_conditions_procedure;
+pub mod licklider_transmission_protocol_authentication;
 pub mod management_information_base;
 pub mod reception_session;
 pub mod scope_list;
@@ -438,9 +439,13 @@ pub(crate) mod test {
     use core::time::Duration;
 
     use crate::function::RandomNumberGenerator;
+    use crate::function::licklider_transmission_protocol_authentication::AuthenticationCryptography;
+    use crate::function::management_information_base::AuthenticationKey;
     use crate::function::management_information_base::LocalEngineConfigurationInformation;
     use crate::function::management_information_base::ManagementInformationBase;
     use crate::function::management_information_base::RemoteEngineConfigurationInformation;
+    use crate::protocol_data_unit::segment::extension::authentication_extension::Ciphersuite;
+    use crate::protocol_data_unit::segment::extension::authentication_extension::HMAC_SHA1_80_AUTHENTICATION_VALUE_LENGTH;
 
     pub(crate) const LOCAL_ENGINE_IDENTIFIER: u64 = 1;
     pub(crate) const REMOTE_ENGINE_IDENTIFIER: u64 = 2;
@@ -455,6 +460,9 @@ pub(crate) mod test {
         pub(crate) maximum_segment_length: usize,
         pub(crate) retransmission_limit: u64,
         pub(crate) implements_green_part_data: bool,
+        pub(crate) use_authentication_when_sending: bool,
+        pub(crate) require_authentication_on_incoming_sessions: bool,
+        pub(crate) allowable_authentication_ciphersuites: &'static [Ciphersuite],
     }
 
     impl TestManagementInformationBase {
@@ -464,6 +472,9 @@ pub(crate) mod test {
                 maximum_segment_length: 1024,
                 retransmission_limit: 2,
                 implements_green_part_data: true,
+                use_authentication_when_sending: false,
+                require_authentication_on_incoming_sessions: false,
+                allowable_authentication_ciphersuites: &[Ciphersuite::HmacSha1_80],
             }
         }
     }
@@ -500,12 +511,61 @@ pub(crate) mod test {
                 one_way_light_time_inbound: Duration::from_secs(1),
                 remote_queuing_and_processing_delay: Duration::from_secs(1),
                 remote_operating_schedule: &[],
-                use_authentication_when_sending: false,
-                allowable_authentication_ciphersuites: &[],
-                sending_authentication_keys: &[],
-                require_authentication_on_incoming_sessions: false,
-                receiving_authentication_keys: &[],
+                use_authentication_when_sending: self.use_authentication_when_sending,
+                allowable_authentication_ciphersuites: self.allowable_authentication_ciphersuites,
+                sending_authentication_keys: &AUTHENTICATION_KEYS,
+                require_authentication_on_incoming_sessions: self.require_authentication_on_incoming_sessions,
+                receiving_authentication_keys: &AUTHENTICATION_KEYS,
             })
+        }
+    }
+
+    pub(crate) const AUTHENTICATION_KEYS: [AuthenticationKey<'static>; 1] = [AuthenticationKey {
+        ciphersuite: Ciphersuite::HmacSha1_80,
+        key: &[0x5A, 0xA5],
+    }];
+
+    #[derive(Debug, Clone, Copy, Default)]
+    pub(crate) struct TestCryptography;
+
+    impl TestCryptography {
+        fn authentication_value(key: &[u8], input: &[u8], authentication_value: &mut [u8]) {
+            for (index, octet) in authentication_value.iter_mut().enumerate() {
+                *octet = index as u8;
+
+                for (input_index, input_octet) in input.iter().enumerate() {
+                    *octet = octet.wrapping_mul(31).wrapping_add(*input_octet).wrapping_add(input_index as u8);
+                }
+
+                for key_octet in key.iter() {
+                    *octet = octet.wrapping_mul(17).wrapping_add(*key_octet);
+                }
+            }
+        }
+    }
+
+    impl AuthenticationCryptography for TestCryptography {
+        type Error = core::convert::Infallible;
+
+        fn authentication_value_length(&self, ciphersuite: Ciphersuite, _key: &[u8]) -> Option<usize> {
+            match ciphersuite {
+                Ciphersuite::HmacSha1_80 | Ciphersuite::Null => Some(HMAC_SHA1_80_AUTHENTICATION_VALUE_LENGTH),
+                _ => None,
+            }
+        }
+
+        fn generate(&mut self, _ciphersuite: Ciphersuite, key: &[u8], input: &[u8], authentication_value: &mut [u8]) -> Result<(), Self::Error> {
+            Self::authentication_value(key, input, authentication_value);
+
+            Ok(())
+        }
+
+        fn verify(&mut self, _ciphersuite: Ciphersuite, key: &[u8], input: &[u8], authentication_value: &[u8]) -> bool {
+            let mut expected = [0u8; HMAC_SHA1_80_AUTHENTICATION_VALUE_LENGTH];
+
+            Self::authentication_value(key, input, &mut expected);
+
+            expected[..] == *authentication_value
         }
     }
 

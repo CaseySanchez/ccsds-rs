@@ -106,7 +106,7 @@ mod test {
             .unwrap();
         StartTransmissionProcedure::new().start(&mut engine_state, REMOTE_ENGINE_IDENTIFIER).unwrap();
 
-        let dequeued_segment = StartTransmissionProcedure::new().dequeue(&management_information_base, &mut engine_state, &mut buffer).unwrap().unwrap();
+        let dequeued_segment = StartTransmissionProcedure::new().dequeue(&management_information_base, &mut engine_state, |_| 0, &mut buffer).unwrap().unwrap();
 
         assert_eq!(procedure.start(&management_information_base, &mut engine_state, &dequeued_segment, Duration::from_secs(10), &mut outbox), Ok(()));
 
