@@ -16,6 +16,7 @@ pub enum VerificationStatusCode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessSecurityFunctionError<CryptographicFunctionError> {
     VerificationFailure(VerificationStatusCode),
+    KeyStoreUnavailable,
     InvalidLength,
     AuthenticationMaskTooShort,
     BufferTooSmall,

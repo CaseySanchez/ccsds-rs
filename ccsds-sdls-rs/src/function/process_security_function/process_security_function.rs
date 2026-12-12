@@ -4,40 +4,87 @@ pub use crate::function::process_security_function::VerificationStatusCode;
 pub use crate::service::security_association_management_service::SpaceDataLinkSecurityParameters;
 pub use crate::service::security_association_management_service::security_association_data_base::SecurityAssociationDataBase;
 
+use core::cell::RefCell;
+
+use ccsds_skm_rs::function::key::CryptographicOperation;
+use ccsds_skm_rs::function::key_store::key_store::KeyStore;
+
 use crate::function::authentication_payload;
 use crate::function::message_authentication_codes_match;
 use crate::function::sequence_number_accepted;
 use crate::function::sequence_number_octets;
+use crate::function::session_key;
+use crate::protocol_data_unit::frame_security_report::FRAME_SECURITY_REPORT_LENGTH;
+use crate::protocol_data_unit::frame_security_report::frame_security_report::FrameSecurityReport;
+use crate::protocol_data_unit::frame_security_report::frame_security_report_mut::FrameSecurityReportMut;
 use crate::protocol_data_unit::security_header::SECURITY_PARAMETER_INDEX_LENGTH;
 use crate::protocol_data_unit::security_header::security_header::SecurityHeader;
 use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH;
 use crate::protocol_data_unit::security_trailer::security_trailer::SecurityTrailer;
 use crate::service::security_association_management_service::LENGTH_INITIALIZATION_VECTOR_MAXIMUM;
 use crate::service::security_association_management_service::SecurityAssociationServiceType;
+use crate::service::security_association_management_service::SecurityAssociationState;
+
+/// CCSDS 355.1-B-1 - 4.2.2.1.4 Frame Security Report
+const FRAME_SECURITY_REPORT_INITIAL_VALUE: [u8; FRAME_SECURITY_REPORT_LENGTH] = [0b1100_0000, 0, 0, 0];
 
 /// CCSDS 355.0-B-2 - 3.3 Function at the Receiving End
-pub struct ProcessSecurityFunction<'p, 'c, 's, Parameters: SpaceDataLinkSecurityParameters, Cryptography> {
+pub struct ProcessSecurityFunction<'p, 'c, 's, 'k, 'm, Parameters: SpaceDataLinkSecurityParameters, Cryptography> {
     pub security_association_data_base: SecurityAssociationDataBase<'p, 'c, Parameters>,
+    pub key_store: &'s RefCell<KeyStore<'k, 'm, Parameters>>,
     pub cryptographic_function: Cryptography,
     pub authentication_payload_buffer: &'s mut [u8],
+    pub frame_security_report: [u8; FRAME_SECURITY_REPORT_LENGTH],
 }
 
-impl<'p, 'c, 's, Parameters, Cryptography> ProcessSecurityFunction<'p, 'c, 's, Parameters, Cryptography>
+impl<'p, 'c, 's, 'k, 'm, Parameters, Cryptography> ProcessSecurityFunction<'p, 'c, 's, 'k, 'm, Parameters, Cryptography>
 where
     Parameters: SpaceDataLinkSecurityParameters,
     Cryptography: CryptographicFunction<Parameters>,
 {
     /// CCSDS 355.0-B-2 - 3.3 Function at the Receiving End
-    pub fn new(security_association_data_base: SecurityAssociationDataBase<'p, 'c, Parameters>, cryptographic_function: Cryptography, authentication_payload_buffer: &'s mut [u8]) -> Self {
+    pub fn new(security_association_data_base: SecurityAssociationDataBase<'p, 'c, Parameters>, key_store: &'s RefCell<KeyStore<'k, 'm, Parameters>>, cryptographic_function: Cryptography, authentication_payload_buffer: &'s mut [u8]) -> Self {
         Self {
             security_association_data_base,
+            key_store,
             cryptographic_function,
             authentication_payload_buffer,
+            frame_security_report: FRAME_SECURITY_REPORT_INITIAL_VALUE,
         }
+    }
+
+    /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
+    pub fn frame_security_report(&self) -> FrameSecurityReport<'_> {
+        FrameSecurityReport { buffer: &self.frame_security_report }
+    }
+
+    /// CCSDS 355.1-B-1 - 3.4.3.6.2.3 Resetting the Alarm Flag of the Frame Security Report
+    pub fn reset_alarm_flag(&mut self) {
+        FrameSecurityReportMut { buffer: &mut self.frame_security_report }.set_alarm_flag(false);
     }
 
     /// CCSDS 355.0-B-2 - 4.2.4 Receiving Procedures
     pub fn process_security<'b>(&mut self, transfer_frame: &'b mut [u8], security_header_start: usize, global_virtual_channel_identifier: &Parameters::GlobalVirtualChannelIdentifier, global_multiplexer_access_point_identifier: Option<&Parameters::GlobalMultiplexerAccessPointIdentifier>) -> Result<&'b mut [u8], ProcessSecurityFunctionError<Cryptography::Error>> {
+        let result = self.process(transfer_frame, security_header_start, global_virtual_channel_identifier, global_multiplexer_access_point_identifier);
+        let mut frame_security_report = FrameSecurityReportMut { buffer: &mut self.frame_security_report };
+
+        frame_security_report.set_bad_sequence_number_flag(matches!(result, Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::AntiReplaySequenceNumberFailure))));
+        frame_security_report.set_bad_message_authentication_code_flag(matches!(result, Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::MessageAuthenticationCodeVerificationFailure))));
+        frame_security_report.set_bad_security_association_flag(matches!(result, Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex))));
+
+        if result.is_err() {
+            frame_security_report.set_alarm_flag(true);
+        }
+
+        result
+    }
+
+    /// CCSDS 355.0-B-2 - 4.2.4 Receiving Procedures
+    fn process<'b>(&mut self, transfer_frame: &'b mut [u8], security_header_start: usize, global_virtual_channel_identifier: &Parameters::GlobalVirtualChannelIdentifier, global_multiplexer_access_point_identifier: Option<&Parameters::GlobalMultiplexerAccessPointIdentifier>) -> Result<&'b mut [u8], ProcessSecurityFunctionError<Cryptography::Error>> {
+        let mut frame_security_report = FrameSecurityReportMut { buffer: &mut self.frame_security_report };
+
+        frame_security_report.set_sequence_number_value(0);
+
         let security_parameter_index_start = security_header_start;
         let security_parameter_index_end = security_parameter_index_start + SECURITY_PARAMETER_INDEX_LENGTH;
 
@@ -51,10 +98,39 @@ where
         received_security_parameter_index |= (security_parameter_index[0] as u16) << 8;
         received_security_parameter_index |= security_parameter_index[1] as u16;
 
+        frame_security_report.set_last_security_parameter_index_used(received_security_parameter_index);
+
+        if !self.security_association_data_base.applies(received_security_parameter_index, global_virtual_channel_identifier, global_multiplexer_access_point_identifier) {
+            return Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex));
+        }
+
         let security_association = match self.security_association_data_base.security_association_mut(received_security_parameter_index) {
-            Some(security_association) if security_association.active && security_association.security_association_context.iter().any(|context| context.matches(global_virtual_channel_identifier, global_multiplexer_access_point_identifier)) => security_association,
+            Some(security_association) if security_association.state == SecurityAssociationState::Operational => security_association,
             Some(_) => return Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex)),
             None => return Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex)),
+        };
+
+        let key_store = match self.key_store.try_borrow() {
+            Ok(key_store) => key_store,
+            Err(_) => return Err(ProcessSecurityFunctionError::KeyStoreUnavailable),
+        };
+
+        let encryption_key = if security_association.service_type.encryption() {
+            match session_key(&key_store, security_association.encryption_key(), CryptographicOperation::ProcessingOfAlreadyProtectedInformation) {
+                Ok(encryption_key) => encryption_key,
+                Err(_) => return Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex)),
+            }
+        } else {
+            &[]
+        };
+
+        let authentication_key = if security_association.service_type.authentication() {
+            match session_key(&key_store, security_association.authentication_key(), CryptographicOperation::ProcessingOfAlreadyProtectedInformation) {
+                Ok(authentication_key) => authentication_key,
+                Err(_) => return Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex)),
+            }
+        } else {
+            &[]
         };
 
         let security_header_lengths = security_association.security_header_lengths();
@@ -104,6 +180,12 @@ where
 
         let initialization_vector = &initialization_vector[initialization_vector_start..initialization_vector_end];
         let received_sequence_number = &received_sequence_number[received_sequence_number_start..received_sequence_number_end];
+
+        if security_association.service_type.authentication()
+            && let Some(sequence_number_value) = received_sequence_number.last()
+        {
+            FrameSecurityReportMut { buffer: &mut self.frame_security_report }.set_sequence_number_value(*sequence_number_value);
+        }
         let authenticated_encryption_with_associated_data = security_association.service_type == SecurityAssociationServiceType::AuthenticatedEncryption && self.cryptographic_function.authenticated_encryption_with_associated_data(security_association);
 
         if security_association.service_type.authentication() {
@@ -126,7 +208,7 @@ where
                     Err(authentication_payload_error) => return Err(ProcessSecurityFunctionError::from(authentication_payload_error)),
                 };
 
-                match self.cryptographic_function.verify_with_associated_data(security_association, initialization_vector, additional_authenticated_data, &transfer_frame[transfer_frame_data_field_start..transfer_frame_data_field_end], received_message_authentication_code) {
+                match self.cryptographic_function.verify_with_associated_data(security_association, authentication_key, initialization_vector, additional_authenticated_data, &transfer_frame[transfer_frame_data_field_start..transfer_frame_data_field_end], received_message_authentication_code) {
                     Ok(verified) => verified,
                     Err(cryptographic_function_error) => return Err(ProcessSecurityFunctionError::CryptographicFunctionError(cryptographic_function_error)),
                 }
@@ -141,7 +223,7 @@ where
 
                 let mut computed_message_authentication_code = [0u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH];
 
-                let computed_message_authentication_code_length = match self.cryptographic_function.compute_message_authentication_code(security_association, initialization_vector, authentication_payload, &mut computed_message_authentication_code) {
+                let computed_message_authentication_code_length = match self.cryptographic_function.compute_message_authentication_code(security_association, authentication_key, initialization_vector, authentication_payload, &mut computed_message_authentication_code) {
                     Ok(computed_message_authentication_code_length) => computed_message_authentication_code_length,
                     Err(cryptographic_function_error) => return Err(ProcessSecurityFunctionError::CryptographicFunctionError(cryptographic_function_error)),
                 };
@@ -204,9 +286,9 @@ where
                 let ciphertext_start = 0usize;
                 let ciphertext_end = transfer_frame_data_field_end - transfer_frame_data_field_start;
 
-                self.cryptographic_function.decrypt_with_associated_data(security_association, initialization_vector, additional_authenticated_data, &mut transfer_frame_remainder[ciphertext_start..ciphertext_end])
+                self.cryptographic_function.decrypt_with_associated_data(security_association, authentication_key, initialization_vector, additional_authenticated_data, &mut transfer_frame_remainder[ciphertext_start..ciphertext_end])
             } else {
-                self.cryptographic_function.decrypt(security_association, initialization_vector, &mut transfer_frame[transfer_frame_data_field_start..transfer_frame_data_field_end])
+                self.cryptographic_function.decrypt(security_association, encryption_key, initialization_vector, &mut transfer_frame[transfer_frame_data_field_start..transfer_frame_data_field_end])
             };
 
             if let Err(cryptographic_function_error) = result {

@@ -3,10 +3,16 @@ pub use crate::function::apply_security_function::ApplySecurityFunctionError;
 pub use crate::service::security_association_management_service::SpaceDataLinkSecurityParameters;
 pub use crate::service::security_association_management_service::security_association_data_base::SecurityAssociationDataBase;
 
+use core::cell::RefCell;
+
+use ccsds_skm_rs::function::key::CryptographicOperation;
+use ccsds_skm_rs::function::key_store::key_store::KeyStore;
+
 use crate::function::authentication_payload;
 use crate::function::increment_initialization_vector;
 use crate::function::increment_sequence_number;
 use crate::function::sequence_number_octets;
+use crate::function::session_key;
 use crate::protocol_data_unit::security_header::SecurityHeaderError;
 use crate::protocol_data_unit::security_header::security_header_mut::SecurityHeaderMut;
 use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH;
@@ -16,21 +22,23 @@ use crate::service::security_association_management_service::SecurityAssociation
 use crate::service::security_association_management_service::security_association::SecurityAssociation;
 
 /// CCSDS 355.0-B-2 - 3.2 Function at the Sending End
-pub struct ApplySecurityFunction<'p, 'c, 's, Parameters: SpaceDataLinkSecurityParameters, Cryptography> {
+pub struct ApplySecurityFunction<'p, 'c, 's, 'k, 'm, Parameters: SpaceDataLinkSecurityParameters, Cryptography> {
     pub security_association_data_base: SecurityAssociationDataBase<'p, 'c, Parameters>,
+    pub key_store: &'s RefCell<KeyStore<'k, 'm, Parameters>>,
     pub cryptographic_function: Cryptography,
     pub authentication_payload_buffer: &'s mut [u8],
 }
 
-impl<'p, 'c, 's, Parameters, Cryptography> ApplySecurityFunction<'p, 'c, 's, Parameters, Cryptography>
+impl<'p, 'c, 's, 'k, 'm, Parameters, Cryptography> ApplySecurityFunction<'p, 'c, 's, 'k, 'm, Parameters, Cryptography>
 where
     Parameters: SpaceDataLinkSecurityParameters,
     Cryptography: CryptographicFunction<Parameters>,
 {
     /// CCSDS 355.0-B-2 - 3.2 Function at the Sending End
-    pub fn new(security_association_data_base: SecurityAssociationDataBase<'p, 'c, Parameters>, cryptographic_function: Cryptography, authentication_payload_buffer: &'s mut [u8]) -> Self {
+    pub fn new(security_association_data_base: SecurityAssociationDataBase<'p, 'c, Parameters>, key_store: &'s RefCell<KeyStore<'k, 'm, Parameters>>, cryptographic_function: Cryptography, authentication_payload_buffer: &'s mut [u8]) -> Self {
         Self {
             security_association_data_base,
+            key_store,
             cryptographic_function,
             authentication_payload_buffer,
         }
@@ -38,7 +46,7 @@ where
 
     /// CCSDS 355.0-B-2 - 4.2.3 Sending Procedures
     pub fn apply_security<'b>(&mut self, transfer_frame: &'b mut [u8], security_header_start: usize, transfer_frame_data_field_end: usize, global_virtual_channel_identifier: &Parameters::GlobalVirtualChannelIdentifier, global_multiplexer_access_point_identifier: Option<&Parameters::GlobalMultiplexerAccessPointIdentifier>) -> Result<&'b mut [u8], ApplySecurityFunctionError<Cryptography::Error>> {
-        let security_association = match self.security_association_data_base.active_security_association_mut(global_virtual_channel_identifier, global_multiplexer_access_point_identifier) {
+        let security_association = match self.security_association_data_base.operational_security_association_mut(global_virtual_channel_identifier, global_multiplexer_access_point_identifier) {
             Some(security_association) => security_association,
             None => return Err(ApplySecurityFunctionError::NoActiveSecurityAssociation),
         };
@@ -51,6 +59,29 @@ where
         if transfer_frame_data_field_start > transfer_frame_data_field_end || security_trailer_end > transfer_frame.len() {
             return Err(ApplySecurityFunctionError::InvalidLength);
         }
+
+        let key_store = match self.key_store.try_borrow() {
+            Ok(key_store) => key_store,
+            Err(_) => return Err(ApplySecurityFunctionError::KeyStoreUnavailable),
+        };
+
+        let encryption_key = if security_association.service_type.encryption() {
+            match session_key(&key_store, security_association.encryption_key(), CryptographicOperation::ProtectionOfNewInformation) {
+                Ok(encryption_key) => encryption_key,
+                Err(key_store_error) => return Err(ApplySecurityFunctionError::KeyStoreError(key_store_error)),
+            }
+        } else {
+            &[]
+        };
+
+        let authentication_key = if security_association.service_type.authentication() {
+            match session_key(&key_store, security_association.authentication_key(), CryptographicOperation::ProtectionOfNewInformation) {
+                Ok(authentication_key) => authentication_key,
+                Err(key_store_error) => return Err(ApplySecurityFunctionError::KeyStoreError(key_store_error)),
+            }
+        } else {
+            &[]
+        };
 
         let mut initialization_vector = [0u8; LENGTH_INITIALIZATION_VECTOR_MAXIMUM];
         let initialization_vector_start = 0usize;
@@ -106,7 +137,7 @@ where
 
             let mut message_authentication_code = [0u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH];
 
-            let message_authentication_code_length = match self.cryptographic_function.encrypt_with_associated_data(security_association, initialization_vector, additional_authenticated_data, transfer_frame_data_field, &mut message_authentication_code) {
+            let message_authentication_code_length = match self.cryptographic_function.encrypt_with_associated_data(security_association, authentication_key, initialization_vector, additional_authenticated_data, transfer_frame_data_field, &mut message_authentication_code) {
                 Ok(message_authentication_code_length) => message_authentication_code_length,
                 Err(cryptographic_function_error) => return Err(ApplySecurityFunctionError::CryptographicFunctionError(cryptographic_function_error)),
             };
@@ -127,7 +158,7 @@ where
         }
 
         if security_association.service_type.encryption() {
-            let fill_byte_count = match self.cryptographic_function.encrypt(security_association, initialization_vector, &mut transfer_frame[transfer_frame_data_field_start..transfer_frame_data_field_end]) {
+            let fill_byte_count = match self.cryptographic_function.encrypt(security_association, encryption_key, initialization_vector, &mut transfer_frame[transfer_frame_data_field_start..transfer_frame_data_field_end]) {
                 Ok(fill_byte_count) => fill_byte_count,
                 Err(cryptographic_function_error) => return Err(ApplySecurityFunctionError::CryptographicFunctionError(cryptographic_function_error)),
             };
@@ -153,7 +184,7 @@ where
 
             let mut message_authentication_code = [0u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH];
 
-            let message_authentication_code_length = match self.cryptographic_function.compute_message_authentication_code(security_association, initialization_vector, authentication_payload, &mut message_authentication_code) {
+            let message_authentication_code_length = match self.cryptographic_function.compute_message_authentication_code(security_association, authentication_key, initialization_vector, authentication_payload, &mut message_authentication_code) {
                 Ok(message_authentication_code_length) => message_authentication_code_length,
                 Err(cryptographic_function_error) => return Err(ApplySecurityFunctionError::CryptographicFunctionError(cryptographic_function_error)),
             };

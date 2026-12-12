@@ -1,8 +1,27 @@
 pub mod apply_security_function;
 pub mod process_security_function;
+pub mod managed_parameters;
+pub mod security_log;
+pub mod key_management_cryptography;
+pub mod extended_procedures_recipient;
+pub mod extended_procedures_initiator;
 
+use ccsds_skm_rs::function::key::CryptographicOperation;
+use ccsds_skm_rs::function::key::KeyState;
+use ccsds_skm_rs::function::key::KeyType;
+use ccsds_skm_rs::function::key::SessionKeyPurpose;
+use ccsds_skm_rs::function::key_store::KeyStoreError;
+use ccsds_skm_rs::function::key_store::key_store::KeyStore;
+
+use crate::protocol_data_unit::extended_procedures_protocol_data_unit::ExtendedProceduresProtocolDataUnitError;
+use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::ExtendedProceduresProtocolDataUnitHeaderError;
+use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::extended_procedures_tag::ProcedureType;
+use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::extended_procedures_tag::ServiceGroup;
+use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_mut::ExtendedProceduresProtocolDataUnitMut;
 use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH;
 use crate::service::security_association_management_service::LENGTH_INITIALIZATION_VECTOR_MAXIMUM;
+use crate::service::security_association_management_service::SecurityAssociationServiceType;
 use crate::service::security_association_management_service::SpaceDataLinkSecurityParameters;
 use crate::service::security_association_management_service::security_association::SecurityAssociation;
 
@@ -17,22 +36,115 @@ pub trait CryptographicFunction<Parameters: SpaceDataLinkSecurityParameters> {
     fn update_initialization_vector(&mut self, security_association: &SecurityAssociation<'_, Parameters>, initialization_vector: &mut [u8]) -> Result<(), Self::Error>;
 
     /// CCSDS 355.0-B-2 - 4.2.3.3 Encryption Operations
-    fn encrypt(&mut self, security_association: &SecurityAssociation<'_, Parameters>, initialization_vector: &[u8], transfer_frame_data_field: &mut [u8]) -> Result<usize, Self::Error>;
+    fn encrypt(&mut self, security_association: &SecurityAssociation<'_, Parameters>, key: &[u8], initialization_vector: &[u8], transfer_frame_data_field: &mut [u8]) -> Result<usize, Self::Error>;
 
     /// CCSDS 355.0-B-2 - 4.2.4.5 Encryption Operations
-    fn decrypt(&mut self, security_association: &SecurityAssociation<'_, Parameters>, initialization_vector: &[u8], transfer_frame_data_field: &mut [u8]) -> Result<(), Self::Error>;
+    fn decrypt(&mut self, security_association: &SecurityAssociation<'_, Parameters>, key: &[u8], initialization_vector: &[u8], transfer_frame_data_field: &mut [u8]) -> Result<(), Self::Error>;
 
     /// CCSDS 355.0-B-2 - 4.2.3.4 Authentication Operations
-    fn compute_message_authentication_code(&mut self, security_association: &SecurityAssociation<'_, Parameters>, initialization_vector: &[u8], authentication_payload: &[u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> Result<usize, Self::Error>;
+    fn compute_message_authentication_code(&mut self, security_association: &SecurityAssociation<'_, Parameters>, key: &[u8], initialization_vector: &[u8], authentication_payload: &[u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> Result<usize, Self::Error>;
 
     /// CCSDS 355.0-B-2 - 4.2.3.2.2.3 When the Security Type is authenticated encryption
-    fn encrypt_with_associated_data(&mut self, security_association: &SecurityAssociation<'_, Parameters>, initialization_vector: &[u8], additional_authenticated_data: &[u8], plaintext: &mut [u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> Result<usize, Self::Error>;
+    fn encrypt_with_associated_data(&mut self, security_association: &SecurityAssociation<'_, Parameters>, key: &[u8], initialization_vector: &[u8], additional_authenticated_data: &[u8], plaintext: &mut [u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> Result<usize, Self::Error>;
 
     /// CCSDS 355.0-B-2 - 4.2.4.2.3.2 When the Security Type is authenticated encryption
-    fn verify_with_associated_data(&mut self, security_association: &SecurityAssociation<'_, Parameters>, initialization_vector: &[u8], additional_authenticated_data: &[u8], ciphertext: &[u8], message_authentication_code: &[u8]) -> Result<bool, Self::Error>;
+    fn verify_with_associated_data(&mut self, security_association: &SecurityAssociation<'_, Parameters>, key: &[u8], initialization_vector: &[u8], additional_authenticated_data: &[u8], ciphertext: &[u8], message_authentication_code: &[u8]) -> Result<bool, Self::Error>;
 
     /// CCSDS 355.0-B-2 - 4.2.4.2.3.2 When the Security Type is authenticated encryption
-    fn decrypt_with_associated_data(&mut self, security_association: &SecurityAssociation<'_, Parameters>, initialization_vector: &[u8], additional_authenticated_data: &[u8], ciphertext: &mut [u8]) -> Result<(), Self::Error>;
+    fn decrypt_with_associated_data(&mut self, security_association: &SecurityAssociation<'_, Parameters>, key: &[u8], initialization_vector: &[u8], additional_authenticated_data: &[u8], ciphertext: &mut [u8]) -> Result<(), Self::Error>;
+}
+
+/// CCSDS 355.1-B-1 - 4.2.2.5.4 Bad SA Flag
+pub(crate) fn session_key<'k, Parameters: SpaceDataLinkSecurityParameters>(key_store: &'k KeyStore<'_, '_, Parameters>, key: Option<(Parameters::KeyIdentifier, KeyType)>, cryptographic_operation: CryptographicOperation) -> Result<&'k [u8], KeyStoreError> {
+    let (key_identifier, key_type) = match key {
+        Some(key) => key,
+        None => return Err(KeyStoreError::UnknownKeyIdentifier),
+    };
+
+    let key_state = match key_store.get(key_identifier) {
+        Some(key) => key.state(),
+        None => return Err(KeyStoreError::UnknownKeyIdentifier),
+    };
+
+    if key_state != KeyState::Active {
+        return Err(KeyStoreError::InvalidKeyState);
+    }
+
+    key_store.key(key_identifier, key_type, cryptographic_operation)
+}
+
+/// CCSDS 355.1-B-1 - 3.3.3.3.2 Preconditions for the Procedure
+pub(crate) fn check_new_session_keys<Parameters: SpaceDataLinkSecurityParameters>(key_store: &KeyStore<'_, '_, Parameters>, service_type: SecurityAssociationServiceType, new_encryption_key_identifier: Option<Parameters::KeyIdentifier>, new_authentication_key_identifier: Option<Parameters::KeyIdentifier>) -> Result<(), KeyStoreError> {
+    let authentication_purpose = if service_type == SecurityAssociationServiceType::AuthenticatedEncryption { SessionKeyPurpose::AuthenticatedEncryption } else { SessionKeyPurpose::Authentication };
+    let new_keys = [(new_encryption_key_identifier, SessionKeyPurpose::Encryption), (new_authentication_key_identifier, authentication_purpose)];
+
+    for (new_key_identifier, purpose) in new_keys {
+        let new_key_identifier = match new_key_identifier {
+            Some(new_key_identifier) => new_key_identifier,
+            None => continue,
+        };
+
+        let (key_type, key_state) = match key_store.get(new_key_identifier) {
+            Some(key) => (key.key_type, key.state()),
+            None => return Err(KeyStoreError::UnknownKeyIdentifier),
+        };
+
+        if key_type != KeyType::SessionKey(purpose) {
+            return Err(KeyStoreError::InvalidKeyType);
+        }
+
+        if key_state != KeyState::Active {
+            return Err(KeyStoreError::InvalidKeyState);
+        }
+    }
+
+    Ok(())
+}
+
+/// CCSDS 355.1-B-1 - 5.3.2.4 Extended Procedures PDU Data Field
+pub(crate) fn extended_procedures_protocol_data_unit_data_field(buffer: &mut [u8]) -> Result<&mut [u8], ExtendedProceduresProtocolDataUnitError> {
+    match buffer.get_mut(EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH..) {
+        Some(extended_procedures_protocol_data_unit_data_field) => Ok(extended_procedures_protocol_data_unit_data_field),
+        None => Err(ExtendedProceduresProtocolDataUnitError::InvalidLength),
+    }
+}
+
+/// CCSDS 355.1-B-1 - 5.3.2 Extended Procedures PDU
+pub(crate) fn write_extended_procedures_protocol_data_unit_header(buffer: &mut [u8], procedure_type: ProcedureType, service_group: ServiceGroup, procedure_identification: u8, extended_procedures_data_field_octets: usize) -> Result<usize, ExtendedProceduresProtocolDataUnitError> {
+    let extended_procedures_data_field_length = match extended_procedures_data_field_octets.checked_mul(8).map(u16::try_from) {
+        Some(Ok(extended_procedures_data_field_length)) => extended_procedures_data_field_length,
+        _ => return Err(ExtendedProceduresProtocolDataUnitError::InvalidLength),
+    };
+
+    let extended_procedures_protocol_data_unit_length = EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH + extended_procedures_data_field_octets;
+
+    let buffer = match buffer.get_mut(..extended_procedures_protocol_data_unit_length) {
+        Some(buffer) => buffer,
+        None => return Err(ExtendedProceduresProtocolDataUnitError::InvalidLength),
+    };
+
+    let mut extended_procedures_protocol_data_unit = match ExtendedProceduresProtocolDataUnitMut::new(buffer) {
+        Ok(extended_procedures_protocol_data_unit) => extended_procedures_protocol_data_unit,
+        Err(extended_procedures_protocol_data_unit_error) => return Err(extended_procedures_protocol_data_unit_error),
+    };
+
+    let mut extended_procedures_protocol_data_unit_header = extended_procedures_protocol_data_unit.extended_procedures_protocol_data_unit_header_mut();
+
+    if let Err(extended_procedures_protocol_data_unit_header_error) = extended_procedures_protocol_data_unit_header.set_extended_procedures_data_field_length(extended_procedures_data_field_length) {
+        return Err(ExtendedProceduresProtocolDataUnitError::ExtendedProceduresProtocolDataUnitHeaderError(extended_procedures_protocol_data_unit_header_error));
+    }
+
+    let mut extended_procedures_tag = extended_procedures_protocol_data_unit_header.extended_procedures_tag_mut();
+
+    extended_procedures_tag.set_procedure_type(procedure_type);
+    extended_procedures_tag.set_user_flag(false);
+    extended_procedures_tag.set_service_group(service_group);
+
+    if let Err(extended_procedures_tag_error) = extended_procedures_tag.set_procedure_identification(procedure_identification) {
+        return Err(ExtendedProceduresProtocolDataUnitError::ExtendedProceduresProtocolDataUnitHeaderError(ExtendedProceduresProtocolDataUnitHeaderError::ExtendedProceduresTagError(extended_procedures_tag_error)));
+    }
+
+    Ok(extended_procedures_protocol_data_unit_length)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,7 +264,17 @@ pub(crate) fn message_authentication_codes_match(computed_message_authentication
 
 #[cfg(test)]
 mod test {
+    use core::cell::RefCell;
     use core::convert::Infallible;
+
+    use ccsds_skm_rs::function::key::KeyType;
+    use ccsds_skm_rs::function::key::SessionKeyPurpose;
+    use ccsds_skm_rs::function::key::key::Key;
+    use ccsds_skm_rs::function::key_store::KeyStoreError;
+    use ccsds_skm_rs::function::key_store::key_store::KeyStore;
+    use ccsds_skm_rs::function::managed_parameters::ManagedParameters;
+    use ccsds_skm_rs::service::key_activation::KeyActivationMessage;
+    use ccsds_skm_rs::service::key_deactivation::KeyDeactivationMessage;
 
     use crate::function::CryptographicFunction;
     use crate::function::apply_security_function::ApplySecurityFunctionError;
@@ -161,8 +283,12 @@ mod test {
     use crate::function::process_security_function::VerificationStatusCode;
     use crate::function::process_security_function::process_security_function::ProcessSecurityFunction;
     use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH;
+    use crate::service::security_association_management_service::SecurityAssociationContext;
     use crate::service::security_association_management_service::SecurityAssociationServiceType;
     use crate::service::security_association_management_service::security_association::SecurityAssociation;
+    use crate::service::security_association_management_service::security_association::test::AUTHENTICATED_ENCRYPTION_KEY_IDENTIFIER;
+    use crate::service::security_association_management_service::security_association::test::AUTHENTICATION_KEY_IDENTIFIER;
+    use crate::service::security_association_management_service::security_association::test::ENCRYPTION_KEY_IDENTIFIER;
     use crate::service::security_association_management_service::security_association::test::security_association;
     use crate::service::security_association_management_service::security_association_data_base::End;
     use crate::service::security_association_management_service::security_association_data_base::SecurityAssociationDataBase;
@@ -174,6 +300,35 @@ mod test {
     const TRANSFER_FRAME_DATA_FIELD: [u8; 6] = [0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02];
     const GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER: u16 = 7;
     const COMPUTED_MESSAGE_AUTHENTICATION_CODE_LENGTH: usize = 16;
+    const KEY_LENGTH: usize = 4;
+    const KEY_IDENTIFIERS: [u16; 3] = [AUTHENTICATION_KEY_IDENTIFIER, ENCRYPTION_KEY_IDENTIFIER, AUTHENTICATED_ENCRYPTION_KEY_IDENTIFIER];
+
+    macro_rules! key_store_fixture {
+        ($key_store:ident) => {
+            let mut key_buffers = [[0x44u8; KEY_LENGTH], [0x33u8; KEY_LENGTH], [0x55u8; KEY_LENGTH]];
+            let [authentication_key_buffer, encryption_key_buffer, authenticated_encryption_key_buffer] = key_buffers.each_mut();
+
+            let mut keys = [
+                Key::<TestParameters>::new(AUTHENTICATION_KEY_IDENTIFIER, KeyType::SessionKey(SessionKeyPurpose::Authentication), authentication_key_buffer).unwrap(),
+                Key::new(ENCRYPTION_KEY_IDENTIFIER, KeyType::SessionKey(SessionKeyPurpose::Encryption), encryption_key_buffer).unwrap(),
+                Key::new(AUTHENTICATED_ENCRYPTION_KEY_IDENTIFIER, KeyType::SessionKey(SessionKeyPurpose::AuthenticatedEncryption), authenticated_encryption_key_buffer).unwrap(),
+            ];
+
+            let mut key_store = KeyStore::new(ManagedParameters { maximum_number_of_key_identifiers: 3, suspended_state_used: false }, &mut keys).unwrap();
+
+            key_store.activate_recipient_session_keys(&KeyActivationMessage::new(&KEY_IDENTIFIERS)).unwrap();
+
+            let $key_store = RefCell::new(key_store);
+        };
+    }
+
+    fn operational_data_base<'p, 'c>(end: End, security_associations: &'p mut [Option<SecurityAssociation<'c, TestParameters>>], security_association_contexts: &'p mut [Option<(u16, SecurityAssociationContext<TestParameters>)>]) -> SecurityAssociationDataBase<'p, 'c, TestParameters> {
+        let mut security_association_data_base = SecurityAssociationDataBase::new(end, security_associations, security_association_contexts);
+
+        assert_eq!(security_association_data_base.start(1, &[SecurityAssociationContext::GlobalVirtualChannelIdentifier(GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER)]), Ok(()));
+
+        security_association_data_base
+    }
 
     struct ToyCryptography {
         authenticated_encryption_with_associated_data: bool,
@@ -188,22 +343,12 @@ mod test {
             }
         }
 
-        fn keystream(security_association: &SecurityAssociation<'_, TestParameters>, initialization_vector: &[u8]) -> u8 {
-            let encryption_key = match &security_association.encryption {
-                Some(encryption) => encryption.encryption_key,
-                None => 0,
-            };
-
-            initialization_vector.iter().fold(encryption_key, |keystream, octet| keystream ^ *octet)
+        fn keystream(key: &[u8], initialization_vector: &[u8]) -> u8 {
+            key.iter().chain(initialization_vector).fold(0u8, |keystream, octet| keystream.wrapping_add(*octet))
         }
 
-        fn digest(security_association: &SecurityAssociation<'_, TestParameters>, first: &[u8], second: &[u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> usize {
-            let authentication_key = match &security_association.authentication {
-                Some(authentication) => authentication.authentication_key,
-                None => 0,
-            };
-
-            let digest = first.iter().chain(second).fold(u64::from(authentication_key), |digest, octet| digest.wrapping_mul(31).wrapping_add(u64::from(*octet)));
+        fn digest(key: &[u8], first: &[u8], second: &[u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> usize {
+            let digest = key.iter().chain(first).chain(second).fold(0u64, |digest, octet| digest.wrapping_mul(31).wrapping_add(u64::from(*octet)));
 
             for (index, octet) in message_authentication_code.iter_mut().take(COMPUTED_MESSAGE_AUTHENTICATION_CODE_LENGTH).enumerate() {
                 *octet = (digest >> ((index % 8) * 8)) as u8 ^ index as u8;
@@ -212,8 +357,8 @@ mod test {
             COMPUTED_MESSAGE_AUTHENTICATION_CODE_LENGTH
         }
 
-        fn apply_keystream(security_association: &SecurityAssociation<'_, TestParameters>, initialization_vector: &[u8], data: &mut [u8]) {
-            let keystream = ToyCryptography::keystream(security_association, initialization_vector);
+        fn apply_keystream(key: &[u8], initialization_vector: &[u8], data: &mut [u8]) {
+            let keystream = ToyCryptography::keystream(key, initialization_vector);
 
             for octet in data.iter_mut() {
                 *octet ^= keystream;
@@ -236,38 +381,38 @@ mod test {
             Ok(())
         }
 
-        fn encrypt(&mut self, security_association: &SecurityAssociation<'_, TestParameters>, initialization_vector: &[u8], transfer_frame_data_field: &mut [u8]) -> Result<usize, Self::Error> {
-            ToyCryptography::apply_keystream(security_association, initialization_vector, transfer_frame_data_field);
+        fn encrypt(&mut self, _security_association: &SecurityAssociation<'_, TestParameters>, key: &[u8], initialization_vector: &[u8], transfer_frame_data_field: &mut [u8]) -> Result<usize, Self::Error> {
+            ToyCryptography::apply_keystream(key, initialization_vector, transfer_frame_data_field);
 
             Ok(self.fill_byte_count)
         }
 
-        fn decrypt(&mut self, security_association: &SecurityAssociation<'_, TestParameters>, initialization_vector: &[u8], transfer_frame_data_field: &mut [u8]) -> Result<(), Self::Error> {
-            ToyCryptography::apply_keystream(security_association, initialization_vector, transfer_frame_data_field);
+        fn decrypt(&mut self, _security_association: &SecurityAssociation<'_, TestParameters>, key: &[u8], initialization_vector: &[u8], transfer_frame_data_field: &mut [u8]) -> Result<(), Self::Error> {
+            ToyCryptography::apply_keystream(key, initialization_vector, transfer_frame_data_field);
 
             Ok(())
         }
 
-        fn compute_message_authentication_code(&mut self, security_association: &SecurityAssociation<'_, TestParameters>, _initialization_vector: &[u8], authentication_payload: &[u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> Result<usize, Self::Error> {
-            Ok(ToyCryptography::digest(security_association, authentication_payload, &[], message_authentication_code))
+        fn compute_message_authentication_code(&mut self, _security_association: &SecurityAssociation<'_, TestParameters>, key: &[u8], _initialization_vector: &[u8], authentication_payload: &[u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> Result<usize, Self::Error> {
+            Ok(ToyCryptography::digest(key, authentication_payload, &[], message_authentication_code))
         }
 
-        fn encrypt_with_associated_data(&mut self, security_association: &SecurityAssociation<'_, TestParameters>, initialization_vector: &[u8], additional_authenticated_data: &[u8], plaintext: &mut [u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> Result<usize, Self::Error> {
-            ToyCryptography::apply_keystream(security_association, initialization_vector, plaintext);
+        fn encrypt_with_associated_data(&mut self, _security_association: &SecurityAssociation<'_, TestParameters>, key: &[u8], initialization_vector: &[u8], additional_authenticated_data: &[u8], plaintext: &mut [u8], message_authentication_code: &mut [u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH]) -> Result<usize, Self::Error> {
+            ToyCryptography::apply_keystream(key, initialization_vector, plaintext);
 
-            Ok(ToyCryptography::digest(security_association, additional_authenticated_data, plaintext, message_authentication_code))
+            Ok(ToyCryptography::digest(key, additional_authenticated_data, plaintext, message_authentication_code))
         }
 
-        fn verify_with_associated_data(&mut self, security_association: &SecurityAssociation<'_, TestParameters>, _initialization_vector: &[u8], additional_authenticated_data: &[u8], ciphertext: &[u8], message_authentication_code: &[u8]) -> Result<bool, Self::Error> {
+        fn verify_with_associated_data(&mut self, _security_association: &SecurityAssociation<'_, TestParameters>, key: &[u8], _initialization_vector: &[u8], additional_authenticated_data: &[u8], ciphertext: &[u8], message_authentication_code: &[u8]) -> Result<bool, Self::Error> {
             let mut computed_message_authentication_code = [0u8; MESSAGE_AUTHENTICATION_CODE_MAXIMUM_LENGTH];
 
-            ToyCryptography::digest(security_association, additional_authenticated_data, ciphertext, &mut computed_message_authentication_code);
+            ToyCryptography::digest(key, additional_authenticated_data, ciphertext, &mut computed_message_authentication_code);
 
             Ok(computed_message_authentication_code.starts_with(message_authentication_code))
         }
 
-        fn decrypt_with_associated_data(&mut self, security_association: &SecurityAssociation<'_, TestParameters>, initialization_vector: &[u8], _additional_authenticated_data: &[u8], ciphertext: &mut [u8]) -> Result<(), Self::Error> {
-            ToyCryptography::apply_keystream(security_association, initialization_vector, ciphertext);
+        fn decrypt_with_associated_data(&mut self, _security_association: &SecurityAssociation<'_, TestParameters>, key: &[u8], initialization_vector: &[u8], _additional_authenticated_data: &[u8], ciphertext: &mut [u8]) -> Result<(), Self::Error> {
+            ToyCryptography::apply_keystream(key, initialization_vector, ciphertext);
 
             Ok(())
         }
@@ -288,6 +433,8 @@ mod test {
     }
 
     fn assert_round_trip(service_type: SecurityAssociationServiceType, authenticated_encryption_with_associated_data: bool, configure: fn(&mut SecurityAssociation<'static, TestParameters>)) {
+        key_store_fixture!(key_store);
+
         let mut sending_security_association = security_association(1, service_type);
         let mut receiving_security_association = security_association(1, service_type);
 
@@ -297,11 +444,13 @@ mod test {
         let (transfer_frame, transfer_frame_data_field_end, security_trailer_end) = transfer_frame(&sending_security_association);
         let transfer_frame_data_field_start = transfer_frame_data_field_end - TRANSFER_FRAME_DATA_FIELD.len();
         let mut sending_security_associations = [Some(sending_security_association)];
+        let mut sending_security_association_contexts = [None; 1];
         let mut receiving_security_associations = [Some(receiving_security_association)];
+        let mut receiving_security_association_contexts = [None; 1];
         let mut sending_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
         let mut receiving_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
-        let mut apply_security_function = ApplySecurityFunction::new(SecurityAssociationDataBase::new(End::Sending, &mut sending_security_associations), ToyCryptography::new(authenticated_encryption_with_associated_data), &mut sending_authentication_payload_buffer);
-        let mut process_security_function = ProcessSecurityFunction::new(SecurityAssociationDataBase::new(End::Receiving, &mut receiving_security_associations), ToyCryptography::new(authenticated_encryption_with_associated_data), &mut receiving_authentication_payload_buffer);
+        let mut apply_security_function = ApplySecurityFunction::new(operational_data_base(End::Sending, &mut sending_security_associations, &mut sending_security_association_contexts), &key_store, ToyCryptography::new(authenticated_encryption_with_associated_data), &mut sending_authentication_payload_buffer);
+        let mut process_security_function = ProcessSecurityFunction::new(operational_data_base(End::Receiving, &mut receiving_security_associations, &mut receiving_security_association_contexts), &key_store, ToyCryptography::new(authenticated_encryption_with_associated_data), &mut receiving_authentication_payload_buffer);
         let transfer_frame_start = 0usize;
 
         for _ in 0..2 {
@@ -363,14 +512,18 @@ mod test {
 
     #[test]
     fn rejects_frames_failing_verification() {
+        key_store_fixture!(key_store);
+
         let sending_security_association = security_association(1, SecurityAssociationServiceType::Authentication);
         let (transfer_frame, transfer_frame_data_field_end, security_trailer_end) = transfer_frame(&sending_security_association);
         let mut sending_security_associations = [Some(sending_security_association)];
+        let mut sending_security_association_contexts = [None; 1];
         let mut receiving_security_associations = [Some(security_association(1, SecurityAssociationServiceType::Authentication))];
+        let mut receiving_security_association_contexts = [None; 1];
         let mut sending_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
         let mut receiving_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
-        let mut apply_security_function = ApplySecurityFunction::new(SecurityAssociationDataBase::new(End::Sending, &mut sending_security_associations), ToyCryptography::new(false), &mut sending_authentication_payload_buffer);
-        let mut process_security_function = ProcessSecurityFunction::new(SecurityAssociationDataBase::new(End::Receiving, &mut receiving_security_associations), ToyCryptography::new(false), &mut receiving_authentication_payload_buffer);
+        let mut apply_security_function = ApplySecurityFunction::new(operational_data_base(End::Sending, &mut sending_security_associations, &mut sending_security_association_contexts), &key_store, ToyCryptography::new(false), &mut sending_authentication_payload_buffer);
+        let mut process_security_function = ProcessSecurityFunction::new(operational_data_base(End::Receiving, &mut receiving_security_associations, &mut receiving_security_association_contexts), &key_store, ToyCryptography::new(false), &mut receiving_authentication_payload_buffer);
         let transfer_frame_start = 0usize;
         let mut sent_transfer_frames = [transfer_frame; 6];
 
@@ -389,22 +542,35 @@ mod test {
         unknown_transfer_frame[SECURITY_HEADER_START + 1] = 0x09;
 
         assert_eq!(process_security_function.process_security(&mut tampered_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::MessageAuthenticationCodeVerificationFailure)));
+        assert_eq!(process_security_function.frame_security_report().buffer, &[0b1100_1010, 0x00, 0x01, 0x01]);
         assert_eq!(process_security_function.process_security(&mut misdirected_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &8, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex)));
+        assert_eq!(process_security_function.frame_security_report().buffer, &[0b1100_1001, 0x00, 0x01, 0x00]);
         assert_eq!(process_security_function.process_security(&mut unknown_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex)));
         assert_eq!(process_security_function.process_security(&mut sixth[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::AntiReplaySequenceNumberFailure)));
+        assert_eq!(process_security_function.frame_security_report().buffer, &[0b1100_1100, 0x00, 0x01, 0x06]);
         assert!(process_security_function.process_security(&mut first[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).is_ok());
+        assert_eq!(process_security_function.frame_security_report().buffer, &[0b1100_1000, 0x00, 0x01, 0x01]);
+        assert_eq!(process_security_function.frame_security_report().validate(), Ok(()));
+
+        process_security_function.reset_alarm_flag();
+
+        assert!(!process_security_function.frame_security_report().alarm_flag());
     }
 
     #[test]
     fn removes_fill_bytes_and_detects_padding_errors() {
+        key_store_fixture!(key_store);
+
         let sending_security_association = security_association(1, SecurityAssociationServiceType::Encryption);
         let (transfer_frame, transfer_frame_data_field_end, security_trailer_end) = transfer_frame(&sending_security_association);
         let mut sending_security_associations = [Some(sending_security_association)];
+        let mut sending_security_association_contexts = [None; 1];
         let mut receiving_security_associations = [Some(security_association(1, SecurityAssociationServiceType::Encryption))];
+        let mut receiving_security_association_contexts = [None; 1];
         let mut sending_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
         let mut receiving_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
-        let mut apply_security_function = ApplySecurityFunction::new(SecurityAssociationDataBase::new(End::Sending, &mut sending_security_associations), ToyCryptography::new(false), &mut sending_authentication_payload_buffer);
-        let mut process_security_function = ProcessSecurityFunction::new(SecurityAssociationDataBase::new(End::Receiving, &mut receiving_security_associations), ToyCryptography::new(false), &mut receiving_authentication_payload_buffer);
+        let mut apply_security_function = ApplySecurityFunction::new(operational_data_base(End::Sending, &mut sending_security_associations, &mut sending_security_association_contexts), &key_store, ToyCryptography::new(false), &mut sending_authentication_payload_buffer);
+        let mut process_security_function = ProcessSecurityFunction::new(operational_data_base(End::Receiving, &mut receiving_security_associations, &mut receiving_security_association_contexts), &key_store, ToyCryptography::new(false), &mut receiving_authentication_payload_buffer);
         let transfer_frame_start = 0usize;
         let mut padded_transfer_frame = transfer_frame;
         let mut overpadded_transfer_frame = transfer_frame;
@@ -433,6 +599,8 @@ mod test {
 
     #[test]
     fn rejects_frames_without_applicable_security_association() {
+        key_store_fixture!(key_store);
+
         let mut security_association = security_association(1, SecurityAssociationServiceType::Authentication);
 
         security_association.authentication = security_association.authentication.map(|mut authentication| {
@@ -442,12 +610,50 @@ mod test {
 
         let (mut transfer_frame, transfer_frame_data_field_end, security_trailer_end) = transfer_frame(&security_association);
         let mut security_associations = [Some(security_association)];
+        let mut security_association_contexts = [None; 1];
         let mut authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
-        let mut apply_security_function = ApplySecurityFunction::new(SecurityAssociationDataBase::new(End::Sending, &mut security_associations), ToyCryptography::new(false), &mut authentication_payload_buffer);
+        let mut apply_security_function = ApplySecurityFunction::new(operational_data_base(End::Sending, &mut security_associations, &mut security_association_contexts), &key_store, ToyCryptography::new(false), &mut authentication_payload_buffer);
         let transfer_frame_start = 0usize;
 
         assert_eq!(apply_security_function.apply_security(&mut transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &8, None).err(), Some(ApplySecurityFunctionError::NoActiveSecurityAssociation));
         assert_eq!(apply_security_function.apply_security(&mut transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ApplySecurityFunctionError::AuthenticationMaskTooShort));
         assert_eq!(apply_security_function.apply_security(&mut transfer_frame[transfer_frame_start..transfer_frame_data_field_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ApplySecurityFunctionError::InvalidLength));
+    }
+
+    #[test]
+    fn requires_usable_session_keys() {
+        key_store_fixture!(key_store);
+
+        let sending_security_association = security_association(1, SecurityAssociationServiceType::Authentication);
+        let (transfer_frame, transfer_frame_data_field_end, security_trailer_end) = transfer_frame(&sending_security_association);
+        let mut sending_security_associations = [Some(sending_security_association)];
+        let mut sending_security_association_contexts = [None; 1];
+        let mut receiving_security_associations = [Some(security_association(1, SecurityAssociationServiceType::Authentication))];
+        let mut receiving_security_association_contexts = [None; 1];
+        let mut sending_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
+        let mut receiving_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
+        let mut apply_security_function = ApplySecurityFunction::new(operational_data_base(End::Sending, &mut sending_security_associations, &mut sending_security_association_contexts), &key_store, ToyCryptography::new(false), &mut sending_authentication_payload_buffer);
+        let mut process_security_function = ProcessSecurityFunction::new(operational_data_base(End::Receiving, &mut receiving_security_associations, &mut receiving_security_association_contexts), &key_store, ToyCryptography::new(false), &mut receiving_authentication_payload_buffer);
+        let transfer_frame_start = 0usize;
+        let mut sent_transfer_frame = transfer_frame;
+        let mut rejected_transfer_frame = transfer_frame;
+
+        if let Err(apply_security_function_error) = apply_security_function.apply_security(&mut sent_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None) {
+            panic!("apply security failed: {:?}", apply_security_function_error);
+        }
+
+        let mut unavailable_transfer_frame = sent_transfer_frame;
+
+        {
+            let _borrowed_key_store = key_store.borrow_mut();
+
+            assert_eq!(apply_security_function.apply_security(&mut rejected_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ApplySecurityFunctionError::KeyStoreUnavailable));
+            assert_eq!(process_security_function.process_security(&mut unavailable_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ProcessSecurityFunctionError::KeyStoreUnavailable));
+        }
+
+        assert_eq!(key_store.borrow_mut().deactivate_recipient_keys(&KeyDeactivationMessage::new(&[AUTHENTICATION_KEY_IDENTIFIER])), Ok(()));
+        assert_eq!(apply_security_function.apply_security(&mut rejected_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ApplySecurityFunctionError::KeyStoreError(KeyStoreError::InvalidKeyState)));
+        assert_eq!(process_security_function.process_security(&mut sent_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex)));
+
     }
 }

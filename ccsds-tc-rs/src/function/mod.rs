@@ -55,7 +55,7 @@ pub trait ProcessSecurity {
     fn process_security<'b>(&mut self, transfer_frame: &'b mut [u8], security_header_start: usize, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, global_multiplexer_access_point_identifier: Option<&GlobalMultiplexerAccessPointIdentifier>) -> Result<&'b mut [u8], Self::Error>;
 }
 
-impl<'p, 'c, 's, Parameters, Cryptography> ApplySecurity for ApplySecurityFunction<'p, 'c, 's, Parameters, Cryptography>
+impl<'p, 'c, 's, 'k, 'm, Parameters, Cryptography> ApplySecurity for ApplySecurityFunction<'p, 'c, 's, 'k, 'm, Parameters, Cryptography>
 where
     Parameters: SpaceDataLinkSecurityParameters<GlobalVirtualChannelIdentifier = GlobalVirtualChannelIdentifier, GlobalMultiplexerAccessPointIdentifier = GlobalMultiplexerAccessPointIdentifier>,
     Cryptography: CryptographicFunction<Parameters>,
@@ -68,7 +68,7 @@ where
     }
 }
 
-impl<'p, 'c, 's, Parameters, Cryptography> ProcessSecurity for ProcessSecurityFunction<'p, 'c, 's, Parameters, Cryptography>
+impl<'p, 'c, 's, 'k, 'm, Parameters, Cryptography> ProcessSecurity for ProcessSecurityFunction<'p, 'c, 's, 'k, 'm, Parameters, Cryptography>
 where
     Parameters: SpaceDataLinkSecurityParameters<GlobalVirtualChannelIdentifier = GlobalVirtualChannelIdentifier, GlobalMultiplexerAccessPointIdentifier = GlobalMultiplexerAccessPointIdentifier>,
     Cryptography: CryptographicFunction<Parameters>,
