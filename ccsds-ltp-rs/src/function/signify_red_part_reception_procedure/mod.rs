@@ -1,0 +1,1 @@
+pub mod signify_red_part_reception_procedure;
