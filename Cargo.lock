@@ -6,6 +6,7 @@ version = 4
 name = "ccsds-ams-rs"
 version = "0.1.0"
 dependencies = [
+ "ccsds-io-rs",
  "ccsds-time-code-rs",
 ]
 

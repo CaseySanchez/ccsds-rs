@@ -4,6 +4,7 @@ pub use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protoco
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::CHECKSUM_LENGTH;
 
 /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MetaAmsProtocolDataUnit<'a> {
     pub buffer: &'a [u8],
 }

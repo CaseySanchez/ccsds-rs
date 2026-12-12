@@ -7,6 +7,7 @@ use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::S
 use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::VERSION_NUMBER_REMOTE_AMS;
 
 /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnvelopeHeader<'a> {
     pub buffer: &'a [u8],
 }

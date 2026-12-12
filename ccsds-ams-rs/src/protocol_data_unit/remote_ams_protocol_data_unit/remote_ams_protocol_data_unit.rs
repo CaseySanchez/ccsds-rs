@@ -5,6 +5,7 @@ use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::C
 use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ENVELOPE_HEADER_LENGTH;
 
 /// CCSDS 735.1-B-1 - 5.3.2 Remote AMS PDUs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteAmsProtocolDataUnit<'a> {
     pub buffer: &'a [u8],
 }

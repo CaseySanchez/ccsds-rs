@@ -8,6 +8,7 @@ use crate::protocol_data_unit::application_ams_message::application_ams_message_
 use crate::protocol_data_unit::application_ams_message::application_ams_message_header::VERSION_NUMBER_APPLICATION_AMS;
 
 /// CCSDS 735.1-B-1 - 5.2.1 General
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApplicationAmsMessageHeader<'a> {
     pub buffer: &'a [u8],
 }

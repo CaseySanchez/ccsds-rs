@@ -112,6 +112,7 @@ pub enum FaultExpression {
     NoInvitation,
     QueryTimedOut { context: u32 },
     ZeroContext,
+    DuplicateContext,
     SourceNotAuthorizedSender,
 }
 

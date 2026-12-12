@@ -5,6 +5,7 @@ use crate::protocol_data_unit::application_ams_message::CHECKSUM_LENGTH;
 use crate::protocol_data_unit::application_ams_message::application_ams_message_header::APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
 
 /// CCSDS 735.1-B-1 - 5.2.1 General
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApplicationAmsMessage<'a> {
     pub buffer: &'a [u8],
 }

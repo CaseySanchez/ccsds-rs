@@ -15,6 +15,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_da
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::VERSION_NUMBER_META_AMS;
 
 /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MetaAmsProtocolDataUnitHeader<'a> {
     pub buffer: &'a [u8],
 }
