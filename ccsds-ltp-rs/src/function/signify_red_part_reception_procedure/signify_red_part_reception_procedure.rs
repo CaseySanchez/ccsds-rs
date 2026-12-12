@@ -1,3 +1,4 @@
+use crate::function::ClientServiceData;
 use crate::function::EngineIndication;
 use crate::function::IndicationOutbox;
 use crate::function::ProcedureError;
@@ -35,8 +36,11 @@ impl SignifyRedPartReceptionProcedure {
 
         outbox.push(EngineIndication::RedPartReception {
             session_identifier: state.session_identifier,
-            reception_session_index,
-            red_part_length: red_part_length as usize,
+            client_service_data: ClientServiceData {
+                session_index: reception_session_index,
+                client_service_identifier: state.client_service_identifier,
+                length: red_part_length as usize,
+            },
             end_of_block: state.block_length == Some(red_part_length),
             source_ltp_engine_identifier: state.session_identifier.session_originator,
         })
@@ -49,6 +53,7 @@ mod test {
     use crate::function::reception_session::ReceptionSessionState;
     use crate::function::scope_list::Scope;
     use crate::function::signify_red_part_reception_procedure::signify_red_part_reception_procedure::SignifyRedPartReceptionProcedure;
+    use crate::function::test::client_service_data;
     use crate::function::test::test_engine_state;
     use crate::protocol_data_unit::segment::segment_header::session_identifier::SessionIdentifier;
 
@@ -84,8 +89,7 @@ mod test {
         assert_eq!(procedure.signify(&mut engine_state, 0, &mut outbox), Ok(()));
         assert!(outbox.iter().eq([EngineIndication::RedPartReception {
             session_identifier,
-            reception_session_index: 0,
-            red_part_length: 4,
+            client_service_data: client_service_data(4),
             end_of_block: true,
             source_ltp_engine_identifier: 2,
         }]));

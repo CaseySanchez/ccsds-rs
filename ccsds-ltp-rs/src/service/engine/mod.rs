@@ -3,6 +3,7 @@ use core::time::Duration;
 
 use crate::function::ProcedureError;
 use crate::function::licklider_transmission_protocol_authentication::LickliderTransmissionProtocolAuthenticationError;
+use crate::function::service_data_aggregation::ServiceDataAggregationError;
 
 pub mod engine;
 
@@ -16,6 +17,7 @@ pub trait Clock {
 pub enum EngineError<UserError = Infallible, LowerLayerError = Infallible, CryptographyError = Infallible> {
     ProcedureError(ProcedureError),
     LickliderTransmissionProtocolAuthenticationError(LickliderTransmissionProtocolAuthenticationError<CryptographyError>),
+    ServiceDataAggregationError(ServiceDataAggregationError),
     UserError(UserError),
     LowerLayerError(LowerLayerError),
 }

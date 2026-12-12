@@ -1,6 +1,6 @@
 # function
 
-Implements the LTP internal procedures (RFC 5326 6), LTP authentication (RFC 5327 2.1), and the management information base (annex C).
+Implements the LTP internal procedures (RFC 5326 6), LTP authentication (RFC 5327 2.1), Service Data Aggregation (7.2), and the management information base (annex C).
 
 ## Submodules
 
@@ -24,6 +24,7 @@ Implements the LTP internal procedures (RFC 5326 6), LTP authentication (RFC 532
 | [retransmit_report_segment_procedure](./retransmit_report_segment_procedure/) | Implements the Retransmit RS procedure (RFC 5326 6.8). |
 | [scope_list](./scope_list/) | Implements block scope lists for received and claimed data. |
 | [send_reception_report_procedure](./send_reception_report_procedure/) | Implements the Send Reception Report procedure (RFC 5326 6.11). |
+| [service_data_aggregation](./service_data_aggregation/) | Implements LTP Service Data Aggregation (7.2). |
 | [signify_green_part_segment_arrival_procedure](./signify_green_part_segment_arrival_procedure/) | Implements the Signify Green-Part Segment Arrival procedure (RFC 5326 6.10). |
 | [signify_red_part_reception_procedure](./signify_red_part_reception_procedure/) | Implements the Signify Red-Part Reception procedure (RFC 5326 6.9). |
 | [signify_transmission_completion_procedure](./signify_transmission_completion_procedure/) | Implements the Signify Transmission Completion procedure (RFC 5326 6.12) and the initial transmission completion notice (RFC 5326 7.7). |

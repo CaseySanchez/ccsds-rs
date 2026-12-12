@@ -1,5 +1,6 @@
 pub mod engine;
 pub mod licklider_transmission_protocol_service;
+pub mod service_data_aggregation_service;
 pub mod underlying_communication_protocol_service;
 
 #[cfg(test)]
@@ -16,6 +17,10 @@ pub(crate) mod test {
     use crate::function::test::CLIENT_SERVICE_IDENTIFIER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::REMOTE_ENGINE_IDENTIFIER;
+    use crate::function::service_data_aggregation::AggregationBuffer;
+    use crate::function::service_data_aggregation::CLIENT_SERVICE_IDENTIFIER_SERVICE_DATA_AGGREGATION;
+    use crate::function::service_data_aggregation::ServiceDataAggregationError;
+    use crate::function::test::TestClientDataUnitLength;
     use crate::function::test::TestCryptography;
     use crate::function::test::TestManagementInformationBase;
     use crate::function::test::TestRandomNumberGenerator;
@@ -23,6 +28,7 @@ pub(crate) mod test {
     use crate::protocol_data_unit::segment::cancel_segment::ReasonCode;
     use crate::protocol_data_unit::segment::segment_header::session_identifier::SessionIdentifier;
     use crate::service::engine::Clock;
+    use crate::service::engine::EngineError;
     use crate::service::engine::engine::Engine;
     use crate::service::licklider_transmission_protocol_service::cancel_transmission_request::CancelTransmissionRequest;
     use crate::service::licklider_transmission_protocol_service::green_part_segment_arrival_indication::GreenPartSegmentArrivalIndication;
@@ -34,6 +40,8 @@ pub(crate) mod test {
     use crate::service::licklider_transmission_protocol_service::transmission_session_cancellation_indication::TransmissionSessionCancellationIndication;
     use crate::service::licklider_transmission_protocol_service::transmission_session_completion_indication::TransmissionSessionCompletionIndication;
     use crate::service::licklider_transmission_protocol_service::transmission_session_start_indication::TransmissionSessionStartIndication;
+    use crate::service::service_data_aggregation_service::service_data_aggregation_indication::ServiceDataAggregationIndication;
+    use crate::service::service_data_aggregation_service::service_data_aggregation_transmission_request::ServiceDataAggregationTransmissionRequest;
     use crate::service::underlying_communication_protocol_service::SegmentIndication;
     use crate::service::underlying_communication_protocol_service::SegmentRequest;
 
@@ -102,6 +110,11 @@ pub(crate) mod test {
         TransmissionSessionCompletion,
         TransmissionSessionCancellation { reason_code: ReasonCode },
         ReceptionSessionCancellation { reason_code: ReasonCode },
+        ServiceDataAggregationRedPartReception { client_service_identifier: u64, length: usize },
+        ServiceDataAggregationInitialTransmissionCompletion { client_service_identifier: u64 },
+        ServiceDataAggregationTransmissionSessionCompletion { client_service_identifier: u64 },
+        ServiceDataAggregationTransmissionSessionCancellation { client_service_identifier: u64, reason_code: ReasonCode },
+        ServiceDataAggregationReceptionSessionCancellation { client_service_identifier: u64, reason_code: ReasonCode },
     }
 
     #[derive(Debug)]
@@ -208,9 +221,62 @@ pub(crate) mod test {
         }
     }
 
-    type TestEngine<'s> = Engine<'s, TestManagementInformationBase, TestClock, TestRandomNumberGenerator, TestCryptography, TestLowerLayer, TestUser>;
+    impl<'p> Sender<ServiceDataAggregationIndication<RedPartReceptionIndication<'p>>> for TestUser {
+        type Error = Infallible;
 
-    const CLIENT_SERVICE_IDENTIFIERS: [u64; 1] = [CLIENT_SERVICE_IDENTIFIER];
+        async fn send(&mut self, indication: &ServiceDataAggregationIndication<RedPartReceptionIndication<'p>>) -> Result<(), Self::Error> {
+            self.record(TestIndication::ServiceDataAggregationRedPartReception {
+                client_service_identifier: indication.service_access_point.client_service_identifier,
+                length: indication.indication.red_part_bytes.len(),
+            })
+        }
+    }
+
+    impl Sender<ServiceDataAggregationIndication<InitialTransmissionCompletionIndication>> for TestUser {
+        type Error = Infallible;
+
+        async fn send(&mut self, indication: &ServiceDataAggregationIndication<InitialTransmissionCompletionIndication>) -> Result<(), Self::Error> {
+            self.record(TestIndication::ServiceDataAggregationInitialTransmissionCompletion {
+                client_service_identifier: indication.service_access_point.client_service_identifier,
+            })
+        }
+    }
+
+    impl Sender<ServiceDataAggregationIndication<TransmissionSessionCompletionIndication>> for TestUser {
+        type Error = Infallible;
+
+        async fn send(&mut self, indication: &ServiceDataAggregationIndication<TransmissionSessionCompletionIndication>) -> Result<(), Self::Error> {
+            self.record(TestIndication::ServiceDataAggregationTransmissionSessionCompletion {
+                client_service_identifier: indication.service_access_point.client_service_identifier,
+            })
+        }
+    }
+
+    impl Sender<ServiceDataAggregationIndication<TransmissionSessionCancellationIndication>> for TestUser {
+        type Error = Infallible;
+
+        async fn send(&mut self, indication: &ServiceDataAggregationIndication<TransmissionSessionCancellationIndication>) -> Result<(), Self::Error> {
+            self.record(TestIndication::ServiceDataAggregationTransmissionSessionCancellation {
+                client_service_identifier: indication.service_access_point.client_service_identifier,
+                reason_code: indication.indication.reason_code,
+            })
+        }
+    }
+
+    impl Sender<ServiceDataAggregationIndication<ReceptionSessionCancellationIndication>> for TestUser {
+        type Error = Infallible;
+
+        async fn send(&mut self, indication: &ServiceDataAggregationIndication<ReceptionSessionCancellationIndication>) -> Result<(), Self::Error> {
+            self.record(TestIndication::ServiceDataAggregationReceptionSessionCancellation {
+                client_service_identifier: indication.service_access_point.client_service_identifier,
+                reason_code: indication.indication.reason_code,
+            })
+        }
+    }
+
+    type TestEngine<'s> = Engine<'s, TestManagementInformationBase, TestClock, TestRandomNumberGenerator, TestCryptography, TestClientDataUnitLength, TestLowerLayer, TestUser>;
+
+    const CLIENT_SERVICE_IDENTIFIERS: [u64; 2] = [CLIENT_SERVICE_IDENTIFIER, CLIENT_SERVICE_IDENTIFIER_SERVICE_DATA_AGGREGATION];
 
     fn forward(from: &mut TestEngine<'_>, to: &mut TestEngine<'_>, mut lost: impl FnMut(usize) -> bool) -> usize {
         let source_address = from.management_information_base.local_engine_identifier as u16;
@@ -253,11 +319,16 @@ pub(crate) mod test {
             let mut receiver_transmission_buffer = [0u8; 1024];
             let mut sender_authentication_buffer = [0u8; 1024];
             let mut receiver_authentication_buffer = [0u8; 1024];
+            let mut sender_aggregation_buffer = [0u8; 64];
+            let mut receiver_aggregation_buffer = [0u8; 64];
+            let mut sender_aggregation_buffers = [AggregationBuffer::new(&mut sender_aggregation_buffer)];
+            let mut receiver_aggregation_buffers = [AggregationBuffer::new(&mut receiver_aggregation_buffer)];
             let mut $sender: TestEngine<'_> = Engine::new(
                 TestManagementInformationBase::new(LOCAL_ENGINE_IDENTIFIER),
                 TestClock::default(),
                 TestRandomNumberGenerator,
                 TestCryptography,
+                TestClientDataUnitLength,
                 sender_engine_state,
                 sender_outbox,
                 &CLIENT_SERVICE_IDENTIFIERS,
@@ -265,12 +336,14 @@ pub(crate) mod test {
                 TestUser::new(),
                 &mut sender_transmission_buffer,
                 &mut sender_authentication_buffer,
+                &mut sender_aggregation_buffers,
             );
             let mut $receiver: TestEngine<'_> = Engine::new(
                 TestManagementInformationBase::new(REMOTE_ENGINE_IDENTIFIER),
                 TestClock::default(),
                 TestRandomNumberGenerator,
                 TestCryptography,
+                TestClientDataUnitLength,
                 receiver_engine_state,
                 receiver_outbox,
                 &CLIENT_SERVICE_IDENTIFIERS,
@@ -278,6 +351,7 @@ pub(crate) mod test {
                 TestUser::new(),
                 &mut receiver_transmission_buffer,
                 &mut receiver_authentication_buffer,
+                &mut receiver_aggregation_buffers,
             );
 
             assert_eq!(block_on($sender.start_transmission(REMOTE_ENGINE_IDENTIFIER)), Ok(()));
@@ -406,7 +480,7 @@ pub(crate) mod test {
 
         let block = block();
 
-        assert_eq!(block_on(sender.transmission_request(&TransmissionRequest::new(CLIENT_SERVICE_IDENTIFIER + 1, REMOTE_ENGINE_IDENTIFIER, &block, 40).unwrap())), Ok(()));
+        assert_eq!(block_on(sender.transmission_request(&TransmissionRequest::new(CLIENT_SERVICE_IDENTIFIER + 2, REMOTE_ENGINE_IDENTIFIER, &block, 40).unwrap())), Ok(()));
 
         exchange(&mut sender, &mut receiver);
 
@@ -524,6 +598,96 @@ pub(crate) mod test {
         forward(&mut sender, &mut receiver, |_| false);
 
         assert!(receiver.user.indications().eq([]));
+        assert!(is_idle(&receiver));
+    }
+
+    fn service_data_aggregation_request(client_service_identifier: u64, data: &[u8]) -> ServiceDataAggregationTransmissionRequest<'_> {
+        ServiceDataAggregationTransmissionRequest::new(TransmissionRequest::new(client_service_identifier, REMOTE_ENGINE_IDENTIFIER, data, data.len()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn aggregates_client_data_units_until_the_size_threshold_is_reached() {
+        test_engines!(sender, receiver);
+
+        sender.management_information_base.service_data_aggregation_aggregation_size = 8;
+
+        assert_eq!(block_on(sender.service_data_aggregation_transmission_request(&service_data_aggregation_request(1, &[2, 0xA, 0xB]))), Ok(()));
+        assert_eq!(sender.lower_layer.count, 0);
+        assert_eq!(block_on(sender.service_data_aggregation_transmission_request(&service_data_aggregation_request(4, &[3, 0xC, 0xD, 0xE]))), Ok(()));
+        assert_eq!(sender.lower_layer.count, 1);
+
+        exchange(&mut sender, &mut receiver);
+
+        assert!(sender.user.indications().eq([
+            TestIndication::TransmissionSessionStart,
+            TestIndication::ServiceDataAggregationInitialTransmissionCompletion { client_service_identifier: 1 },
+            TestIndication::ServiceDataAggregationInitialTransmissionCompletion { client_service_identifier: 4 },
+            TestIndication::ServiceDataAggregationTransmissionSessionCompletion { client_service_identifier: 1 },
+            TestIndication::ServiceDataAggregationTransmissionSessionCompletion { client_service_identifier: 4 },
+        ]));
+        assert!(receiver.user.indications().eq([
+            TestIndication::ReceptionSessionStart,
+            TestIndication::ServiceDataAggregationRedPartReception { client_service_identifier: 1, length: 3 },
+            TestIndication::ServiceDataAggregationRedPartReception { client_service_identifier: 4, length: 4 },
+        ]));
+        assert!(is_idle(&sender));
+        assert!(is_idle(&receiver));
+    }
+
+    #[test]
+    fn submits_aggregated_client_data_units_when_the_time_threshold_is_exceeded() {
+        test_engines!(sender, receiver);
+
+        assert_eq!(block_on(sender.service_data_aggregation_transmission_request(&service_data_aggregation_request(1, &[1, 0xA]))), Ok(()));
+
+        sender.clock.now = Duration::from_secs(1);
+
+        assert_eq!(block_on(sender.poll()), Ok(()));
+        assert_eq!(sender.lower_layer.count, 0);
+
+        sender.clock.now = Duration::from_millis(1001);
+
+        assert_eq!(block_on(sender.poll()), Ok(()));
+        assert_eq!(sender.lower_layer.count, 1);
+
+        exchange(&mut sender, &mut receiver);
+
+        assert!(receiver.user.indications().eq([TestIndication::ReceptionSessionStart, TestIndication::ServiceDataAggregationRedPartReception { client_service_identifier: 1, length: 2 }]));
+        assert!(is_idle(&sender));
+        assert!(is_idle(&receiver));
+    }
+
+    #[test]
+    fn notifies_each_client_of_a_cancelled_aggregated_transmission() {
+        test_engines!(sender, receiver);
+
+        sender.management_information_base.service_data_aggregation_aggregation_size = 1;
+        receiver.client_service_identifiers = &[CLIENT_SERVICE_IDENTIFIER];
+
+        assert_eq!(block_on(sender.service_data_aggregation_transmission_request(&service_data_aggregation_request(1, &[1, 0xA]))), Ok(()));
+
+        exchange(&mut sender, &mut receiver);
+
+        assert!(sender.user.indications().eq([
+            TestIndication::TransmissionSessionStart,
+            TestIndication::ServiceDataAggregationInitialTransmissionCompletion { client_service_identifier: 1 },
+            TestIndication::ServiceDataAggregationTransmissionSessionCancellation {
+                client_service_identifier: 1,
+                reason_code: ReasonCode::UnreachableClientService,
+            },
+        ]));
+        assert!(is_idle(&sender));
+        assert!(is_idle(&receiver));
+    }
+
+    #[test]
+    fn rejects_client_data_units_beyond_the_aggregation_buffer() {
+        test_engines!(sender, receiver);
+
+        assert_eq!(
+            block_on(sender.service_data_aggregation_transmission_request(&service_data_aggregation_request(1, &[0; 64]))),
+            Err(EngineError::ServiceDataAggregationError(ServiceDataAggregationError::AggregationBufferFull))
+        );
         assert!(is_idle(&receiver));
     }
 }

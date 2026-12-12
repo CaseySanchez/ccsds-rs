@@ -162,6 +162,7 @@ mod test {
     use crate::function::engine_state::QueuedSegment;
     use crate::function::retransmit_data_procedure::retransmit_data_procedure::RetransmitDataProcedure;
     use crate::function::scope_list::Scope;
+    use crate::function::test::client_service_data;
     use crate::function::test::INITIAL_SERIAL_NUMBER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::REMOTE_ENGINE_IDENTIFIER;
@@ -269,6 +270,7 @@ mod test {
         assert!(outbox.iter().eq([EngineIndication::TransmissionSessionCancellation {
             session_identifier: state.session_identifier,
             reason_code: ReasonCode::RetransmissionCyclesLimitExceeded,
+            client_service_data: client_service_data(40),
         }]));
     }
 }

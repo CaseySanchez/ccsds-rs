@@ -32,6 +32,7 @@ mod test {
     use crate::function::EngineIndication;
     use crate::function::engine_state::QueuedSegment;
     use crate::function::handling_system_error_conditions_procedure::handling_system_error_conditions_procedure::HandlingSystemErrorConditionsProcedure;
+    use crate::function::test::client_service_data;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::TestManagementInformationBase;
     use crate::function::test::reception_session_state;
@@ -61,6 +62,7 @@ mod test {
         assert!(outbox.iter().eq([EngineIndication::TransmissionSessionCancellation {
             session_identifier: state.session_identifier,
             reason_code: ReasonCode::SystemErrorCondition,
+            client_service_data: client_service_data(40),
         }]));
     }
 
@@ -85,6 +87,7 @@ mod test {
         assert!(outbox.iter().eq([EngineIndication::ReceptionSessionCancellation {
             session_identifier: state.session_identifier,
             reason_code: ReasonCode::SystemErrorCondition,
+            client_service_data: client_service_data(0),
         }]));
     }
 }

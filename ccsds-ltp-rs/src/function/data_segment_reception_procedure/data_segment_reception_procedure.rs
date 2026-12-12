@@ -179,6 +179,7 @@ mod test {
     use crate::function::data_segment_reception_procedure::data_segment_reception_procedure::DataSegmentReception;
     use crate::function::data_segment_reception_procedure::data_segment_reception_procedure::DataSegmentReceptionProcedure;
     use crate::function::engine_state::QueuedSegment;
+    use crate::function::test::client_service_data;
     use crate::function::test::CLIENT_SERVICE_IDENTIFIER;
     use crate::function::test::INITIAL_SERIAL_NUMBER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
@@ -298,6 +299,7 @@ mod test {
             == EngineIndication::ReceptionSessionCancellation {
                 session_identifier: SESSION_IDENTIFIER,
                 reason_code: ReasonCode::SystemErrorCondition,
+                client_service_data: client_service_data(0),
             }));
     }
 

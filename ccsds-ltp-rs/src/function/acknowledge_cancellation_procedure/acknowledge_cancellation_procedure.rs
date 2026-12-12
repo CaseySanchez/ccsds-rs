@@ -6,6 +6,8 @@ use crate::function::cancel_transmission_session;
 use crate::function::engine_state::QueuedSegment;
 use crate::function::engine_state::engine_state::EngineState;
 use crate::function::management_information_base::ManagementInformationBase;
+use crate::function::reception_client_service_data;
+use crate::function::transmission_client_service_data;
 use crate::protocol_data_unit::segment::cancel_segment::ReasonCode;
 use crate::protocol_data_unit::segment::segment_header::SegmentTypeCode;
 use crate::protocol_data_unit::segment::segment_header::session_identifier::SessionIdentifier;
@@ -47,10 +49,12 @@ impl AcknowledgeCancellationProcedure {
             None => return Ok(()),
         };
 
+        let client_service_data = reception_client_service_data(engine_state, reception_session_index);
+
         cancel_reception_session(engine_state, reception_session_index);
         engine_state.reception_sessions[reception_session_index].close();
 
-        outbox.push(EngineIndication::ReceptionSessionCancellation { session_identifier, reason_code })
+        outbox.push(EngineIndication::ReceptionSessionCancellation { session_identifier, reason_code, client_service_data })
     }
 
     /// RFC 5326 - 6.17 Acknowledge Cancellation
@@ -90,10 +94,12 @@ impl AcknowledgeCancellationProcedure {
             None => return Ok(()),
         };
 
+        let client_service_data = transmission_client_service_data(engine_state, transmission_session_index);
+
         cancel_transmission_session(engine_state, transmission_session_index);
         engine_state.transmission_sessions[transmission_session_index].close();
 
-        outbox.push(EngineIndication::TransmissionSessionCancellation { session_identifier, reason_code })
+        outbox.push(EngineIndication::TransmissionSessionCancellation { session_identifier, reason_code, client_service_data })
     }
 }
 
@@ -102,6 +108,7 @@ mod test {
     use crate::function::EngineIndication;
     use crate::function::acknowledge_cancellation_procedure::acknowledge_cancellation_procedure::AcknowledgeCancellationProcedure;
     use crate::function::engine_state::QueuedSegment;
+    use crate::function::test::client_service_data;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::TestManagementInformationBase;
     use crate::function::test::UNCONFIGURED_ENGINE_IDENTIFIER;
@@ -134,6 +141,7 @@ mod test {
         assert!(outbox.iter().eq([EngineIndication::ReceptionSessionCancellation {
             session_identifier: state.session_identifier,
             reason_code: ReasonCode::ClientServiceCanceledSession,
+            client_service_data: client_service_data(0),
         }]));
 
         outbox.clear();
@@ -177,6 +185,7 @@ mod test {
         assert!(outbox.iter().eq([EngineIndication::TransmissionSessionCancellation {
             session_identifier: state.session_identifier,
             reason_code: ReasonCode::Miscolored,
+            client_service_data: client_service_data(40),
         }]));
 
         outbox.clear();

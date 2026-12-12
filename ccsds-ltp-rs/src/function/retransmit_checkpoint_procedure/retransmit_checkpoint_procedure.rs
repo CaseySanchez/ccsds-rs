@@ -68,6 +68,7 @@ mod test {
     use crate::function::EngineIndication;
     use crate::function::engine_state::QueuedSegment;
     use crate::function::retransmit_checkpoint_procedure::retransmit_checkpoint_procedure::RetransmitCheckpointProcedure;
+    use crate::function::test::client_service_data;
     use crate::function::test::INITIAL_SERIAL_NUMBER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::TestManagementInformationBase;
@@ -110,6 +111,7 @@ mod test {
         assert!(outbox.iter().eq([EngineIndication::TransmissionSessionCancellation {
             session_identifier: state.session_identifier,
             reason_code: ReasonCode::RetransmissionLimitExceeded,
+            client_service_data: client_service_data(4),
         }]));
         assert!(engine_state.queue.iter().flatten().all(|queue_entry| matches!(
             queue_entry.queued_segment,

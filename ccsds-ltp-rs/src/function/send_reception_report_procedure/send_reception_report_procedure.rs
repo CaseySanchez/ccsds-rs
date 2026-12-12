@@ -198,6 +198,7 @@ mod test {
     use crate::function::reception_session::ReceptionSessionState;
     use crate::function::scope_list::Scope;
     use crate::function::send_reception_report_procedure::send_reception_report_procedure::SendReceptionReportProcedure;
+    use crate::function::test::client_service_data;
     use crate::function::test::INITIAL_SERIAL_NUMBER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::REMOTE_ENGINE_IDENTIFIER;
@@ -323,6 +324,7 @@ mod test {
         assert!(outbox.iter().eq([EngineIndication::ReceptionSessionCancellation {
             session_identifier: SESSION_IDENTIFIER,
             reason_code: ReasonCode::RetransmissionLimitExceeded,
+            client_service_data: client_service_data(0),
         }]));
     }
 
@@ -341,6 +343,7 @@ mod test {
         assert!(outbox.iter().eq([EngineIndication::ReceptionSessionCancellation {
             session_identifier: SESSION_IDENTIFIER,
             reason_code: ReasonCode::SystemErrorCondition,
+            client_service_data: client_service_data(0),
         }]));
     }
 

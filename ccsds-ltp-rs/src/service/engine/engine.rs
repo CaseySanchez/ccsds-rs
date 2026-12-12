@@ -2,6 +2,7 @@ use core::time::Duration;
 
 use ccsds_io_rs::sender::Sender;
 
+use crate::function::ClientServiceData;
 use crate::function::EngineIndication;
 use crate::function::IndicationOutbox;
 use crate::function::ProcedureError;
@@ -26,6 +27,11 @@ use crate::function::send_reception_report_procedure::send_reception_report_proc
 use crate::function::signify_green_part_segment_arrival_procedure::signify_green_part_segment_arrival_procedure::SignifyGreenPartSegmentArrivalProcedure;
 use crate::function::signify_red_part_reception_procedure::signify_red_part_reception_procedure::SignifyRedPartReceptionProcedure;
 use crate::function::signify_transmission_completion_procedure::signify_transmission_completion_procedure::SignifyTransmissionCompletionProcedure;
+use crate::function::service_data_aggregation::AggregationBuffer;
+use crate::function::service_data_aggregation::CLIENT_SERVICE_IDENTIFIER_SERVICE_DATA_AGGREGATION;
+use crate::function::service_data_aggregation::ClientDataUnitLength;
+use crate::function::service_data_aggregation::ServiceAccessPoint;
+use crate::function::service_data_aggregation::service_data_aggregation::ServiceDataAggregation;
 use crate::function::start_cancel_timer_procedure::start_cancel_timer_procedure::StartCancelTimerProcedure;
 use crate::function::start_checkpoint_timer_procedure::start_checkpoint_timer_procedure::StartCheckpointTimerProcedure;
 use crate::function::start_report_segment_timer_procedure::start_report_segment_timer_procedure::StartReportSegmentTimerProcedure;
@@ -55,15 +61,18 @@ use crate::service::licklider_transmission_protocol_service::transmission_reques
 use crate::service::licklider_transmission_protocol_service::transmission_session_cancellation_indication::TransmissionSessionCancellationIndication;
 use crate::service::licklider_transmission_protocol_service::transmission_session_completion_indication::TransmissionSessionCompletionIndication;
 use crate::service::licklider_transmission_protocol_service::transmission_session_start_indication::TransmissionSessionStartIndication;
+use crate::service::service_data_aggregation_service::service_data_aggregation_indication::ServiceDataAggregationIndication;
+use crate::service::service_data_aggregation_service::service_data_aggregation_transmission_request::ServiceDataAggregationTransmissionRequest;
 use crate::service::underlying_communication_protocol_service::SegmentIndication;
 use crate::service::underlying_communication_protocol_service::SegmentRequest;
 
 /// RFC 5326 - 6 Internal Procedures
-pub struct Engine<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, LowerLayer, User> {
+pub struct Engine<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User> {
     pub management_information_base: Mib,
     pub clock: EngineClock,
     pub random_number_generator: Random,
     pub cryptography: Cryptography,
+    pub client_data_unit_length: DataUnitLength,
     pub engine_state: EngineState<'s, Mib::Address>,
     pub outbox: IndicationOutbox<'s>,
     pub client_service_identifiers: &'s [u64],
@@ -71,6 +80,8 @@ pub struct Engine<'s, Mib: ManagementInformationBase, EngineClock, Random, Crypt
     pub user: User,
     pub transmission_buffer: &'s mut [u8],
     pub authentication_buffer: &'s mut [u8],
+    pub aggregation_buffers: &'s mut [AggregationBuffer<'s>],
+    pub service_data_aggregation: ServiceDataAggregation,
     pub licklider_transmission_protocol_authentication: LickliderTransmissionProtocolAuthentication,
     pub transmission_request_procedure: TransmissionRequestProcedure,
     pub cancellation_request_procedure: CancellationRequestProcedure,
@@ -96,7 +107,7 @@ pub struct Engine<'s, Mib: ManagementInformationBase, EngineClock, Random, Crypt
     pub handle_miscolored_segment_procedure: HandleMiscoloredSegmentProcedure,
 }
 
-impl<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, LowerLayer, User> Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User> {
+impl<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User> Engine<'s, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User> {
     /// RFC 5326 - 6 Internal Procedures
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -104,6 +115,7 @@ impl<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, Lowe
         clock: EngineClock,
         random_number_generator: Random,
         cryptography: Cryptography,
+        client_data_unit_length: DataUnitLength,
         engine_state: EngineState<'s, Mib::Address>,
         outbox: IndicationOutbox<'s>,
         client_service_identifiers: &'s [u64],
@@ -111,12 +123,14 @@ impl<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, Lowe
         user: User,
         transmission_buffer: &'s mut [u8],
         authentication_buffer: &'s mut [u8],
+        aggregation_buffers: &'s mut [AggregationBuffer<'s>],
     ) -> Self {
         Self {
             management_information_base,
             clock,
             random_number_generator,
             cryptography,
+            client_data_unit_length,
             engine_state,
             outbox,
             client_service_identifiers,
@@ -124,6 +138,8 @@ impl<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, Lowe
             user,
             transmission_buffer,
             authentication_buffer,
+            aggregation_buffers,
+            service_data_aggregation: ServiceDataAggregation::new(),
             licklider_transmission_protocol_authentication: LickliderTransmissionProtocolAuthentication::new(),
             transmission_request_procedure: TransmissionRequestProcedure::new(),
             cancellation_request_procedure: CancellationRequestProcedure::new(),
@@ -151,12 +167,13 @@ impl<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, Lowe
     }
 }
 
-impl<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User>
+impl<'s, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Engine<'s, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User>
 where
     Mib: ManagementInformationBase,
     EngineClock: Clock,
     Random: RandomNumberGenerator,
     Cryptography: AuthenticationCryptography<Error = CryptographyError>,
+    DataUnitLength: ClientDataUnitLength,
     LowerLayer: for<'p> Sender<SegmentRequest<'p, Mib::Address>, Error = LowerLayerError>,
     User: Sender<TransmissionSessionStartIndication, Error = UserError>
         + Sender<ReceptionSessionStartIndication, Error = UserError>
@@ -165,13 +182,30 @@ where
         + Sender<InitialTransmissionCompletionIndication, Error = UserError>
         + Sender<TransmissionSessionCompletionIndication, Error = UserError>
         + Sender<TransmissionSessionCancellationIndication, Error = UserError>
-        + Sender<ReceptionSessionCancellationIndication, Error = UserError>,
+        + Sender<ReceptionSessionCancellationIndication, Error = UserError>
+        + for<'p> Sender<ServiceDataAggregationIndication<RedPartReceptionIndication<'p>>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<InitialTransmissionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCancellationIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<ReceptionSessionCancellationIndication>, Error = UserError>,
 {
     /// RFC 5326 - 4.1 Transmission Request
     pub async fn transmission_request(&mut self, transmission_request: &TransmissionRequest<'_>) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let result = match self.transmission_request_procedure.request(&self.management_information_base, &mut self.random_number_generator, &mut self.engine_state, transmission_request, &mut self.outbox) {
             Ok(_) => Ok(()),
             Err(procedure_error) => Err(procedure_error),
+        };
+
+        self.conclude(result, None).await
+    }
+
+    /// CCSDS 734.1-B-1 - 7.2.3.4.1 Transmission Initiation
+    pub async fn service_data_aggregation_transmission_request(&mut self, service_data_aggregation_transmission_request: &ServiceDataAggregationTransmissionRequest<'_>) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
+        let now = self.clock.now();
+        let result = match self.service_data_aggregation.retain(&self.management_information_base, self.aggregation_buffers, service_data_aggregation_transmission_request, now) {
+            Ok(Some(aggregation_buffer_index)) => self.submit_aggregated_service_data_unit(aggregation_buffer_index),
+            Ok(None) => Ok(()),
+            Err(service_data_aggregation_error) => return Err(EngineError::ServiceDataAggregationError(service_data_aggregation_error)),
         };
 
         self.conclude(result, None).await
@@ -224,7 +258,13 @@ where
     /// RFC 5326 - 6 Internal Procedures
     pub async fn poll(&mut self) -> Result<(), EngineError<UserError, LowerLayerError, CryptographyError>> {
         let now = self.clock.now();
-        let result = self.expire_timers(now);
+        let mut result = self.expire_timers(now);
+
+        while result.is_ok()
+            && let Some(aggregation_buffer_index) = self.service_data_aggregation.expire(&self.management_information_base, self.aggregation_buffers, now)
+        {
+            result = self.submit_aggregated_service_data_unit(aggregation_buffer_index);
+        }
 
         self.conclude(result, None).await
     }
@@ -298,6 +338,30 @@ where
         };
 
         self.conclude(result, green_part_bytes).await
+    }
+
+    /// CCSDS 734.1-B-1 - 7.2.3.4.1 Transmission Initiation
+    fn submit_aggregated_service_data_unit(&mut self, aggregation_buffer_index: usize) -> Result<(), ProcedureError> {
+        let aggregation_buffer = &mut self.aggregation_buffers[aggregation_buffer_index];
+        let destination_ltp_engine_identifier = match aggregation_buffer.remote_engine_identifier {
+            Some(remote_engine_identifier) => remote_engine_identifier,
+            None => return Ok(()),
+        };
+        let aggregated_service_data_unit = aggregation_buffer.aggregated_service_data_unit();
+        let transmission_request = TransmissionRequest {
+            destination_client_service_identifier: CLIENT_SERVICE_IDENTIFIER_SERVICE_DATA_AGGREGATION,
+            destination_ltp_engine_identifier,
+            client_service_data_to_send: aggregated_service_data_unit,
+            length_of_the_red_part_of_the_data: aggregated_service_data_unit.len(),
+        };
+        let result = self.transmission_request_procedure.request(&self.management_information_base, &mut self.random_number_generator, &mut self.engine_state, &transmission_request, &mut self.outbox);
+
+        aggregation_buffer.clear();
+
+        match result {
+            Ok(_) => Ok(()),
+            Err(procedure_error) => Err(procedure_error),
+        }
     }
 
     /// RFC 5326 - 8.2 Receiver
@@ -519,18 +583,80 @@ where
                 },
                 EngineIndication::RedPartReception {
                     session_identifier,
-                    reception_session_index,
-                    red_part_length,
+                    client_service_data,
                     end_of_block,
                     source_ltp_engine_identifier,
-                } => match self.engine_state.reception_sessions[reception_session_index].block.get(..red_part_length) {
-                    Some(red_part_bytes) => self.user.send(&RedPartReceptionIndication::new(session_identifier, red_part_bytes, end_of_block, source_ltp_engine_identifier)).await,
-                    None => Ok(()),
+                } => {
+                    let red_part_bytes = match self.engine_state.reception_sessions[client_service_data.session_index].block.get(..client_service_data.length) {
+                        Some(red_part_bytes) => red_part_bytes,
+                        None => continue,
+                    };
+
+                    if client_service_data.client_service_identifier == CLIENT_SERVICE_IDENTIFIER_SERVICE_DATA_AGGREGATION {
+                        let mut capsule_result = Ok(());
+
+                        for client_data_capsule in self.service_data_aggregation.extract(&self.client_data_unit_length, red_part_bytes) {
+                            let service_access_point = ServiceAccessPoint {
+                                client_service_identifier: client_data_capsule.client_service_identifier,
+                            };
+
+                            capsule_result = self.user.send(&ServiceDataAggregationIndication::new(service_access_point, RedPartReceptionIndication::new(session_identifier, client_data_capsule.client_data_unit, end_of_block, source_ltp_engine_identifier))).await;
+
+                            if capsule_result.is_err() {
+                                break;
+                            }
+                        }
+
+                        capsule_result
+                    } else {
+                        self.user.send(&RedPartReceptionIndication::new(session_identifier, red_part_bytes, end_of_block, source_ltp_engine_identifier)).await
+                    }
                 },
-                EngineIndication::InitialTransmissionCompletion { session_identifier } => self.user.send(&InitialTransmissionCompletionIndication::new(session_identifier)).await,
-                EngineIndication::TransmissionSessionCompletion { session_identifier } => self.user.send(&TransmissionSessionCompletionIndication::new(session_identifier)).await,
-                EngineIndication::TransmissionSessionCancellation { session_identifier, reason_code } => self.user.send(&TransmissionSessionCancellationIndication::new(session_identifier, reason_code)).await,
-                EngineIndication::ReceptionSessionCancellation { session_identifier, reason_code } => self.user.send(&ReceptionSessionCancellationIndication::new(session_identifier, reason_code)).await,
+                EngineIndication::InitialTransmissionCompletion { session_identifier, client_service_data } => {
+                    let indication = InitialTransmissionCompletionIndication::new(session_identifier);
+
+                    match Self::transmission_service_data_aggregation_capsules(&self.engine_state, client_service_data) {
+                        Some(aggregated_service_data_unit) => Self::deliver_to_capsules(&mut self.user, &self.service_data_aggregation, &self.client_data_unit_length, aggregated_service_data_unit, indication).await,
+                        None => self.user.send(&indication).await,
+                    }
+                },
+                EngineIndication::TransmissionSessionCompletion { session_identifier, client_service_data } => {
+                    let indication = TransmissionSessionCompletionIndication::new(session_identifier);
+
+                    match Self::transmission_service_data_aggregation_capsules(&self.engine_state, client_service_data) {
+                        Some(aggregated_service_data_unit) => Self::deliver_to_capsules(&mut self.user, &self.service_data_aggregation, &self.client_data_unit_length, aggregated_service_data_unit, indication).await,
+                        None => self.user.send(&indication).await,
+                    }
+                },
+                EngineIndication::TransmissionSessionCancellation {
+                    session_identifier,
+                    reason_code,
+                    client_service_data,
+                } => {
+                    let indication = TransmissionSessionCancellationIndication::new(session_identifier, reason_code);
+
+                    match Self::transmission_service_data_aggregation_capsules(&self.engine_state, client_service_data) {
+                        Some(aggregated_service_data_unit) => Self::deliver_to_capsules(&mut self.user, &self.service_data_aggregation, &self.client_data_unit_length, aggregated_service_data_unit, indication).await,
+                        None => self.user.send(&indication).await,
+                    }
+                },
+                EngineIndication::ReceptionSessionCancellation {
+                    session_identifier,
+                    reason_code,
+                    client_service_data,
+                } => {
+                    let indication = ReceptionSessionCancellationIndication::new(session_identifier, reason_code);
+                    let aggregated_service_data_unit = if client_service_data.client_service_identifier == CLIENT_SERVICE_IDENTIFIER_SERVICE_DATA_AGGREGATION {
+                        self.engine_state.reception_sessions[client_service_data.session_index].block.get(..client_service_data.length)
+                    } else {
+                        None
+                    };
+
+                    match aggregated_service_data_unit {
+                        Some(aggregated_service_data_unit) => Self::deliver_to_capsules(&mut self.user, &self.service_data_aggregation, &self.client_data_unit_length, aggregated_service_data_unit, indication).await,
+                        None => self.user.send(&indication).await,
+                    }
+                },
             };
 
             if let Err(user_error) = user_result {
@@ -543,6 +669,33 @@ where
         self.outbox.clear();
 
         result
+    }
+
+    /// CCSDS 734.1-B-1 - 7.2.3.4.3 Transmission Completion
+    fn transmission_service_data_aggregation_capsules<'e>(engine_state: &'e EngineState<'s, Mib::Address>, client_service_data: ClientServiceData) -> Option<&'e [u8]> {
+        if client_service_data.client_service_identifier != CLIENT_SERVICE_IDENTIFIER_SERVICE_DATA_AGGREGATION {
+            return None;
+        }
+
+        engine_state.transmission_sessions[client_service_data.session_index].block.get(..client_service_data.length)
+    }
+
+    /// CCSDS 734.1-B-1 - 7.2.3.4.3 Transmission Completion
+    async fn deliver_to_capsules<Indication: Copy>(user: &mut User, service_data_aggregation: &ServiceDataAggregation, client_data_unit_length: &DataUnitLength, aggregated_service_data_unit: &[u8], indication: Indication) -> Result<(), UserError>
+    where
+        User: Sender<ServiceDataAggregationIndication<Indication>, Error = UserError>,
+    {
+        for client_data_capsule in service_data_aggregation.extract(client_data_unit_length, aggregated_service_data_unit) {
+            let service_access_point = ServiceAccessPoint {
+                client_service_identifier: client_data_capsule.client_service_identifier,
+            };
+
+            if let Err(user_error) = user.send(&ServiceDataAggregationIndication::new(service_access_point, indication)).await {
+                return Err(user_error);
+            }
+        }
+
+        Ok(())
     }
 
     /// RFC 5326 - 6.20 Close Session
@@ -573,12 +726,13 @@ where
     }
 }
 
-impl<'s, 'r, Mib, EngineClock, Random, Cryptography, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<TransmissionRequest<'r>> for Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User>
+impl<'s, 'r, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<TransmissionRequest<'r>> for Engine<'s, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User>
 where
     Mib: ManagementInformationBase,
     EngineClock: Clock,
     Random: RandomNumberGenerator,
     Cryptography: AuthenticationCryptography<Error = CryptographyError>,
+    DataUnitLength: ClientDataUnitLength,
     LowerLayer: for<'p> Sender<SegmentRequest<'p, Mib::Address>, Error = LowerLayerError>,
     User: Sender<TransmissionSessionStartIndication, Error = UserError>
         + Sender<ReceptionSessionStartIndication, Error = UserError>
@@ -587,7 +741,12 @@ where
         + Sender<InitialTransmissionCompletionIndication, Error = UserError>
         + Sender<TransmissionSessionCompletionIndication, Error = UserError>
         + Sender<TransmissionSessionCancellationIndication, Error = UserError>
-        + Sender<ReceptionSessionCancellationIndication, Error = UserError>,
+        + Sender<ReceptionSessionCancellationIndication, Error = UserError>
+        + for<'p> Sender<ServiceDataAggregationIndication<RedPartReceptionIndication<'p>>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<InitialTransmissionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCancellationIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<ReceptionSessionCancellationIndication>, Error = UserError>,
 {
     type Error = EngineError<UserError, LowerLayerError, CryptographyError>;
 
@@ -597,12 +756,13 @@ where
     }
 }
 
-impl<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<CancelTransmissionRequest> for Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User>
+impl<'s, 'r, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<ServiceDataAggregationTransmissionRequest<'r>> for Engine<'s, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User>
 where
     Mib: ManagementInformationBase,
     EngineClock: Clock,
     Random: RandomNumberGenerator,
     Cryptography: AuthenticationCryptography<Error = CryptographyError>,
+    DataUnitLength: ClientDataUnitLength,
     LowerLayer: for<'p> Sender<SegmentRequest<'p, Mib::Address>, Error = LowerLayerError>,
     User: Sender<TransmissionSessionStartIndication, Error = UserError>
         + Sender<ReceptionSessionStartIndication, Error = UserError>
@@ -611,7 +771,42 @@ where
         + Sender<InitialTransmissionCompletionIndication, Error = UserError>
         + Sender<TransmissionSessionCompletionIndication, Error = UserError>
         + Sender<TransmissionSessionCancellationIndication, Error = UserError>
-        + Sender<ReceptionSessionCancellationIndication, Error = UserError>,
+        + Sender<ReceptionSessionCancellationIndication, Error = UserError>
+        + for<'p> Sender<ServiceDataAggregationIndication<RedPartReceptionIndication<'p>>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<InitialTransmissionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCancellationIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<ReceptionSessionCancellationIndication>, Error = UserError>,
+{
+    type Error = EngineError<UserError, LowerLayerError, CryptographyError>;
+
+    /// CCSDS 734.1-B-1 - 7.2.2 Service Interface
+    async fn send(&mut self, service_data_aggregation_transmission_request: &ServiceDataAggregationTransmissionRequest<'r>) -> Result<(), Self::Error> {
+        self.service_data_aggregation_transmission_request(service_data_aggregation_transmission_request).await
+    }
+}
+
+impl<'s, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<CancelTransmissionRequest> for Engine<'s, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User>
+where
+    Mib: ManagementInformationBase,
+    EngineClock: Clock,
+    Random: RandomNumberGenerator,
+    Cryptography: AuthenticationCryptography<Error = CryptographyError>,
+    DataUnitLength: ClientDataUnitLength,
+    LowerLayer: for<'p> Sender<SegmentRequest<'p, Mib::Address>, Error = LowerLayerError>,
+    User: Sender<TransmissionSessionStartIndication, Error = UserError>
+        + Sender<ReceptionSessionStartIndication, Error = UserError>
+        + for<'p> Sender<GreenPartSegmentArrivalIndication<'p>, Error = UserError>
+        + for<'p> Sender<RedPartReceptionIndication<'p>, Error = UserError>
+        + Sender<InitialTransmissionCompletionIndication, Error = UserError>
+        + Sender<TransmissionSessionCompletionIndication, Error = UserError>
+        + Sender<TransmissionSessionCancellationIndication, Error = UserError>
+        + Sender<ReceptionSessionCancellationIndication, Error = UserError>
+        + for<'p> Sender<ServiceDataAggregationIndication<RedPartReceptionIndication<'p>>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<InitialTransmissionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCancellationIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<ReceptionSessionCancellationIndication>, Error = UserError>,
 {
     type Error = EngineError<UserError, LowerLayerError, CryptographyError>;
 
@@ -621,12 +816,13 @@ where
     }
 }
 
-impl<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<CancelReceptionRequest> for Engine<'s, Mib, EngineClock, Random, Cryptography, LowerLayer, User>
+impl<'s, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User, UserError, LowerLayerError, CryptographyError> Sender<CancelReceptionRequest> for Engine<'s, Mib, EngineClock, Random, Cryptography, DataUnitLength, LowerLayer, User>
 where
     Mib: ManagementInformationBase,
     EngineClock: Clock,
     Random: RandomNumberGenerator,
     Cryptography: AuthenticationCryptography<Error = CryptographyError>,
+    DataUnitLength: ClientDataUnitLength,
     LowerLayer: for<'p> Sender<SegmentRequest<'p, Mib::Address>, Error = LowerLayerError>,
     User: Sender<TransmissionSessionStartIndication, Error = UserError>
         + Sender<ReceptionSessionStartIndication, Error = UserError>
@@ -635,7 +831,12 @@ where
         + Sender<InitialTransmissionCompletionIndication, Error = UserError>
         + Sender<TransmissionSessionCompletionIndication, Error = UserError>
         + Sender<TransmissionSessionCancellationIndication, Error = UserError>
-        + Sender<ReceptionSessionCancellationIndication, Error = UserError>,
+        + Sender<ReceptionSessionCancellationIndication, Error = UserError>
+        + for<'p> Sender<ServiceDataAggregationIndication<RedPartReceptionIndication<'p>>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<InitialTransmissionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCompletionIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<TransmissionSessionCancellationIndication>, Error = UserError>
+        + Sender<ServiceDataAggregationIndication<ReceptionSessionCancellationIndication>, Error = UserError>,
 {
     type Error = EngineError<UserError, LowerLayerError, CryptographyError>;
 

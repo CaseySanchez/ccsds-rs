@@ -1,6 +1,7 @@
 use crate::function::EngineIndication;
 use crate::function::IndicationOutbox;
 use crate::function::ProcedureError;
+use crate::function::transmission_client_service_data;
 use crate::function::engine_state::engine_state::EngineState;
 
 /// RFC 5326 - 6.12 Signify Transmission Completion
@@ -26,7 +27,12 @@ impl SignifyTransmissionCompletionProcedure {
 
         state.end_of_block_dequeued = true;
 
-        outbox.push(EngineIndication::InitialTransmissionCompletion { session_identifier: state.session_identifier })
+        let session_identifier = state.session_identifier;
+
+        outbox.push(EngineIndication::InitialTransmissionCompletion {
+            session_identifier,
+            client_service_data: transmission_client_service_data(engine_state, transmission_session_index),
+        })
     }
 
     /// RFC 5326 - 6.12 Signify Transmission Completion
@@ -41,7 +47,13 @@ impl SignifyTransmissionCompletionProcedure {
             return Ok(());
         }
 
-        if let Err(error) = outbox.push(EngineIndication::TransmissionSessionCompletion { session_identifier: state.session_identifier }) {
+        let client_service_data = transmission_client_service_data(engine_state, transmission_session_index);
+        let transmission_session = &mut engine_state.transmission_sessions[transmission_session_index];
+
+        if let Err(error) = outbox.push(EngineIndication::TransmissionSessionCompletion {
+            session_identifier: state.session_identifier,
+            client_service_data,
+        }) {
             return Err(error);
         }
 
@@ -56,6 +68,7 @@ mod test {
     use crate::function::EngineIndication;
     use crate::function::scope_list::Scope;
     use crate::function::signify_transmission_completion_procedure::signify_transmission_completion_procedure::SignifyTransmissionCompletionProcedure;
+    use crate::function::test::client_service_data;
     use crate::function::test::test_engine_state;
     use crate::function::test::transmission_session_state;
 
@@ -78,7 +91,7 @@ mod test {
 
         assert_eq!(procedure.signify(&mut engine_state, 0, &mut outbox), Ok(()));
         assert!(engine_state.transmission_sessions[0].state.is_none());
-        assert!(outbox.iter().eq([EngineIndication::InitialTransmissionCompletion { session_identifier }, EngineIndication::TransmissionSessionCompletion { session_identifier }]));
+        assert!(outbox.iter().eq([EngineIndication::InitialTransmissionCompletion { session_identifier, client_service_data: client_service_data(6) }, EngineIndication::TransmissionSessionCompletion { session_identifier, client_service_data: client_service_data(6) }]));
     }
 
     #[test]

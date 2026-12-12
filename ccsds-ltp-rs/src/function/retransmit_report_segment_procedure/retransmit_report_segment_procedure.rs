@@ -90,6 +90,7 @@ mod test {
     use crate::function::reception_session::ReceptionSessionState;
     use crate::function::reception_session::ReportSegmentRecord;
     use crate::function::retransmit_report_segment_procedure::retransmit_report_segment_procedure::RetransmitReportSegmentProcedure;
+    use crate::function::test::client_service_data;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::REMOTE_ENGINE_IDENTIFIER;
     use crate::function::test::TestManagementInformationBase;
@@ -154,6 +155,7 @@ mod test {
         assert!(outbox.iter().eq([EngineIndication::ReceptionSessionCancellation {
             session_identifier: SESSION_IDENTIFIER,
             reason_code: ReasonCode::RetransmissionLimitExceeded,
+            client_service_data: client_service_data(0),
         }]));
         assert!(engine_state.queue.iter().flatten().any(|queue_entry| matches!(
             queue_entry.queued_segment,

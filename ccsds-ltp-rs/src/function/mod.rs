@@ -29,6 +29,7 @@ pub mod retransmit_checkpoint_procedure;
 pub mod retransmit_data_procedure;
 pub mod retransmit_report_segment_procedure;
 pub mod send_reception_report_procedure;
+pub mod service_data_aggregation;
 pub mod signify_green_part_segment_arrival_procedure;
 pub mod signify_red_part_reception_procedure;
 pub mod signify_transmission_completion_procedure;
@@ -88,6 +89,14 @@ pub struct Cancellation {
     pub timer: Option<Timer>,
 }
 
+/// CCSDS 734.1-B-1 - 7.2.3.2 Client Service Data
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientServiceData {
+    pub session_index: usize,
+    pub client_service_identifier: u64,
+    pub length: usize,
+}
+
 /// RFC 5326 - 7 Notices to Client Service
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineIndication {
@@ -105,24 +114,27 @@ pub enum EngineIndication {
     },
     RedPartReception {
         session_identifier: SessionIdentifier,
-        reception_session_index: usize,
-        red_part_length: usize,
+        client_service_data: ClientServiceData,
         end_of_block: bool,
         source_ltp_engine_identifier: u64,
     },
     InitialTransmissionCompletion {
         session_identifier: SessionIdentifier,
+        client_service_data: ClientServiceData,
     },
     TransmissionSessionCompletion {
         session_identifier: SessionIdentifier,
+        client_service_data: ClientServiceData,
     },
     TransmissionSessionCancellation {
         session_identifier: SessionIdentifier,
         reason_code: ReasonCode,
+        client_service_data: ClientServiceData,
     },
     ReceptionSessionCancellation {
         session_identifier: SessionIdentifier,
         reason_code: ReasonCode,
+        client_service_data: ClientServiceData,
     },
 }
 
@@ -394,6 +406,7 @@ pub(crate) fn cancel_transmission_session_with<Mib: ManagementInformationBase>(
         Some(state) => state.session_identifier,
         None => return Err(ProcedureError::UnknownSession),
     };
+    let client_service_data = transmission_client_service_data(engine_state, transmission_session_index);
 
     cancel_transmission_session(engine_state, transmission_session_index);
 
@@ -401,7 +414,7 @@ pub(crate) fn cancel_transmission_session_with<Mib: ManagementInformationBase>(
         return Err(error);
     }
 
-    outbox.push(EngineIndication::TransmissionSessionCancellation { session_identifier, reason_code })
+    outbox.push(EngineIndication::TransmissionSessionCancellation { session_identifier, reason_code, client_service_data })
 }
 
 /// RFC 5326 - 6.22 Handling System Error Conditions
@@ -416,6 +429,7 @@ pub(crate) fn cancel_reception_session_with<Mib: ManagementInformationBase>(
         Some(state) => state.session_identifier,
         None => return Err(ProcedureError::UnknownSession),
     };
+    let client_service_data = reception_client_service_data(engine_state, reception_session_index);
 
     cancel_reception_session(engine_state, reception_session_index);
 
@@ -423,7 +437,40 @@ pub(crate) fn cancel_reception_session_with<Mib: ManagementInformationBase>(
         return Err(error);
     }
 
-    outbox.push(EngineIndication::ReceptionSessionCancellation { session_identifier, reason_code })
+    outbox.push(EngineIndication::ReceptionSessionCancellation { session_identifier, reason_code, client_service_data })
+}
+
+/// CCSDS 734.1-B-1 - 7.2.3.2 Client Service Data
+pub(crate) fn transmission_client_service_data<Address>(engine_state: &EngineState<'_, Address>, transmission_session_index: usize) -> ClientServiceData {
+    let (client_service_identifier, length) = match engine_state.transmission_sessions[transmission_session_index].state {
+        Some(state) => (state.destination_client_service_identifier, state.block_length as usize),
+        None => (0, 0),
+    };
+
+    ClientServiceData {
+        session_index: transmission_session_index,
+        client_service_identifier,
+        length,
+    }
+}
+
+/// CCSDS 734.1-B-1 - 7.2.3.5.2 Reception Cancellation
+pub(crate) fn reception_client_service_data<Address>(engine_state: &EngineState<'_, Address>, reception_session_index: usize) -> ClientServiceData {
+    let reception_session = &engine_state.reception_sessions[reception_session_index];
+    let received_prefix_length = match reception_session.received_scopes.iter().next() {
+        Some(scope) if scope.lower_bound == 0 => scope.upper_bound,
+        _ => 0,
+    };
+    let (client_service_identifier, length) = match &reception_session.state {
+        Some(state) => (state.client_service_identifier, state.red_part_length.map_or(received_prefix_length, |red_part_length| red_part_length.min(received_prefix_length)) as usize),
+        None => (0, 0),
+    };
+
+    ClientServiceData {
+        session_index: reception_session_index,
+        client_service_identifier,
+        length,
+    }
 }
 
 /// RFC 5326 - 6.14 Stop RS Timer
@@ -444,6 +491,7 @@ pub(crate) mod test {
     use crate::function::management_information_base::LocalEngineConfigurationInformation;
     use crate::function::management_information_base::ManagementInformationBase;
     use crate::function::management_information_base::RemoteEngineConfigurationInformation;
+    use crate::function::service_data_aggregation::ClientDataUnitLength;
     use crate::protocol_data_unit::segment::extension::authentication_extension::Ciphersuite;
     use crate::protocol_data_unit::segment::extension::authentication_extension::HMAC_SHA1_80_AUTHENTICATION_VALUE_LENGTH;
 
@@ -463,6 +511,7 @@ pub(crate) mod test {
         pub(crate) use_authentication_when_sending: bool,
         pub(crate) require_authentication_on_incoming_sessions: bool,
         pub(crate) allowable_authentication_ciphersuites: &'static [Ciphersuite],
+        pub(crate) service_data_aggregation_aggregation_size: usize,
     }
 
     impl TestManagementInformationBase {
@@ -475,6 +524,7 @@ pub(crate) mod test {
                 use_authentication_when_sending: false,
                 require_authentication_on_incoming_sessions: false,
                 allowable_authentication_ciphersuites: &[Ciphersuite::HmacSha1_80],
+                service_data_aggregation_aggregation_size: 1024,
             }
         }
     }
@@ -492,7 +542,7 @@ pub(crate) mod test {
                 retransmission_cycle_limit: self.retransmission_limit,
                 local_queuing_and_processing_delay: Duration::from_secs(1),
                 local_operating_schedule: &[],
-                service_data_aggregation_aggregation_size: 1024,
+                service_data_aggregation_aggregation_size: self.service_data_aggregation_aggregation_size,
                 service_data_aggregation_aggregation_time: Duration::from_secs(1),
                 implements_green_part_data: self.implements_green_part_data,
             }
@@ -570,6 +620,15 @@ pub(crate) mod test {
     }
 
     #[derive(Debug, Clone, Copy, Default)]
+    pub(crate) struct TestClientDataUnitLength;
+
+    impl ClientDataUnitLength for TestClientDataUnitLength {
+        fn client_data_unit_length(&self, _client_service_identifier: u64, buffer: &[u8]) -> Option<usize> {
+            buffer.first().map(|length| *length as usize + 1)
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, Default)]
     pub(crate) struct TestRandomNumberGenerator;
 
     impl RandomNumberGenerator for TestRandomNumberGenerator {
@@ -615,6 +674,14 @@ pub(crate) mod test {
     }
 
     pub(crate) use test_engine_state;
+
+    pub(crate) fn client_service_data(length: usize) -> crate::function::ClientServiceData {
+        crate::function::ClientServiceData {
+            session_index: 0,
+            client_service_identifier: CLIENT_SERVICE_IDENTIFIER,
+            length,
+        }
+    }
 
     pub(crate) fn transmission_session_state(red_part_length: u64, block_length: u64) -> crate::function::transmission_session::TransmissionSessionState {
         crate::function::transmission_session::TransmissionSessionState {
