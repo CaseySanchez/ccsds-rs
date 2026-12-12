@@ -24,6 +24,16 @@ pub mod query_procedure;
 pub mod reply_procedure;
 pub mod announce_procedure;
 pub mod receive_procedure;
+pub mod remote_ams_gateway_state;
+pub mod declaration_procedure;
+pub mod petition_procedure;
+pub mod assertion_reporting_procedure;
+pub mod cancellation_reporting_procedure;
+pub mod assertion_replication_procedure;
+pub mod cancellation_replication_procedure;
+pub mod private_and_announced_message_forwarding_procedure;
+pub mod published_message_forwarding_procedure;
+pub mod neighbor_forwarding_procedure;
 
 use core::time::Duration;
 
@@ -82,6 +92,20 @@ use crate::service::asynchronous_message_service::CONTINUUM_NUMBER_ALL_CONTINUA;
 use crate::service::asynchronous_message_service::FaultExpression;
 use crate::service::asynchronous_message_service::ROLE_NUMBER_ALL_ROLES;
 use crate::service::asynchronous_message_service::SUBJECT_NUMBER_ALL_SUBJECTS;
+use crate::function::management_information_base::RemoteAmsGatewayManagementInformationBase;
+use crate::function::remote_ams_gateway_state::NetworkConfiguration;
+use crate::function::remote_ams_gateway_state::RemoteAmsGatewayStateError;
+use crate::function::remote_ams_gateway_state::SubscriptionSpecification;
+use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::RemoteAmsGatewayState;
+use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::neighbor_bit;
+use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::pseudo_subject_number;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ControlCode;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ENVELOPE_HEADER_LENGTH;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::EnvelopeHeaderError;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::FIRST_RESERVED;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::SECOND_RESERVED;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::VERSION_NUMBER_REMOTE_AMS;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::envelope_header_mut::EnvelopeHeaderMut;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApplicationAmsMessageConstructionError<ManagementInformationBaseError> {
@@ -1038,6 +1062,322 @@ pub(crate) fn no_supplementary_data(_buffer: &mut [u8]) -> Result<usize, Supplem
     Ok(0)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteAmsProcedureError<ManagementInformationBaseError> {
+    OutboxFull,
+    InvalidLengthOfContent,
+    RemoteAmsGatewayStateError(RemoteAmsGatewayStateError),
+    EnvelopeHeaderError(EnvelopeHeaderError),
+    ApplicationAmsMessageConstructionError(ApplicationAmsMessageConstructionError<ManagementInformationBaseError>),
+}
+
+/// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteAmsRequest {
+    AssertSubscription(SubscriptionSpecification),
+    CancelSubscription(SubscriptionSpecification),
+    Send { unit_number: u16, module_number: u8, start: usize, end: usize },
+}
+
+/// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+pub struct RemoteAmsOutbox<'o, Neighbor> {
+    pub buffer: &'o mut [u8],
+    pub length: usize,
+    pub transmissions: &'o mut [Option<Transmission<Neighbor>>],
+    pub requests: &'o mut [Option<RemoteAmsRequest>],
+}
+
+impl<'o, Neighbor> RemoteAmsOutbox<'o, Neighbor> {
+    /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+    pub fn new(buffer: &'o mut [u8], transmissions: &'o mut [Option<Transmission<Neighbor>>], requests: &'o mut [Option<RemoteAmsRequest>]) -> Self {
+        Self {
+            buffer,
+            length: 0,
+            transmissions,
+            requests,
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+    pub fn clear(&mut self) {
+        self.length = 0;
+        self.transmissions.iter_mut().for_each(|transmission| *transmission = None);
+        self.requests.iter_mut().for_each(|request| *request = None);
+    }
+
+    /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+    pub fn message(&self, start: usize, end: usize) -> &[u8] {
+        match self.buffer.get(start..end) {
+            Some(message) => message,
+            None => &[],
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+    pub fn store<ManagementInformationBaseError>(&mut self, message: &[u8]) -> Result<(usize, usize), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+        let message_start = self.length;
+        let message_end = message_start + message.len();
+
+        match self.buffer.get_mut(message_start..message_end) {
+            Some(field) => field.copy_from_slice(message),
+            None => return Err(RemoteAmsProcedureError::OutboxFull),
+        }
+
+        self.length = message_end;
+
+        Ok((message_start, message_end))
+    }
+
+    /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+    pub fn transmit<ManagementInformationBaseError>(&mut self, neighbor: Neighbor, start: usize, end: usize) -> Result<(), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+        match self.transmissions.iter_mut().find(|transmission| transmission.is_none()) {
+            Some(transmission) => {
+                *transmission = Some(Transmission { address: neighbor, start, end });
+
+                Ok(())
+            },
+            None => Err(RemoteAmsProcedureError::OutboxFull),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+    pub fn request<ManagementInformationBaseError>(&mut self, request: RemoteAmsRequest) -> Result<(), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+        match self.requests.iter_mut().find(|entry| entry.is_none()) {
+            Some(entry) => {
+                *entry = Some(request);
+
+                Ok(())
+            },
+            None => Err(RemoteAmsProcedureError::OutboxFull),
+        }
+    }
+}
+
+/// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Envelope {
+    pub control_code: ControlCode,
+    pub continuum_number: u16,
+    pub unit_number: u16,
+    pub source_identifier_number: u8,
+    pub destination_identifier_number: u8,
+    pub subject_number: i16,
+}
+
+/// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+pub(crate) fn petition_envelope(control_code: ControlCode, subscription_specification: &SubscriptionSpecification) -> Envelope {
+    Envelope {
+        control_code,
+        continuum_number: subscription_specification.continuum_number,
+        unit_number: subscription_specification.unit_number,
+        source_identifier_number: subscription_specification.role_number,
+        destination_identifier_number: 0,
+        subject_number: subscription_specification.subject_number,
+    }
+}
+
+/// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+pub(crate) fn store_remote_ams_protocol_data_unit<Neighbor, ManagementInformationBaseError, Content: FnOnce(&mut [u8]) -> Result<usize, RemoteAmsProcedureError<ManagementInformationBaseError>>>(envelope: &Envelope, content: Content, outbox: &mut RemoteAmsOutbox<'_, Neighbor>) -> Result<(usize, usize), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+    let envelope_header_start = outbox.length;
+    let envelope_header_end = envelope_header_start + ENVELOPE_HEADER_LENGTH;
+
+    let (envelope_header_field, content_field) = match outbox.buffer.get_mut(envelope_header_start..) {
+        Some(field) => match field.split_at_mut_checked(ENVELOPE_HEADER_LENGTH) {
+            Some(fields) => fields,
+            None => return Err(RemoteAmsProcedureError::OutboxFull),
+        },
+        None => return Err(RemoteAmsProcedureError::OutboxFull),
+    };
+
+    let content_length = match content(content_field) {
+        Ok(content_length) => content_length,
+        Err(remote_ams_procedure_error) => return Err(remote_ams_procedure_error),
+    };
+
+    let length_of_content = match u16::try_from(content_length) {
+        Ok(length_of_content) => length_of_content,
+        Err(_) => return Err(RemoteAmsProcedureError::InvalidLengthOfContent),
+    };
+
+    let mut envelope_header = match EnvelopeHeaderMut::new(envelope_header_field) {
+        Ok(envelope_header) => envelope_header,
+        Err(envelope_header_error) => return Err(RemoteAmsProcedureError::EnvelopeHeaderError(envelope_header_error)),
+    };
+
+    if let Err(envelope_header_error) = envelope_header.set_version_number(VERSION_NUMBER_REMOTE_AMS) {
+        return Err(RemoteAmsProcedureError::EnvelopeHeaderError(envelope_header_error));
+    }
+
+    if let Err(envelope_header_error) = envelope_header.set_first_reserved(FIRST_RESERVED) {
+        return Err(RemoteAmsProcedureError::EnvelopeHeaderError(envelope_header_error));
+    }
+
+    if let Err(envelope_header_error) = envelope_header.set_control_code(envelope.control_code) {
+        return Err(RemoteAmsProcedureError::EnvelopeHeaderError(envelope_header_error));
+    }
+
+    if let Err(envelope_header_error) = envelope_header.set_second_reserved(SECOND_RESERVED) {
+        return Err(RemoteAmsProcedureError::EnvelopeHeaderError(envelope_header_error));
+    }
+
+    if let Err(envelope_header_error) = envelope_header.set_continuum_number(envelope.continuum_number) {
+        return Err(RemoteAmsProcedureError::EnvelopeHeaderError(envelope_header_error));
+    }
+
+    envelope_header.set_unit_number(envelope.unit_number);
+    envelope_header.set_source_identifier_number(envelope.source_identifier_number);
+    envelope_header.set_destination_identifier_number(envelope.destination_identifier_number);
+    envelope_header.set_subject_number(envelope.subject_number);
+    envelope_header.set_length_of_content(length_of_content);
+
+    let remote_ams_protocol_data_unit_end = envelope_header_end + content_length;
+
+    outbox.length = remote_ams_protocol_data_unit_end;
+
+    Ok((envelope_header_start, remote_ams_protocol_data_unit_end))
+}
+
+/// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+pub(crate) fn transmit_to_neighbors<Neighbor: Clone + PartialEq, ManagementInformationBaseError>(remote_ams_gateway_state: &RemoteAmsGatewayState<'_, Neighbor>, neighbor_set: u64, start: usize, end: usize, outbox: &mut RemoteAmsOutbox<'_, Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+    for (index, entry) in remote_ams_gateway_state.known_neighbors.iter().enumerate() {
+        if let Some(known_neighbor) = entry
+            && neighbor_set & neighbor_bit(index) != 0
+            && let Err(remote_ams_procedure_error) = outbox.transmit(known_neighbor.neighbor.clone(), start, end)
+        {
+            return Err(remote_ams_procedure_error);
+        }
+    }
+
+    Ok(())
+}
+
+/// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+pub(crate) fn forward_to_neighbors<Neighbor: Clone + PartialEq, ManagementInformationBaseError>(remote_ams_gateway_state: &RemoteAmsGatewayState<'_, Neighbor>, neighbor_set: u64, remote_ams_protocol_data_unit: &[u8], outbox: &mut RemoteAmsOutbox<'_, Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+    if neighbor_set == 0 {
+        return Ok(());
+    }
+
+    let (start, end) = match outbox.store(remote_ams_protocol_data_unit) {
+        Ok(range) => range,
+        Err(remote_ams_procedure_error) => return Err(remote_ams_procedure_error),
+    };
+
+    transmit_to_neighbors(remote_ams_gateway_state, neighbor_set, start, end, outbox)
+}
+
+/// CCSDS 735.1-B-1 - 4.4.3 Petition Assertion and Cancellation
+pub(crate) fn transmit_petition<Neighbor: Clone + PartialEq, ManagementInformationBaseError>(remote_ams_gateway_state: &RemoteAmsGatewayState<'_, Neighbor>, petition_index: usize, control_code: ControlCode, neighbor_set: u64, outbox: &mut RemoteAmsOutbox<'_, Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+    let subscription_specification = match remote_ams_gateway_state.petitions.get(petition_index) {
+        Some(Some(petition)) => petition.subscription_specification,
+        _ => return Ok(()),
+    };
+
+    if neighbor_set == 0 {
+        return Ok(());
+    }
+
+    let (start, end) = match store_remote_ams_protocol_data_unit(&petition_envelope(control_code, &subscription_specification), |_| Ok(0), outbox) {
+        Ok(range) => range,
+        Err(remote_ams_procedure_error) => return Err(remote_ams_procedure_error),
+    };
+
+    transmit_to_neighbors(remote_ams_gateway_state, neighbor_set, start, end, outbox)
+}
+
+/// CCSDS 735.1-B-1 - 4.4.3.2 Asserting a Petition
+pub(crate) fn assert_petition<Neighbor: Clone + PartialEq, ManagementInformationBaseError>(remote_ams_gateway_state: &mut RemoteAmsGatewayState<'_, Neighbor>, petition_index: usize, outbox: &mut RemoteAmsOutbox<'_, Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+    let assertion_set = remote_ams_gateway_state.assertion_set(petition_index);
+
+    if let Err(remote_ams_procedure_error) = transmit_petition(remote_ams_gateway_state, petition_index, ControlCode::PetitionAssertion, assertion_set, outbox) {
+        return Err(remote_ams_procedure_error);
+    }
+
+    if let Some(Some(petition)) = remote_ams_gateway_state.petitions.get_mut(petition_index) {
+        petition.source_gateway_set |= assertion_set;
+    }
+
+    Ok(())
+}
+
+/// CCSDS 735.1-B-1 - 4.4.3.4 Canceling a Petition
+pub(crate) fn cancel_petition<Neighbor: Clone + PartialEq, ManagementInformationBaseError>(remote_ams_gateway_state: &mut RemoteAmsGatewayState<'_, Neighbor>, petition_index: usize, outbox: &mut RemoteAmsOutbox<'_, Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+    let cancellation_set = remote_ams_gateway_state.cancellation_set(petition_index);
+
+    if let Err(remote_ams_procedure_error) = transmit_petition(remote_ams_gateway_state, petition_index, ControlCode::PetitionCancellation, cancellation_set, outbox) {
+        return Err(remote_ams_procedure_error);
+    }
+
+    if let Some(Some(petition)) = remote_ams_gateway_state.petitions.get_mut(petition_index) {
+        petition.source_gateway_set &= !cancellation_set;
+    }
+
+    Ok(())
+}
+
+/// CCSDS 735.1-B-1 - 4.4.7 Cancellation Replication
+pub(crate) fn replicate_cancellation<Neighbor: Clone + PartialEq, ManagementInformationBaseError>(local_continuum_number: u16, network_configuration: NetworkConfiguration, remote_ams_gateway_state: &mut RemoteAmsGatewayState<'_, Neighbor>, neighbor_index: usize, subscription_specification: &SubscriptionSpecification, outbox: &mut RemoteAmsOutbox<'_, Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBaseError>> {
+    let bit = neighbor_bit(neighbor_index);
+
+    if let Some(petition_index) = remote_ams_gateway_state.petition_index(subscription_specification)
+        && let Some(petition) = &mut remote_ams_gateway_state.petitions[petition_index]
+    {
+        let destination_gateway_set_was_non_empty = petition.destination_gateway_set != 0;
+
+        petition.destination_gateway_set &= !bit;
+
+        if destination_gateway_set_was_non_empty
+            && petition.destination_gateway_set == 0
+            && (subscription_specification.continuum_number == local_continuum_number || subscription_specification.continuum_number == CONTINUUM_NUMBER_ALL_CONTINUA)
+            && let Err(remote_ams_procedure_error) = outbox.request(RemoteAmsRequest::CancelSubscription(*subscription_specification))
+        {
+            return Err(remote_ams_procedure_error);
+        }
+    }
+
+    let neighbor_continuum_number = match remote_ams_gateway_state.known_neighbors.get(neighbor_index) {
+        Some(Some(known_neighbor)) => Some(known_neighbor.continuum_number),
+        _ => None,
+    };
+
+    if let Some(neighbor_continuum_number) = neighbor_continuum_number
+        && subscription_specification.subject_number == pseudo_subject_number(neighbor_continuum_number)
+    {
+        for petition in remote_ams_gateway_state.petitions.iter_mut().flatten() {
+            petition.destination_gateway_set &= !bit;
+            petition.source_gateway_set &= !bit;
+        }
+    }
+
+    for petition_index in 0..remote_ams_gateway_state.petitions.len() {
+        if remote_ams_gateway_state.petitions[petition_index].is_some()
+            && !remote_ams_gateway_state.is_assertable(petition_index, network_configuration)
+            && let Err(remote_ams_procedure_error) = cancel_petition(remote_ams_gateway_state, petition_index, outbox)
+        {
+            return Err(remote_ams_procedure_error);
+        }
+    }
+
+    remote_ams_gateway_state.release_petitions();
+
+    Ok(())
+}
+
+/// CCSDS 735.1-B-1 - 4.4.9.3 Forwarding of Published Messages via RAMS
+pub(crate) fn is_satisfied<ManagementInformationBase: RemoteAmsGatewayManagementInformationBase>(management_information_base: &ManagementInformationBase, subscription_specification: &SubscriptionSpecification, subject_number: i16, source_continuum_number: u16, source_unit_number: u16, source_role_number: u8) -> bool {
+    (subscription_specification.subject_number == subject_number || subscription_specification.subject_number == SUBJECT_NUMBER_ALL_SUBJECTS) && domain_includes(management_information_base, subscription_specification.continuum_number, subscription_specification.unit_number, subscription_specification.role_number, source_continuum_number, source_unit_number, source_role_number)
+}
+
+/// CCSDS 735.1-B-1 - 4.4.10.3 Forwarding from Neighbors
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn has_applicable_invitation<ManagementInformationBase: RemoteAmsGatewayManagementInformationBase>(management_information_base: &ManagementInformationBase, remote_ams_gateway_state: &RemoteAmsGatewayState<'_, ManagementInformationBase::Neighbor>, unit_number: u16, module_number: u8, subject_number: i16, source_continuum_number: u16, source_unit_number: u16, source_role_number: u8) -> bool {
+    remote_ams_gateway_state.noted_invitations.iter().flatten().any(|noted_invitation| {
+        noted_invitation.asserting_unit_number == unit_number
+            && noted_invitation.asserting_module_number == module_number
+            && (noted_invitation.subject_number == subject_number || noted_invitation.subject_number == SUBJECT_NUMBER_ALL_SUBJECTS)
+            && domain_includes(management_information_base, noted_invitation.continuum_number, noted_invitation.unit_number, noted_invitation.role_number, source_continuum_number, source_unit_number, source_role_number)
+    })
+}
+
 #[cfg(test)]
 pub(crate) mod test {
     use core::time::Duration;
@@ -1079,6 +1419,20 @@ pub(crate) mod test {
     use crate::service::asynchronous_message_service::Diligence;
     use crate::service::asynchronous_message_service::Sequence;
     use crate::service::asynchronous_message_service::ServiceMode;
+    use crate::function::Envelope;
+    use crate::function::RemoteAmsOutbox;
+    use crate::function::RemoteAmsRequest;
+    use crate::function::store_remote_ams_protocol_data_unit;
+    use crate::function::management_information_base::RemoteAmsGatewayManagementInformationBase;
+    use crate::function::remote_ams_gateway_state::DestinationModule;
+    use crate::function::remote_ams_gateway_state::KnownNeighbor;
+    use crate::function::remote_ams_gateway_state::NetworkConfiguration;
+    use crate::function::remote_ams_gateway_state::NotedModuleRole;
+    use crate::function::remote_ams_gateway_state::Petition;
+    use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::RemoteAmsGatewayState;
+    use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::declaration_petition_specification;
+    use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::neighbor_bit;
+    use crate::protocol_data_unit::remote_ams_protocol_data_unit::remote_ams_protocol_data_unit::RemoteAmsProtocolDataUnit;
 
     pub(crate) const LOCAL_CONTINUUM_NUMBER: u16 = 1;
     pub(crate) const RESTRICTED_SUBJECT_NUMBER: i16 = 99;
@@ -1431,6 +1785,240 @@ pub(crate) mod test {
             priority: 4,
             flow_label: 6,
         }
+    }
+
+    pub(crate) const FIRST_NEIGHBOR: u32 = 40;
+    pub(crate) const FIRST_NEIGHBOR_CONTINUUM_NUMBER: u16 = 2;
+    pub(crate) const SECOND_NEIGHBOR: u32 = 50;
+    pub(crate) const SECOND_NEIGHBOR_CONTINUUM_NUMBER: u16 = 3;
+    pub(crate) const GATEWAY_MODULE_NUMBER: u8 = 9;
+    pub(crate) const TEST_KNOWN_NEIGHBORS: [KnownNeighbor<u32>; 2] = [KnownNeighbor { neighbor: FIRST_NEIGHBOR, continuum_number: FIRST_NEIGHBOR_CONTINUUM_NUMBER }, KnownNeighbor { neighbor: SECOND_NEIGHBOR, continuum_number: SECOND_NEIGHBOR_CONTINUUM_NUMBER }];
+    pub(crate) const MESH: TestRemoteAmsManagementInformationBase = TestRemoteAmsManagementInformationBase { local_continuum_number: LOCAL_CONTINUUM_NUMBER, network_configuration: NetworkConfiguration::Mesh, known_neighbors: &TEST_KNOWN_NEIGHBORS };
+    pub(crate) const TREE: TestRemoteAmsManagementInformationBase = TestRemoteAmsManagementInformationBase { local_continuum_number: LOCAL_CONTINUUM_NUMBER, network_configuration: NetworkConfiguration::Tree, known_neighbors: &TEST_KNOWN_NEIGHBORS };
+
+    #[derive(Debug, Clone, Copy)]
+    pub(crate) struct TestRemoteAmsManagementInformationBase {
+        pub(crate) local_continuum_number: u16,
+        pub(crate) network_configuration: NetworkConfiguration,
+        pub(crate) known_neighbors: &'static [KnownNeighbor<u32>],
+    }
+
+    impl CommonManagementInformationBase for TestRemoteAmsManagementInformationBase {
+        type Address = u32;
+        type Error = ();
+
+        fn local_continuum_number(&self) -> u16 {
+            self.local_continuum_number
+        }
+
+        fn configuration_server_response_interval(&self) -> Duration {
+            TestManagementInformationBase.configuration_server_response_interval()
+        }
+
+        fn registrar_response_interval(&self) -> Duration {
+            TestManagementInformationBase.registrar_response_interval()
+        }
+
+        fn registrar_heartbeat_interval(&self) -> Duration {
+            TestManagementInformationBase.registrar_heartbeat_interval()
+        }
+
+        fn missing_heartbeat_limit(&self) -> u32 {
+            TestManagementInformationBase.missing_heartbeat_limit()
+        }
+
+        fn configuration_server_addresses(&self) -> &[u32] {
+            &[10, 11]
+        }
+
+        fn meta_ams_address(&self, meta_ams_endpoint_name: &[u8]) -> Option<u32> {
+            TestManagementInformationBase.meta_ams_address(meta_ams_endpoint_name)
+        }
+
+        fn digital_signature(&self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
+            TestManagementInformationBase.digital_signature(buffer)
+        }
+
+        fn is_authentic(&self, senders_venture_number: u8, senders_unit_number: u16, senders_role_number: u8, digital_signature: &[u8]) -> bool {
+            TestManagementInformationBase.is_authentic(senders_venture_number, senders_unit_number, senders_role_number, digital_signature)
+        }
+    }
+
+    impl ModuleManagementInformationBase for TestRemoteAmsManagementInformationBase {
+        fn unit_contains(&self, containing_unit_number: u16, contained_unit_number: u16) -> bool {
+            TestManagementInformationBase.unit_contains(containing_unit_number, contained_unit_number)
+        }
+
+        fn is_authorized_sender(&self, subject_number: i16, role_number: Option<u8>) -> bool {
+            TestManagementInformationBase.is_authorized_sender(subject_number, role_number)
+        }
+
+        fn is_authorized_receiver(&self, subject_number: i16, role_number: Option<u8>) -> bool {
+            TestManagementInformationBase.is_authorized_receiver(subject_number, role_number)
+        }
+
+        fn encode_application_data(&self, subject_number: i16, application_data: &[u8], buffer: &mut [u8]) -> Result<usize, Self::Error> {
+            TestManagementInformationBase.encode_application_data(subject_number, application_data, buffer)
+        }
+
+        fn decode_application_data(&self, subject_number: i16, application_data: &[u8], buffer: &mut [u8]) -> Result<usize, Self::Error> {
+            TestManagementInformationBase.decode_application_data(subject_number, application_data, buffer)
+        }
+
+        fn venture_number(&self, application_name: &[u8], authority_name: &[u8]) -> Option<u8> {
+            TestManagementInformationBase.venture_number(application_name, authority_name)
+        }
+
+        fn primary_transport_service_name(&self) -> &[u8] {
+            b"udp"
+        }
+
+        fn default_meta_ams_delivery_point_specification(&self) -> &[u8] {
+            b"host:20"
+        }
+
+        fn default_delivery_specification(&self) -> &[DeliveryPointSpecification<'_>] {
+            &[]
+        }
+
+        fn endpoint_name(&self, transport_service_name: &[u8], transport_service_endpoint_specification: &[u8], buffer: &mut [u8]) -> Result<usize, Self::Error> {
+            TestManagementInformationBase.endpoint_name(transport_service_name, transport_service_endpoint_specification, buffer)
+        }
+
+        fn transport_service_mode(&self, transport_service_name: &[u8]) -> Option<ServiceMode> {
+            TestManagementInformationBase.transport_service_mode(transport_service_name)
+        }
+
+        fn delivery_vector_number(&self, service_mode: ServiceMode) -> u8 {
+            TestManagementInformationBase.delivery_vector_number(service_mode)
+        }
+
+        fn service_mode(&self, delivery_vector_number: u8) -> Option<ServiceMode> {
+            TestManagementInformationBase.service_mode(delivery_vector_number)
+        }
+
+        fn delivery_point_address(&self, transport_service_name: &[u8], endpoint_name: &[u8]) -> Option<u32> {
+            TestManagementInformationBase.delivery_point_address(transport_service_name, endpoint_name)
+        }
+    }
+
+    impl RemoteAmsGatewayManagementInformationBase for TestRemoteAmsManagementInformationBase {
+        type Neighbor = u32;
+
+        fn known_neighbors(&self) -> &[KnownNeighbor<u32>] {
+            self.known_neighbors
+        }
+
+        fn network_configuration(&self) -> NetworkConfiguration {
+            self.network_configuration
+        }
+    }
+
+    pub(crate) struct RemoteAmsPools {
+        pub(crate) known_neighbors: [Option<KnownNeighbor<u32>>; 4],
+        pub(crate) petitions: [Option<Petition>; 8],
+        pub(crate) destination_modules: [Option<DestinationModule>; 8],
+        pub(crate) noted_modules: [Option<NotedModuleRole>; 4],
+        pub(crate) noted_invitations: [Option<NotedAssertion>; 4],
+        pub(crate) buffer: [u8; 2048],
+        pub(crate) transmissions: [Option<Transmission<u32>>; 16],
+        pub(crate) requests: [Option<RemoteAmsRequest>; 16],
+    }
+
+    impl RemoteAmsPools {
+        pub(crate) fn new() -> Self {
+            Self {
+                known_neighbors: [const { None }; 4],
+                petitions: [None; 8],
+                destination_modules: [None; 8],
+                noted_modules: [None; 4],
+                noted_invitations: [None; 4],
+                buffer: [0u8; 2048],
+                transmissions: [const { None }; 16],
+                requests: [None; 16],
+            }
+        }
+
+        pub(crate) fn parts(&mut self) -> (RemoteAmsGatewayState<'_, u32>, RemoteAmsOutbox<'_, u32>) {
+            let remote_ams_gateway_state = RemoteAmsGatewayState::new(0, GATEWAY_MODULE_NUMBER, &mut self.known_neighbors, &mut self.petitions, &mut self.destination_modules, &mut self.noted_modules, &mut self.noted_invitations).unwrap();
+            let outbox = RemoteAmsOutbox::new(&mut self.buffer, &mut self.transmissions, &mut self.requests);
+
+            (remote_ams_gateway_state, outbox)
+        }
+    }
+
+    pub(crate) fn insert_known_neighbors(remote_ams_gateway_state: &mut RemoteAmsGatewayState<'_, u32>) {
+        for known_neighbor in TEST_KNOWN_NEIGHBORS {
+            remote_ams_gateway_state.insert_known_neighbor(known_neighbor).unwrap();
+        }
+    }
+
+    pub(crate) fn declare_neighbor(remote_ams_gateway_state: &mut RemoteAmsGatewayState<'_, u32>, neighbor_index: usize, continuum_number: u16) {
+        let petition_index = remote_ams_gateway_state.insert_petition(declaration_petition_specification(continuum_number)).unwrap();
+
+        remote_ams_gateway_state.petitions[petition_index].as_mut().unwrap().destination_gateway_set |= neighbor_bit(neighbor_index);
+    }
+
+    pub(crate) fn remote_transmitted<'o>(outbox: &'o RemoteAmsOutbox<'_, u32>, index: usize) -> (u32, RemoteAmsProtocolDataUnit<'o>) {
+        let transmission = outbox.transmissions.iter().flatten().nth(index).unwrap();
+
+        (transmission.address, RemoteAmsProtocolDataUnit::new(outbox.message(transmission.start, transmission.end)).unwrap())
+    }
+
+    pub(crate) fn remote_transmission_count(outbox: &RemoteAmsOutbox<'_, u32>) -> usize {
+        outbox.transmissions.iter().flatten().count()
+    }
+
+    pub(crate) fn remote_requests<'o>(outbox: &'o RemoteAmsOutbox<'_, u32>) -> impl Iterator<Item = &'o RemoteAmsRequest> {
+        outbox.requests.iter().flatten()
+    }
+
+    pub(crate) struct TestRemoteAmsProtocolDataUnit {
+        pub(crate) buffer: [u8; 512],
+        pub(crate) length: usize,
+    }
+
+    impl TestRemoteAmsProtocolDataUnit {
+        pub(crate) fn new(envelope: &Envelope, content: &[u8]) -> Self {
+            let mut buffer = [0u8; 512];
+            let mut transmissions: [Option<Transmission<u32>>; 1] = [None];
+            let mut requests = [None; 1];
+            let mut outbox = RemoteAmsOutbox::new(&mut buffer, &mut transmissions, &mut requests);
+            let content_length = content.len();
+
+            let (_, length) = store_remote_ams_protocol_data_unit::<u32, (), _>(
+                envelope,
+                |field| {
+                    field[..content_length].copy_from_slice(content);
+
+                    Ok(content_length)
+                },
+                &mut outbox,
+            )
+            .unwrap();
+
+            Self { buffer, length }
+        }
+
+        pub(crate) fn protocol_data_unit(&self) -> RemoteAmsProtocolDataUnit<'_> {
+            RemoteAmsProtocolDataUnit::new(&self.buffer[..self.length]).unwrap()
+        }
+    }
+
+    pub(crate) fn test_application_ams_message(source_continuum_number: u16, source_unit_number: u16, source_module_number: u8, subject_number: i16, buffer: &mut [u8]) -> usize {
+        let message_parameters = MessageParameters {
+            message_type: MessageType::Unary,
+            priority: 8,
+            flow_label: 0,
+            source_continuum_number,
+            source_unit_number,
+            source_module_number,
+            context_number: 0,
+            subject_number,
+            application_data: &[0xAB, 0xCD],
+        };
+
+        construct_application_ams_message(&TestManagementInformationBase, &message_parameters, false, buffer).unwrap()
     }
 
     #[test]

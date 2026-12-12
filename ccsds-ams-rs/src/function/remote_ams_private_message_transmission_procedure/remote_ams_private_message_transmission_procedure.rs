@@ -5,6 +5,7 @@ pub use crate::protocol_data_unit::remote_ams_protocol_data_unit::remote_ams_pro
 
 use crate::function::construct_application_ams_message;
 use crate::function::management_information_base::ModuleManagementInformationBase;
+use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::pseudo_subject_number;
 use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ENVELOPE_HEADER_LENGTH;
 use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::FIRST_RESERVED;
 use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::SECOND_RESERVED;
@@ -90,14 +91,10 @@ impl RemoteAmsPrivateMessageTransmissionProcedure {
 
         let published_continuum_number = if envelope_destination.continuum_number == CONTINUUM_NUMBER_ALL_CONTINUA { management_information_base.local_continuum_number() } else { envelope_destination.continuum_number };
 
-        let mut subject_number = 0i16;
-
-        subject_number |= published_continuum_number as i16;
-
         let remote_ams_protocol_data_unit_end = ENVELOPE_HEADER_LENGTH + usize::from(length_of_content);
 
         Ok(EnvelopedMessage {
-            subject_number: -subject_number,
+            subject_number: pseudo_subject_number(published_continuum_number),
             remote_ams_protocol_data_unit: RemoteAmsProtocolDataUnit { buffer: &buffer[..remote_ams_protocol_data_unit_end] },
         })
     }

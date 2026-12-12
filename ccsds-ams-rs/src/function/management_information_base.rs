@@ -1,5 +1,7 @@
 use core::time::Duration;
 
+use crate::function::remote_ams_gateway_state::KnownNeighbor;
+use crate::function::remote_ams_gateway_state::NetworkConfiguration;
 use crate::service::asynchronous_message_service::DeliveryPointSpecification;
 use crate::service::asynchronous_message_service::ServiceMode;
 
@@ -106,4 +108,15 @@ pub trait ConfigurationServerManagementInformationBase: CommonManagementInformat
 
     /// CCSDS 735.1-B-1 - 8.3 Configuration Server MIB
     fn number_of_cells(&self, venture_number: u8) -> usize;
+}
+
+/// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+pub trait RemoteAmsGatewayManagementInformationBase: ModuleManagementInformationBase {
+    type Neighbor: Clone + PartialEq;
+
+    /// CCSDS 735.1-B-1 - 4.4.2.1 Initial Declaration
+    fn known_neighbors(&self) -> &[KnownNeighbor<Self::Neighbor>];
+
+    /// CCSDS 735.1-B-1 - 4.4.1 Overview
+    fn network_configuration(&self) -> NetworkConfiguration;
 }

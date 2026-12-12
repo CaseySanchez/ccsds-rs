@@ -2,6 +2,7 @@ pub mod asynchronous_message_service;
 pub mod configuration_server;
 pub mod module;
 pub mod registrar;
+pub mod remote_ams_gateway;
 pub mod transport_service;
 
 #[cfg(test)]
@@ -66,6 +67,12 @@ pub(crate) mod test {
     use crate::service::registrar::registrar::Registrar;
     use crate::service::transport_service::TransportIndication;
     use crate::service::transport_service::TransportRequest;
+    use crate::function::test::RemoteAmsPools;
+    use crate::protocol_data_unit::application_ams_message::application_ams_message::ApplicationAmsMessage;
+    use crate::function::test::TestRemoteAmsManagementInformationBase;
+    use crate::function::remote_ams_gateway_state::KnownNeighbor;
+    use crate::function::remote_ams_gateway_state::NetworkConfiguration;
+    use crate::service::remote_ams_gateway::remote_ams_gateway::RemoteAmsGateway;
 
     pub(crate) const TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM: usize = 128;
     pub(crate) const META_AMS_PROTOCOL_DATA_UNIT_LENGTH_MAXIMUM: usize = 256;
@@ -473,6 +480,120 @@ pub(crate) mod test {
         }
     }
 
+    pub(crate) struct RecordingLocalModule {
+        pub(crate) assert_subscription_requests: [Option<AssertSubscriptionRequest>; 8],
+        pub(crate) assert_subscription_count: usize,
+        pub(crate) cancel_subscription_requests: [Option<CancelSubscriptionRequest>; 8],
+        pub(crate) cancel_subscription_count: usize,
+        pub(crate) send_count: usize,
+        pub(crate) last_send: Option<(u16, u16, u8, i16)>,
+        pub(crate) last_application_data: [u8; TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM],
+        pub(crate) last_application_data_length: usize,
+        pub(crate) failing: bool,
+    }
+
+    impl Default for RecordingLocalModule {
+        fn default() -> Self {
+            Self {
+                assert_subscription_requests: [None; 8],
+                assert_subscription_count: 0,
+                cancel_subscription_requests: [None; 8],
+                cancel_subscription_count: 0,
+                send_count: 0,
+                last_send: None,
+                last_application_data: [0u8; TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM],
+                last_application_data_length: 0,
+                failing: false,
+            }
+        }
+    }
+
+    impl RecordingLocalModule {
+        pub(crate) fn last_application_data(&self) -> &[u8] {
+            &self.last_application_data[..self.last_application_data_length]
+        }
+    }
+
+    impl Sender<AssertSubscriptionRequest> for RecordingLocalModule {
+        type Error = ();
+
+        async fn send(&mut self, assert_subscription_request: &AssertSubscriptionRequest) -> Result<(), Self::Error> {
+            if self.failing {
+                return Err(());
+            }
+
+            self.assert_subscription_requests[self.assert_subscription_count] = Some(*assert_subscription_request);
+            self.assert_subscription_count += 1;
+
+            Ok(())
+        }
+    }
+
+    impl Sender<CancelSubscriptionRequest> for RecordingLocalModule {
+        type Error = ();
+
+        async fn send(&mut self, cancel_subscription_request: &CancelSubscriptionRequest) -> Result<(), Self::Error> {
+            if self.failing {
+                return Err(());
+            }
+
+            self.cancel_subscription_requests[self.cancel_subscription_count] = Some(*cancel_subscription_request);
+            self.cancel_subscription_count += 1;
+
+            Ok(())
+        }
+    }
+
+    impl<'p> Sender<SendRequest<'p>> for RecordingLocalModule {
+        type Error = ();
+
+        async fn send(&mut self, send_request: &SendRequest<'p>) -> Result<(), Self::Error> {
+            if self.failing {
+                return Err(());
+            }
+
+            let application_data = send_request.application_data.unwrap();
+
+            self.last_send = Some((send_request.continuum_number_of_destination, send_request.unit_number_of_destination, send_request.module_number_of_destination, send_request.subject_number));
+            self.last_application_data[..application_data.len()].copy_from_slice(application_data);
+            self.last_application_data_length = application_data.len();
+            self.send_count += 1;
+
+            Ok(())
+        }
+    }
+
+    pub(crate) type TestRemoteAmsGateway<'s> = RemoteAmsGateway<'s, TestRemoteAmsManagementInformationBase, RecordingLocalModule, QueueLowerLayer>;
+
+    pub(crate) fn remote_ams_gateway(remote_ams_pools: &mut RemoteAmsPools, management_information_base: TestRemoteAmsManagementInformationBase, address: u32) -> TestRemoteAmsGateway<'_> {
+        let (remote_ams_gateway_state, outbox) = remote_ams_pools.parts();
+
+        RemoteAmsGateway::new(management_information_base, remote_ams_gateway_state, BEST_EFFORT, false, outbox, RecordingLocalModule::default(), QueueLowerLayer::new(address))
+    }
+
+    pub(crate) fn deliver_between_gateways<'s>(first_gateway: &mut TestRemoteAmsGateway<'s>, second_gateway: &mut TestRemoteAmsGateway<'s>) -> usize {
+        let mut delivered = 0;
+
+        loop {
+            let message = match first_gateway.channel.messages.iter_mut().find_map(|entry| entry.take()) {
+                Some(message) => Some((message, true)),
+                None => second_gateway.channel.messages.iter_mut().find_map(|entry| entry.take()).map(|message| (message, false)),
+            };
+
+            let (message, from_first_gateway) = match message {
+                Some(message) => message,
+                None => return delivered,
+            };
+
+            let transport_indication = TransportIndication::new(&message.meta_ams_protocol_data_unit[..message.length], message.source, 0);
+            let destination_gateway = if from_first_gateway { &mut *second_gateway } else { &mut *first_gateway };
+
+            assert_eq!(block_on(destination_gateway.channel_indication(&transport_indication)), Ok(()));
+
+            delivered += 1;
+        }
+    }
+
     pub(crate) struct Network<'n, 's> {
         pub(crate) configuration_server: &'n mut TestConfigurationServer<'s>,
         pub(crate) registrar: &'n mut TestRegistrar<'s>,
@@ -701,5 +822,52 @@ pub(crate) mod test {
         assert_eq!(network.modules[0].module_state.noted_module_index(0, 2), None);
         assert_eq!(network.registrar.registrar_state.registered_module_index(2), None);
         assert_eq!(network.registrar.registrar_state.registered_module_index(1), Some(0));
+    }
+
+    #[test]
+    fn relays_messages_between_continua_through_remote_ams_gateways() {
+        const FIRST_GATEWAY_NEIGHBORS: [KnownNeighbor<u32>; 1] = [KnownNeighbor { neighbor: 2, continuum_number: 2 }];
+        const SECOND_GATEWAY_NEIGHBORS: [KnownNeighbor<u32>; 1] = [KnownNeighbor { neighbor: 1, continuum_number: 1 }];
+
+        let mut first_pools = RemoteAmsPools::new();
+        let mut second_pools = RemoteAmsPools::new();
+        let mut first_gateway = remote_ams_gateway(&mut first_pools, TestRemoteAmsManagementInformationBase { local_continuum_number: 1, network_configuration: NetworkConfiguration::Mesh, known_neighbors: &FIRST_GATEWAY_NEIGHBORS }, 1);
+        let mut second_gateway = remote_ams_gateway(&mut second_pools, TestRemoteAmsManagementInformationBase { local_continuum_number: 2, network_configuration: NetworkConfiguration::Mesh, known_neighbors: &SECOND_GATEWAY_NEIGHBORS }, 2);
+
+        assert_eq!(block_on(first_gateway.declare()), Ok(()));
+        assert_eq!(block_on(second_gateway.declare()), Ok(()));
+        assert_eq!(deliver_between_gateways(&mut first_gateway, &mut second_gateway), 2);
+        assert_eq!(first_gateway.local_module.assert_subscription_count, 2);
+        assert_eq!(first_gateway.local_module.assert_subscription_requests[1].unwrap().subject_number, -2);
+        assert_eq!(first_gateway.remote_ams_gateway_state.conduit(2), Some(0));
+        assert_eq!(second_gateway.remote_ams_gateway_state.conduit(1), Some(0));
+
+        let assert_subscription_indication = AssertSubscriptionIndication::new(2, 0, 5, BEST_EFFORT, 8, 0, 0, 0, 0).unwrap();
+
+        assert_eq!(block_on(second_gateway.send(&assert_subscription_indication)), Ok(()));
+        assert_eq!(deliver_between_gateways(&mut first_gateway, &mut second_gateway), 1);
+        assert_eq!(first_gateway.local_module.assert_subscription_count, 3);
+        assert_eq!(first_gateway.local_module.assert_subscription_requests[2].unwrap().subject_number, 5);
+
+        let application_data = [0xAB, 0xCD];
+        let message_indication = MessageIndication::new(1, 0, 3, 5, 8, 0, 2, Some(&application_data), None).unwrap();
+
+        assert_eq!(block_on(first_gateway.send(&RegisterIndication::new(3, 0, 3))), Ok(()));
+        assert_eq!(block_on(first_gateway.send(&message_indication)), Ok(()));
+        assert_eq!(deliver_between_gateways(&mut first_gateway, &mut second_gateway), 1);
+        assert_eq!(second_gateway.local_module.last_send, Some((2, 0, 2, -2)));
+
+        let application_ams_message = ApplicationAmsMessage::new(second_gateway.local_module.last_application_data()).unwrap();
+
+        assert_eq!(application_ams_message.application_ams_message_header().source_continuum_number(), 1);
+        assert_eq!(application_ams_message.application_ams_message_header().source_module_number(), 3);
+        assert_eq!(application_ams_message.application_data(), Ok(&application_data[..]));
+
+        let cancel_subscription_indication = CancelSubscriptionIndication::new(2, 0, 5, 0, 0, 0).unwrap();
+
+        assert_eq!(block_on(second_gateway.send(&cancel_subscription_indication)), Ok(()));
+        assert_eq!(deliver_between_gateways(&mut first_gateway, &mut second_gateway), 1);
+        assert_eq!(first_gateway.local_module.cancel_subscription_count, 1);
+        assert_eq!(first_gateway.local_module.cancel_subscription_requests[0].unwrap().subject_number, 5);
     }
 }
