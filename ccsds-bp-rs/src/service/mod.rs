@@ -19,6 +19,7 @@ pub(crate) mod test {
     use ccsds_io_rs::sender::Sender;
 
     use crate::function::RouteDecision;
+    use crate::function::Routing;
     use crate::function::delay_tolerant_payload_conditioning::test::TRANSPORT;
     use crate::function::delay_tolerant_payload_conditioning::test::TestElisionFunction;
     use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntity;
@@ -35,6 +36,8 @@ pub(crate) mod test {
     use crate::function::test::stored_bundle_count;
     use crate::function::test::time;
     use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
+    use crate::protocol_data_unit::bundle::bundle::Bundle;
+    use crate::protocol_data_unit::extended_class_of_service_block::extended_class_of_service_block::ExtendedClassOfServiceBlock;
     use crate::protocol_data_unit::bundle_processing_control_flags::bundle_processing_control_flags::BundleProcessingControlFlags;
     use crate::protocol_data_unit::endpoint_identifier::interplanetary_network_endpoint_identifier::InterplanetaryNetworkEndpointIdentifier;
     use crate::service::bundle_protocol_agent::Clock;
@@ -80,6 +83,7 @@ pub(crate) mod test {
     struct TestConvergenceLayer {
         bundles: [[u8; 512]; CAPACITY],
         lengths: [usize; CAPACITY],
+        neighbors: [u8; CAPACITY],
         count: usize,
     }
 
@@ -88,6 +92,7 @@ pub(crate) mod test {
             Self {
                 bundles: [[0; 512]; CAPACITY],
                 lengths: [0; CAPACITY],
+                neighbors: [0; CAPACITY],
                 count: 0,
             }
         }
@@ -101,6 +106,7 @@ pub(crate) mod test {
 
             self.bundles[self.count][..length].copy_from_slice(convergence_layer_request.bundle);
             self.lengths[self.count] = length;
+            self.neighbors[self.count] = convergence_layer_request.neighbor;
             self.count += 1;
 
             Ok(())
@@ -238,6 +244,71 @@ pub(crate) mod test {
 
     fn activate() -> ChangeRegistrationStateRequest {
         ChangeRegistrationStateRequest::new(destination(), RegistrationState::Active)
+    }
+
+    struct CopyingRouting {
+        additional_neighbors: [u8; 2],
+        transmitted_neighbors: [u8; CAPACITY],
+        transmitted_lengths: [usize; CAPACITY],
+        transmitted_count: usize,
+    }
+
+    impl Routing for CopyingRouting {
+        type Neighbor = u8;
+
+        fn route(&mut self, _bundle: &Bundle<'_>, _extended_class_of_service: Option<&ExtendedClassOfServiceBlock>, _now: DelayTolerantNetworkingTime) -> RouteDecision<u8> {
+            RouteDecision::Forward {
+                neighbor: 2,
+                maximum_bundle_length: None,
+                unidirectional: false,
+            }
+        }
+
+        fn additional_neighbor(&mut self, index: usize) -> Option<u8> {
+            self.additional_neighbors.get(index).copied()
+        }
+
+        fn transmitted(&mut self, neighbor: u8, _bundle: &Bundle<'_>, _extended_class_of_service: Option<&ExtendedClassOfServiceBlock>, bundle_length: usize) {
+            self.transmitted_neighbors[self.transmitted_count] = neighbor;
+            self.transmitted_lengths[self.transmitted_count] = bundle_length;
+            self.transmitted_count += 1;
+        }
+    }
+
+    #[test]
+    fn forwards_copies_to_additional_neighbors() {
+        let routing = CopyingRouting {
+            additional_neighbors: [3, 4],
+            transmitted_neighbors: [0; CAPACITY],
+            transmitted_lengths: [0; CAPACITY],
+            transmitted_count: 0,
+        };
+
+        agents!(sender, receiver, routing);
+        block_on(receiver.change_registration_state_request(&activate())).unwrap();
+
+        block_on(sender.send_request(&send_request(SINGLETON | CUSTODY_TRANSFER_REQUESTED, 100, b"critical"))).unwrap();
+
+        let mut neighbors = [0u8; 3];
+
+        neighbors.copy_from_slice(&sender.convergence_layer.neighbors[..3]);
+        neighbors.sort_unstable();
+
+        assert_eq!(sender.convergence_layer.count, 3);
+        assert_eq!(neighbors, [2, 3, 4]);
+        assert_eq!(sender.convergence_layer.bundles[0][..sender.convergence_layer.lengths[0]], sender.convergence_layer.bundles[1][..sender.convergence_layer.lengths[1]]);
+        assert_eq!(sender.routing.transmitted_count, 3);
+        assert_eq!(&sender.routing.transmitted_lengths[..3], &sender.convergence_layer.lengths[..3]);
+
+        let mut transmitted_neighbors = sender.routing.transmitted_neighbors;
+
+        transmitted_neighbors[..3].sort_unstable();
+
+        assert_eq!(&transmitted_neighbors[..3], &[2, 3, 4]);
+
+        loopback!(sender, receiver);
+
+        assert_eq!(receiver.user.payload(0), b"critical");
     }
 
     #[test]

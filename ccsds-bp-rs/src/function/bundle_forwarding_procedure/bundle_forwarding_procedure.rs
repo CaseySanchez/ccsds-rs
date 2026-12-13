@@ -3,8 +3,10 @@ use crate::function::ProcedureError;
 use crate::function::RouteDecision;
 use crate::function::Routing;
 use crate::function::StatusReportKind;
+use crate::function::bundle_protocol_agent_state::BundleState;
 use crate::function::bundle_protocol_agent_state::Forwarding;
 use crate::function::bundle_protocol_agent_state::bundle_protocol_agent_state::BundleProtocolAgentState;
+use crate::function::copy_stored_bundle;
 use crate::function::custody_transfer_requested;
 use crate::function::decode_stored_bundle;
 use crate::function::generate_administrative_record;
@@ -99,6 +101,26 @@ impl BundleForwardingProcedure {
         }
 
         Ok(outcome)
+    }
+
+    /// CCSDS 734.2-B-1 - C3.3 Bundle Forwarding
+    pub fn copy<Neighbor: Copy>(&self, state: &mut BundleProtocolAgentState<'_, Neighbor>, index: usize, neighbor: Neighbor) -> Result<usize, ProcedureError> {
+        let bundle_state = match state.bundle_state(index) {
+            Ok(bundle_state) => *bundle_state,
+            Err(error) => return Err(error),
+        };
+
+        let unidirectional = match bundle_state.forwarding {
+            Forwarding::Queued { unidirectional, .. } => unidirectional,
+            _ => return Err(ProcedureError::UnknownBundle),
+        };
+
+        let mut copy_bundle_state = BundleState::new(None, bundle_state.reception_number);
+
+        copy_bundle_state.retention_constraints.forward_pending = true;
+        copy_bundle_state.forwarding = Forwarding::Queued { neighbor, unidirectional };
+
+        copy_stored_bundle(state, index, copy_bundle_state)
     }
 
     /// RFC 5050 - 5.4 Bundle Forwarding
@@ -198,6 +220,28 @@ mod test {
                 unidirectional: false,
             },
         }
+    }
+
+    #[test]
+    fn copies_a_queued_bundle_for_another_neighbor() {
+        agent_state!(state, 2);
+        let index = TestBundle::new(SINGLETON, b"data").store(&mut state, bundle_state()).unwrap();
+        let procedure = BundleForwardingProcedure::new();
+
+        assert_eq!(procedure.copy(&mut state, index, 8), Err(ProcedureError::UnknownBundle));
+
+        procedure.forward(&TestManagementInformationBase::new(2), &mut forward_to(7), &mut state, index, time(0)).unwrap();
+
+        let copy_index = procedure.copy(&mut state, index, 8).unwrap();
+        let copy_bundle_state = state.bundle_state(copy_index).unwrap();
+
+        assert_ne!(copy_index, index);
+        assert!(copy_bundle_state.retention_constraints.forward_pending);
+        assert!(!copy_bundle_state.retention_constraints.custody_accepted);
+        assert_eq!(copy_bundle_state.local_bundle_identifier, None);
+        assert_eq!(copy_bundle_state.forwarding, Forwarding::Queued { neighbor: 8, unidirectional: false });
+        assert_eq!(state.stored_bundles[copy_index].bytes(), state.stored_bundles[index].bytes());
+        assert_eq!(procedure.copy(&mut state, index, 9), Err(ProcedureError::BundlePoolFull));
     }
 
     #[test]

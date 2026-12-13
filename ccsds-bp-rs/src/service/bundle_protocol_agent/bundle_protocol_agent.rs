@@ -25,6 +25,7 @@ use crate::function::custody_transfer_failure_procedure::custody_transfer_failur
 use crate::function::custody_transfer_procedure::custody_transfer_procedure::CustodyTransferProcedure;
 use crate::function::custody_transfer_success_procedure::custody_transfer_success_procedure::CustodyTransferSuccessProcedure;
 use crate::function::decode_slot;
+use crate::function::decode_stored_bundle;
 use crate::function::forwarding_contraindicated_procedure::forwarding_contraindicated_procedure::ForwardingContraindicatedOutcome;
 use crate::function::forwarding_contraindicated_procedure::forwarding_contraindicated_procedure::ForwardingContraindicatedProcedure;
 use crate::function::forwarding_failed_procedure::forwarding_failed_procedure::ForwardingFailedProcedure;
@@ -438,8 +439,23 @@ where
 
         match forwarding_outcome {
             ForwardingOutcome::Forward { custody_transfer_requested, .. } => {
+                let mut index = index;
+
                 if custody_transfer_requested {
-                    return self.transfer_custody(index, now);
+                    index = match self.transfer_custody(index, now) {
+                        Ok(index) => index,
+                        Err(error) => return Err(error),
+                    };
+                }
+
+                let mut copy_index = 0;
+
+                while let Some(neighbor) = self.routing.additional_neighbor(copy_index) {
+                    if let Err(error) = self.bundle_forwarding_procedure.copy(&mut self.state, index, neighbor) {
+                        return Err(error);
+                    }
+
+                    copy_index += 1;
                 }
 
                 Ok(())
@@ -477,7 +493,10 @@ where
             },
             Ok(ForwardingContraindicatedOutcome::Waiting { custody_transfer_requested }) => {
                 if custody_transfer_requested {
-                    return self.transfer_custody(index, now);
+                    return match self.transfer_custody(index, now) {
+                        Ok(_) => Ok(()),
+                        Err(error) => Err(error),
+                    };
                 }
 
                 Ok(())
@@ -486,7 +505,7 @@ where
         }
     }
 
-    fn transfer_custody(&mut self, index: usize, now: DelayTolerantNetworkingTime) -> Result<(), ProcedureError> {
+    fn transfer_custody(&mut self, index: usize, now: DelayTolerantNetworkingTime) -> Result<usize, ProcedureError> {
         match self.custody_transfer_procedure.decide(&self.management_information_base, &self.state, index) {
             Ok(true) => {
                 let custody_acceptance_outcome = match self.custody_acceptance_procedure.accept(&self.management_information_base, &mut self.state, index, now) {
@@ -494,15 +513,13 @@ where
                     Err(error) => return Err(error),
                 };
 
-                if self.management_information_base.aggregate_custody_signals_enabled()
-                    && let Err(error) = self.custody_transfer_enhancement_procedure.enhance(&self.management_information_base, &mut self.state, custody_acceptance_outcome.index)
-                {
-                    return Err(error);
+                if !self.management_information_base.aggregate_custody_signals_enabled() {
+                    return Ok(custody_acceptance_outcome.index);
                 }
 
-                Ok(())
+                self.custody_transfer_enhancement_procedure.enhance(&self.management_information_base, &mut self.state, custody_acceptance_outcome.index)
             },
-            Ok(false) => Ok(()),
+            Ok(false) => Ok(index),
             Err(error) => Err(error),
         }
     }
@@ -558,6 +575,12 @@ where
 
         if let Err(error) = self.convergence_layer.send(&convergence_layer_request).await {
             return Err(BundleProtocolAgentError::ConvergenceLayerError(error));
+        }
+
+        if let Ok(bundle) = decode_stored_bundle(&self.state, index) {
+            let extended_class_of_service = bundle.extended_class_of_service_block(self.management_information_base.extended_class_of_service_block_type_code()).unwrap_or_default();
+
+            self.routing.transmitted(neighbor, &bundle, extended_class_of_service.as_ref(), self.state.stored_bundles[index].length);
         }
 
         match self.bundle_forwarding_procedure.conclude(&self.management_information_base, &mut self.state, index, now) {

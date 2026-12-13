@@ -83,6 +83,14 @@ pub trait Routing {
 
     /// RFC 5050 - 5.4 Bundle Forwarding
     fn route(&mut self, bundle: &Bundle<'_>, extended_class_of_service: Option<&ExtendedClassOfServiceBlock>, now: DelayTolerantNetworkingTime) -> RouteDecision<Self::Neighbor>;
+
+    /// CCSDS 734.2-B-1 - C3.3 Bundle Forwarding
+    fn additional_neighbor(&mut self, _index: usize) -> Option<Self::Neighbor> {
+        None
+    }
+
+    /// RFC 5050 - 5.4 Bundle Forwarding
+    fn transmitted(&mut self, _neighbor: Self::Neighbor, _bundle: &Bundle<'_>, _extended_class_of_service: Option<&ExtendedClassOfServiceBlock>, _bundle_length: usize) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -705,6 +713,21 @@ pub(crate) fn aggregate_custody_signal<Mib: ManagementInformationBase, Neighbor:
     }
 
     Ok(Aggregation::Aggregated(emitted))
+}
+
+pub(crate) fn copy_stored_bundle<Neighbor: Copy>(state: &mut BundleProtocolAgentState<'_, Neighbor>, index: usize, bundle_state: BundleState<Neighbor>) -> Result<usize, ProcedureError> {
+    let bundle_length = state.stored_bundles[index].length;
+    let (_, _, bundle_buffer) = match split_working_buffer(state.working_buffer) {
+        Ok(buffers) => buffers,
+        Err(error) => return Err(error),
+    };
+
+    match bundle_buffer.get_mut(..bundle_length) {
+        Some(bundle_buffer) => bundle_buffer.copy_from_slice(&state.stored_bundles[index].buffer[..bundle_length]),
+        None => return Err(ProcedureError::WorkingBufferTooSmall),
+    }
+
+    store_bundle(state, bundle_length, bundle_state)
 }
 
 pub(crate) fn replace_stored_bundle<Neighbor: Copy>(state: &mut BundleProtocolAgentState<'_, Neighbor>, index: usize, bundle_length: usize) -> Result<usize, ProcedureError> {
