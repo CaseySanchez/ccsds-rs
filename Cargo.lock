@@ -54,6 +54,9 @@ dependencies = [
 [[package]]
 name = "ccsds-sabr-rs"
 version = "0.1.0"
+dependencies = [
+ "ccsds-bp-rs",
+]
 
 [[package]]
 name = "ccsds-sdds-rs"

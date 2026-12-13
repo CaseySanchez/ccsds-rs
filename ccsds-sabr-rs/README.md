@@ -6,3 +6,4 @@ Implements the [CCSDS 734.3-B-1 Schedule-Aware Bundle Routing](https://ccsds.org
 
 | Name | Description |
 | --- | --- |
+| [function](./src/function/) | Implements the Contact Graph Routing procedures (CCSDS 734.3-B-1 3). |
