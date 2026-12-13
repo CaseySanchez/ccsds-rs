@@ -1,3 +1,4 @@
+use crate::function::aggregate_custody_signal_state::pending_aggregate_custody_signal::PendingAggregateCustodySignal;
 use crate::function::bundle_protocol_agent_state::BundleState;
 use crate::function::bundle_protocol_agent_state::StoredBundle;
 use crate::function::bundle_protocol_agent_state::bundle_protocol_agent_state::BundleProtocolAgentState;
@@ -6,9 +7,11 @@ use crate::protocol_data_unit::administrative_record::AdministrativeRecordError;
 use crate::protocol_data_unit::administrative_record::CustodySignalReasonCode;
 use crate::protocol_data_unit::administrative_record::StatusReportReasonCode;
 use crate::protocol_data_unit::administrative_record::administrative_record::AdministrativeRecord;
+use crate::protocol_data_unit::administrative_record::aggregate_custody_signal::AggregateCustodySignal;
 use crate::protocol_data_unit::administrative_record::bundle_status_report::BundleStatusReport;
 use crate::protocol_data_unit::administrative_record::custody_signal::CustodySignal;
 use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
+use crate::protocol_data_unit::administrative_record::fills::Fills;
 use crate::protocol_data_unit::block_processing_control_flags::block_processing_control_flags::BlockProcessingControlFlags;
 use crate::protocol_data_unit::bundle::BundleError;
 use crate::protocol_data_unit::bundle::bundle::Bundle;
@@ -17,6 +20,8 @@ use crate::protocol_data_unit::bundle_processing_control_flags::Priority;
 use crate::protocol_data_unit::bundle_processing_control_flags::bundle_processing_control_flags::BundleProcessingControlFlags;
 use crate::protocol_data_unit::canonical_bundle_block::CanonicalBundleBlockError;
 use crate::protocol_data_unit::canonical_bundle_block::canonical_bundle_block::CanonicalBundleBlock;
+use crate::protocol_data_unit::custody_transfer_enhancement_block::BLOCK_TYPE_CODE_CUSTODY_TRANSFER_ENHANCEMENT_BLOCK;
+use crate::protocol_data_unit::custody_transfer_enhancement_block::custody_transfer_enhancement_block::CustodyTransferEnhancementBlock;
 use crate::protocol_data_unit::endpoint_identifier::EndpointIdentifierError;
 use crate::protocol_data_unit::endpoint_identifier::SCHEME_NAME_IPN;
 use crate::protocol_data_unit::endpoint_identifier::dictionary_mut::DictionaryMut;
@@ -29,6 +34,8 @@ use crate::protocol_data_unit::primary_bundle_block::PrimaryBundleBlockError;
 use crate::protocol_data_unit::primary_bundle_block::creation_timestamp::CreationTimestamp;
 use crate::protocol_data_unit::primary_bundle_block::primary_bundle_block::PrimaryBundleBlock;
 
+pub mod aggregate_custody_signal_generation_procedure;
+pub mod aggregate_custody_signal_state;
 pub mod application_data_unit_reassembly_procedure;
 pub mod bundle_deletion_procedure;
 pub mod bundle_dispatching_procedure;
@@ -42,6 +49,7 @@ pub mod canceling_a_transmission_procedure;
 pub mod compressed_bundle_header_encoding;
 pub mod custody_acceptance_procedure;
 pub mod custody_release_procedure;
+pub mod custody_transfer_enhancement_procedure;
 pub mod custody_transfer_failure_procedure;
 pub mod custody_transfer_procedure;
 pub mod custody_transfer_success_procedure;
@@ -51,6 +59,7 @@ pub mod managed_information;
 pub mod local_bundle_delivery_procedure;
 pub mod management_information_base;
 pub mod polling_procedure;
+pub mod reception_of_aggregate_custody_signals_procedure;
 pub mod reception_of_custody_signals_procedure;
 pub mod registration_procedure;
 
@@ -81,6 +90,7 @@ pub enum ProcedureError {
     WorkingBufferTooSmall,
     InvalidSourceEndpointIdentifier,
     UnknownBundle,
+    UnknownAggregateCustodySignal,
     BundleCannotBeFragmented,
     UnknownLocalBundleIdentifier,
     RegistrationPoolFull,
@@ -363,6 +373,16 @@ pub(crate) fn generate_administrative_record<Mib: ManagementInformationBase, Nei
         return Ok(None);
     }
 
+    if let AdministrativeRecordRequest::CustodySignal { custody_transfer_succeeded, reason_code } = administrative_record_request
+        && management_information_base.aggregate_custody_signals_enabled()
+    {
+        match aggregate_custody_signal(management_information_base, state, subject_index, custody_transfer_succeeded, reason_code, now) {
+            Ok(Aggregation::Aggregated(emitted)) => return Ok(emitted),
+            Ok(Aggregation::NotAggregated) => {},
+            Err(error) => return Err(error),
+        }
+    }
+
     let creation_timestamp = state.next_creation_timestamp(now);
     let reception_number = state.next_reception_number();
     let mut node_scheme_specific_part = [0u8; INTERPLANETARY_NETWORK_SCHEME_SPECIFIC_PART_MAXIMUM_LENGTH];
@@ -485,6 +505,207 @@ pub(crate) fn generate_administrative_record<Mib: ManagementInformationBase, Nei
     }
 }
 
+pub(crate) fn valid_custody_transfer_enhancement_block(bundle: &Bundle<'_>) -> Option<u64> {
+    let custodian = match bundle.primary_bundle_block.custodian_endpoint_identifier() {
+        Ok(custodian) => custodian,
+        Err(_) => return None,
+    };
+
+    let canonical_bundle_block = match bundle.canonical_bundle_blocks.iter().find(|canonical_bundle_block| canonical_bundle_block.block_type_code == BLOCK_TYPE_CODE_CUSTODY_TRANSFER_ENHANCEMENT_BLOCK) {
+        Some(canonical_bundle_block) => canonical_bundle_block,
+        None => return None,
+    };
+
+    match CustodyTransferEnhancementBlock::decode(canonical_bundle_block.block_type_specific_data) {
+        Ok(custody_transfer_enhancement_block) if custody_transfer_enhancement_block.creator_custodian_endpoint_identifier == custodian => Some(custody_transfer_enhancement_block.custody_identifier),
+        _ => None,
+    }
+}
+
+pub(crate) fn encode_aggregate_custody_signal_bundle<Mib: ManagementInformationBase>(
+    management_information_base: &Mib,
+    pending_aggregate_custody_signal: &PendingAggregateCustodySignal<'_>,
+    working_buffer: &mut [u8],
+    creation_timestamp: CreationTimestamp,
+) -> Result<usize, ProcedureError> {
+    let status = match pending_aggregate_custody_signal.status {
+        Some(status) => status,
+        None => return Err(ProcedureError::UnknownAggregateCustodySignal),
+    };
+
+    let custodian = match pending_aggregate_custody_signal.custodian() {
+        Ok(custodian) => custodian,
+        Err(error) => return Err(ProcedureError::EndpointIdentifierError(error)),
+    };
+
+    let mut node_scheme_specific_part = [0u8; INTERPLANETARY_NETWORK_SCHEME_SPECIFIC_PART_MAXIMUM_LENGTH];
+    let node_scheme_specific_part_length = match encode_node_scheme_specific_part(management_information_base, &mut node_scheme_specific_part) {
+        Ok(node_scheme_specific_part_length) => node_scheme_specific_part_length,
+        Err(error) => return Err(error),
+    };
+
+    let (dictionary_buffer, record_buffer, bundle_buffer) = match split_working_buffer(working_buffer) {
+        Ok(buffers) => buffers,
+        Err(error) => return Err(error),
+    };
+
+    let aggregate_custody_signal = AggregateCustodySignal::new(status.custody_transfer_succeeded, status.reason_code, Fills::CustodyIdentifiers(pending_aggregate_custody_signal.custody_identifiers()));
+    let record_length = match AdministrativeRecord::AggregateCustodySignal(aggregate_custody_signal).encode(record_buffer) {
+        Ok(record_length) => record_length,
+        Err(AdministrativeRecordError::InvalidLength) => return Err(ProcedureError::WorkingBufferTooSmall),
+        Err(error) => return Err(ProcedureError::AdministrativeRecordError(error)),
+    };
+
+    let mut bundle_processing_control_flags = BundleProcessingControlFlags::default();
+
+    bundle_processing_control_flags.set_application_data_unit_is_an_administrative_record(true);
+    bundle_processing_control_flags.set_destination_endpoint_is_a_singleton(true);
+
+    if let Err(error) = bundle_processing_control_flags.set_priority(Priority::Normal) {
+        return Err(ProcedureError::PrimaryBundleBlockError(PrimaryBundleBlockError::BundleProcessingControlFlagsError(error)));
+    }
+
+    let new_bundle = NewBundle {
+        bundle_processing_control_flags,
+        destination: custodian,
+        source: node_endpoint_identifier(&node_scheme_specific_part[..node_scheme_specific_part_length]),
+        report_to: EndpointIdentifier::null(),
+        custodian: EndpointIdentifier::null(),
+        creation_timestamp,
+        lifetime: management_information_base.aggregate_custody_signal_lifetime(),
+        extended_class_of_service: None,
+        fragment: None,
+        payload: &record_buffer[..record_length],
+    };
+
+    encode_new_bundle(&new_bundle, dictionary_buffer, bundle_buffer)
+}
+
+pub(crate) fn emit_aggregate_custody_signal<Mib: ManagementInformationBase, Neighbor: Copy>(
+    management_information_base: &Mib,
+    state: &mut BundleProtocolAgentState<'_, Neighbor>,
+    pending_index: usize,
+    now: DelayTolerantNetworkingTime,
+) -> Result<usize, ProcedureError> {
+    let creation_timestamp = state.next_creation_timestamp(now);
+    let reception_number = state.next_reception_number();
+    let pending_aggregate_custody_signal = match state.pending_aggregate_custody_signals.get(pending_index) {
+        Some(pending_aggregate_custody_signal) => pending_aggregate_custody_signal,
+        None => return Err(ProcedureError::UnknownAggregateCustodySignal),
+    };
+
+    let bundle_length = match encode_aggregate_custody_signal_bundle(management_information_base, pending_aggregate_custody_signal, state.working_buffer, creation_timestamp) {
+        Ok(bundle_length) => bundle_length,
+        Err(error) => return Err(error),
+    };
+
+    let mut bundle_state = BundleState::new(None, reception_number);
+
+    bundle_state.retention_constraints.dispatch_pending = true;
+
+    let index = match store_bundle(state, bundle_length, bundle_state) {
+        Ok(index) => index,
+        Err(error) => return Err(error),
+    };
+
+    state.pending_aggregate_custody_signals[pending_index].custody_identifier_count = 0;
+
+    Ok(index)
+}
+
+pub(crate) enum Aggregation {
+    Aggregated(Option<usize>),
+    NotAggregated,
+}
+
+pub(crate) fn aggregate_custody_signal<Mib: ManagementInformationBase, Neighbor: Copy>(
+    management_information_base: &Mib,
+    state: &mut BundleProtocolAgentState<'_, Neighbor>,
+    subject_index: usize,
+    custody_transfer_succeeded: bool,
+    reason_code: CustodySignalReasonCode,
+    now: DelayTolerantNetworkingTime,
+) -> Result<Aggregation, ProcedureError> {
+    let (pending_index, custody_identifier) = {
+        let subject = match decode_slot(state.stored_bundles, subject_index) {
+            Ok(subject) => subject,
+            Err(error) => return Err(error),
+        };
+
+        let custody_identifier = match valid_custody_transfer_enhancement_block(&subject) {
+            Some(custody_identifier) => custody_identifier,
+            None => return Ok(Aggregation::NotAggregated),
+        };
+
+        let custodian = match subject.primary_bundle_block.custodian_endpoint_identifier() {
+            Ok(custodian) => custodian,
+            Err(error) => return Err(ProcedureError::PrimaryBundleBlockError(error)),
+        };
+
+        let pending_aggregate_custody_signals = &mut *state.pending_aggregate_custody_signals;
+        let pending_index = match pending_aggregate_custody_signals.iter().position(|pending| pending.matches(&custodian, custody_transfer_succeeded, reason_code)) {
+            Some(pending_index) => pending_index,
+            None => match pending_aggregate_custody_signals.iter().position(|pending| pending.status.is_none()) {
+                Some(pending_index) => {
+                    if pending_aggregate_custody_signals[pending_index].open(&custodian, custody_transfer_succeeded, reason_code).is_err() {
+                        return Ok(Aggregation::NotAggregated);
+                    }
+
+                    pending_index
+                },
+                None => return Ok(Aggregation::NotAggregated),
+            },
+        };
+
+        (pending_index, custody_identifier)
+    };
+
+    let mut emitted = None;
+
+    if state.pending_aggregate_custody_signals[pending_index].is_full() {
+        emitted = match emit_aggregate_custody_signal(management_information_base, state, pending_index, now) {
+            Ok(index) => Some(index),
+            Err(error) => return Err(error),
+        };
+    }
+
+    let pending_aggregate_custody_signal = &mut state.pending_aggregate_custody_signals[pending_index];
+
+    if pending_aggregate_custody_signal.custody_identifier_count == 0
+        && let Some(status) = &mut pending_aggregate_custody_signal.status
+    {
+        status.aggregate_custody_signal_generation_deadline = now.seconds.saturating_add(management_information_base.aggregate_custody_signal_maximum_aggregation_time());
+    }
+
+    pending_aggregate_custody_signal.insert(custody_identifier);
+
+    let creation_timestamp = state.peek_creation_timestamp(now);
+    let bundle_length = match encode_aggregate_custody_signal_bundle(management_information_base, &state.pending_aggregate_custody_signals[pending_index], state.working_buffer, creation_timestamp) {
+        Ok(bundle_length) => bundle_length,
+        Err(ProcedureError::WorkingBufferTooSmall) => usize::MAX,
+        Err(error) => return Err(error),
+    };
+
+    if bundle_length > management_information_base.aggregate_custody_signal_maximum_bundle_length() && state.pending_aggregate_custody_signals[pending_index].custody_identifier_count > 1 {
+        state.pending_aggregate_custody_signals[pending_index].remove(custody_identifier);
+
+        emitted = match emit_aggregate_custody_signal(management_information_base, state, pending_index, now) {
+            Ok(index) => Some(index),
+            Err(error) => return Err(error),
+        };
+
+        let pending_aggregate_custody_signal = &mut state.pending_aggregate_custody_signals[pending_index];
+
+        if let Some(status) = &mut pending_aggregate_custody_signal.status {
+            status.aggregate_custody_signal_generation_deadline = now.seconds.saturating_add(management_information_base.aggregate_custody_signal_maximum_aggregation_time());
+        }
+
+        pending_aggregate_custody_signal.insert(custody_identifier);
+    }
+
+    Ok(Aggregation::Aggregated(emitted))
+}
+
 pub(crate) fn replace_stored_bundle<Neighbor: Copy>(state: &mut BundleProtocolAgentState<'_, Neighbor>, index: usize, bundle_length: usize) -> Result<usize, ProcedureError> {
     let bundle_state = match state.bundle_state(index) {
         Ok(bundle_state) => *bundle_state,
@@ -505,17 +726,25 @@ pub(crate) fn replace_stored_bundle<Neighbor: Copy>(state: &mut BundleProtocolAg
 
 #[cfg(test)]
 pub(crate) mod test {
+    use crate::function::AdministrativeRecordRequest;
     use crate::function::NewBundle;
     use crate::function::ProcedureError;
     use crate::function::RouteDecision;
     use crate::function::Routing;
     use crate::function::bundle_protocol_agent_state::BundleState;
     use crate::function::bundle_protocol_agent_state::bundle_protocol_agent_state::BundleProtocolAgentState;
+    use crate::function::custody_transfer_enhancement_procedure::custody_transfer_enhancement_procedure::CustodyTransferEnhancementProcedure;
+    use crate::function::decode_stored_bundle;
+    use crate::function::encode_aggregate_custody_signal_bundle;
     use crate::function::encode_new_bundle;
+    use crate::function::generate_administrative_record;
     use crate::function::management_information_base::ManagementInformationBase;
     use crate::function::split_working_buffer;
     use crate::function::store_bundle;
+    use crate::protocol_data_unit::administrative_record::CustodySignalReasonCode;
+    use crate::protocol_data_unit::administrative_record::administrative_record::AdministrativeRecord;
     use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
+    use crate::protocol_data_unit::administrative_record::fills::Fills;
     use crate::protocol_data_unit::bundle::bundle::Bundle;
     use crate::protocol_data_unit::bundle_processing_control_flags::bundle_processing_control_flags::BundleProcessingControlFlags;
     use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier::EndpointIdentifier;
@@ -540,6 +769,8 @@ pub(crate) mod test {
         pub accepts_custody: bool,
         pub custody_transfer_countdown_interval: Option<u64>,
         pub fragments_bundles: bool,
+        pub aggregate_custody_signals_enabled: bool,
+        pub aggregate_custody_signal_maximum_bundle_length: usize,
     }
 
     impl TestManagementInformationBase {
@@ -550,6 +781,8 @@ pub(crate) mod test {
                 accepts_custody: true,
                 custody_transfer_countdown_interval: Some(100),
                 fragments_bundles: true,
+                aggregate_custody_signals_enabled: false,
+                aggregate_custody_signal_maximum_bundle_length: 256,
             }
         }
     }
@@ -577,6 +810,22 @@ pub(crate) mod test {
 
         fn fragments_bundles(&self) -> bool {
             self.fragments_bundles
+        }
+
+        fn aggregate_custody_signals_enabled(&self) -> bool {
+            self.aggregate_custody_signals_enabled
+        }
+
+        fn aggregate_custody_signal_maximum_bundle_length(&self) -> usize {
+            self.aggregate_custody_signal_maximum_bundle_length
+        }
+
+        fn aggregate_custody_signal_maximum_aggregation_time(&self) -> u64 {
+            50
+        }
+
+        fn aggregate_custody_signal_lifetime(&self) -> u64 {
+            1000
         }
     }
 
@@ -683,15 +932,117 @@ pub(crate) mod test {
 
             let mut registrations = [None; 4];
             let mut working_buffer = [0u8; 4096];
+            let mut custodian_buffers = [[0u8; 64]; 2];
+            let mut custody_identifier_buffers = [[0u64; 16]; 2];
+            let [custodian_buffer_1, custodian_buffer_2] = &mut custodian_buffers;
+            let [custody_identifier_buffer_1, custody_identifier_buffer_2] = &mut custody_identifier_buffers;
+            let mut pending_aggregate_custody_signals = [
+                crate::function::aggregate_custody_signal_state::pending_aggregate_custody_signal::PendingAggregateCustodySignal::new(custodian_buffer_1, custody_identifier_buffer_1),
+                crate::function::aggregate_custody_signal_state::pending_aggregate_custody_signal::PendingAggregateCustodySignal::new(custodian_buffer_2, custody_identifier_buffer_2),
+            ];
             #[allow(unused_mut)]
             let mut $state = crate::function::bundle_protocol_agent_state::bundle_protocol_agent_state::BundleProtocolAgentState::new(
                 &mut stored_bundles,
                 &mut registrations,
                 &mut working_buffer,
+                &mut pending_aggregate_custody_signals,
                 crate::function::test::time(0),
             );
         };
     }
 
     pub(crate) use agent_state;
+
+    fn enabled() -> TestManagementInformationBase {
+        TestManagementInformationBase {
+            aggregate_custody_signals_enabled: true,
+            ..TestManagementInformationBase::new(2)
+        }
+    }
+
+    fn enhanced_subject<Neighbor: Copy>(state: &mut BundleProtocolAgentState<'_, Neighbor>, custody_identifier: u64, payload: &'static [u8]) -> usize {
+        let mut test_bundle = TestBundle::new(SINGLETON | CUSTODY_TRANSFER_REQUESTED, payload);
+
+        test_bundle.custodian = b"ipn:1.0";
+
+        let index = test_bundle.store(state, BundleState::new(None, 0)).unwrap();
+
+        state.next_custody_identifier = custody_identifier;
+
+        let management_information_base = TestManagementInformationBase::new(1);
+
+        CustodyTransferEnhancementProcedure::new().enhance(&management_information_base, state, index).unwrap()
+    }
+
+    fn custody_signal_request(custody_transfer_succeeded: bool) -> AdministrativeRecordRequest {
+        AdministrativeRecordRequest::CustodySignal {
+            custody_transfer_succeeded,
+            reason_code: CustodySignalReasonCode::NoAdditionalInformation,
+        }
+    }
+
+    #[test]
+    fn aggregates_a_custody_signal_for_a_bundle_with_a_valid_custody_transfer_enhancement_block() {
+        agent_state!(state, 4);
+        let subject = enhanced_subject(&mut state, 5, b"data");
+
+        assert_eq!(generate_administrative_record(&enabled(), &mut state, subject, custody_signal_request(true), time(10)), Ok(None));
+        assert_eq!(stored_bundle_count(&state), 1);
+
+        let pending = &state.pending_aggregate_custody_signals[0];
+
+        assert_eq!(pending.custody_identifiers(), &[5]);
+        assert_eq!(pending.custodian(), Ok(endpoint_identifier(b"ipn:1.0")));
+        assert_eq!(pending.status.unwrap().aggregate_custody_signal_generation_deadline, 60);
+    }
+
+    #[test]
+    fn signals_custody_individually_without_a_valid_custody_transfer_enhancement_block() {
+        agent_state!(state, 4);
+        let subject = TestBundle::new(SINGLETON | CUSTODY_TRANSFER_REQUESTED, b"data").store(&mut state, BundleState::new(None, 0)).unwrap();
+
+        assert!(generate_administrative_record(&enabled(), &mut state, subject, custody_signal_request(true), time(10)).unwrap().is_some());
+        assert!(state.pending_aggregate_custody_signals[0].status.is_none());
+    }
+
+    #[test]
+    fn signals_custody_individually_when_no_pending_aggregate_custody_signal_is_free() {
+        agent_state!(state, 4);
+        let subject = enhanced_subject(&mut state, 5, b"data");
+
+        state.pending_aggregate_custody_signals[0].open(&endpoint_identifier(b"ipn:7.0"), true, CustodySignalReasonCode::NoAdditionalInformation).unwrap();
+        state.pending_aggregate_custody_signals[1].open(&endpoint_identifier(b"ipn:8.0"), true, CustodySignalReasonCode::NoAdditionalInformation).unwrap();
+
+        assert!(generate_administrative_record(&enabled(), &mut state, subject, custody_signal_request(true), time(10)).unwrap().is_some());
+    }
+
+    #[test]
+    fn emits_an_aggregate_custody_signal_that_would_exceed_the_maximum_bundle_length() {
+        agent_state!(state, 4);
+        let first = enhanced_subject(&mut state, 5, b"one");
+        let second = enhanced_subject(&mut state, 9, b"two");
+        let mut management_information_base = enabled();
+
+        assert_eq!(generate_administrative_record(&management_information_base, &mut state, first, custody_signal_request(false), time(10)), Ok(None));
+
+        management_information_base.aggregate_custody_signal_maximum_bundle_length = {
+            let creation_timestamp = state.peek_creation_timestamp(time(10));
+
+            encode_aggregate_custody_signal_bundle(&management_information_base, &state.pending_aggregate_custody_signals[0], state.working_buffer, creation_timestamp).unwrap()
+        };
+
+        let emitted = generate_administrative_record(&management_information_base, &mut state, second, custody_signal_request(false), time(20)).unwrap().unwrap();
+        let bundle = decode_stored_bundle(&state, emitted).unwrap();
+
+        match AdministrativeRecord::decode(bundle.bundle_payload_block().unwrap().block_type_specific_data).unwrap() {
+            AdministrativeRecord::AggregateCustodySignal(aggregate_custody_signal) => {
+                assert!(!aggregate_custody_signal.custody_transfer_succeeded);
+                assert_eq!(aggregate_custody_signal.fills, Fills::CustodyIdentifiers(&[5]));
+            },
+            _ => panic!(),
+        }
+
+        assert_eq!(state.pending_aggregate_custody_signals[0].custody_identifiers(), &[9]);
+        assert_eq!(state.pending_aggregate_custody_signals[0].status.unwrap().aggregate_custody_signal_generation_deadline, 70);
+    }
 }

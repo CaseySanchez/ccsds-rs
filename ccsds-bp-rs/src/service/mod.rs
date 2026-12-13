@@ -339,4 +339,34 @@ mod test {
 
         assert_eq!(receiver.user.payload(0), b"later");
     }
+
+    #[test]
+    fn releases_custody_through_an_aggregate_custody_signal() {
+        agents!(sender, receiver, forward_to(2));
+        sender.management_information_base.aggregate_custody_signals_enabled = true;
+        receiver.management_information_base.aggregate_custody_signals_enabled = true;
+        block_on(receiver.change_registration_state_request(&activate())).unwrap();
+
+        block_on(sender.send_request(&send_request(SINGLETON | CUSTODY_TRANSFER_REQUESTED, 1000, b"first"))).unwrap();
+        block_on(sender.send_request(&send_request(SINGLETON | CUSTODY_TRANSFER_REQUESTED, 1000, b"second"))).unwrap();
+
+        assert_eq!(stored_bundle_count(&sender.state), 2);
+
+        loopback!(sender, receiver);
+
+        assert_eq!(receiver.user.payload(0), b"first");
+        assert_eq!(receiver.user.payload(1), b"second");
+        assert_eq!(receiver.convergence_layer.count, 0);
+        assert_eq!(receiver.state.pending_aggregate_custody_signals[0].custody_identifiers(), &[0, 1]);
+
+        receiver.clock.seconds = 60;
+        block_on(receiver.poll()).unwrap();
+
+        assert_eq!(receiver.convergence_layer.count, 1);
+
+        loopback!(receiver, sender);
+
+        assert_eq!(stored_bundle_count(&sender.state), 0);
+        assert_eq!(sender.user.count, 0);
+    }
 }

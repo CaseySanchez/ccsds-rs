@@ -2,6 +2,7 @@ use ccsds_io_rs::sender::Sender;
 
 use crate::function::ProcedureError;
 use crate::function::Routing;
+use crate::function::aggregate_custody_signal_generation_procedure::aggregate_custody_signal_generation_procedure::AggregateCustodySignalGenerationProcedure;
 use crate::function::application_data_unit_reassembly_procedure::application_data_unit_reassembly_procedure::ApplicationDataUnitReassemblyProcedure;
 use crate::function::bundle_deletion_procedure::bundle_deletion_procedure::BundleDeletionProcedure;
 use crate::function::bundle_dispatching_procedure::bundle_dispatching_procedure::BundleDispatchingProcedure;
@@ -18,6 +19,7 @@ use crate::function::bundle_reception_procedure::bundle_reception_procedure::Rec
 use crate::function::bundle_transmission_procedure::bundle_transmission_procedure::BundleTransmissionProcedure;
 use crate::function::canceling_a_transmission_procedure::canceling_a_transmission_procedure::CancelingATransmissionProcedure;
 use crate::function::custody_acceptance_procedure::custody_acceptance_procedure::CustodyAcceptanceProcedure;
+use crate::function::custody_transfer_enhancement_procedure::custody_transfer_enhancement_procedure::CustodyTransferEnhancementProcedure;
 use crate::function::custody_transfer_failure_procedure::custody_transfer_failure_procedure::CustodyTransferFailureOutcome;
 use crate::function::custody_transfer_failure_procedure::custody_transfer_failure_procedure::CustodyTransferFailureProcedure;
 use crate::function::custody_transfer_procedure::custody_transfer_procedure::CustodyTransferProcedure;
@@ -30,6 +32,7 @@ use crate::function::local_bundle_delivery_procedure::local_bundle_delivery_proc
 use crate::function::local_bundle_delivery_procedure::local_bundle_delivery_procedure::LocalBundleDeliveryProcedure;
 use crate::function::management_information_base::ManagementInformationBase;
 use crate::function::polling_procedure::polling_procedure::PollingProcedure;
+use crate::function::reception_of_aggregate_custody_signals_procedure::reception_of_aggregate_custody_signals_procedure::ReceptionOfAggregateCustodySignalsProcedure;
 use crate::function::reception_of_custody_signals_procedure::reception_of_custody_signals_procedure::ReceptionOfCustodySignalsProcedure;
 use crate::function::registration_procedure::registration_procedure::RegistrationProcedure;
 use crate::protocol_data_unit::administrative_record::StatusReportReasonCode;
@@ -74,6 +77,9 @@ pub struct BundleProtocolAgent<'s, Mib, AgentClock, Route: Routing, ConvergenceL
     pub canceling_a_transmission_procedure: CancelingATransmissionProcedure,
     pub polling_procedure: PollingProcedure,
     pub reception_of_custody_signals_procedure: ReceptionOfCustodySignalsProcedure,
+    pub custody_transfer_enhancement_procedure: CustodyTransferEnhancementProcedure,
+    pub aggregate_custody_signal_generation_procedure: AggregateCustodySignalGenerationProcedure,
+    pub reception_of_aggregate_custody_signals_procedure: ReceptionOfAggregateCustodySignalsProcedure,
 }
 
 impl<'s, Mib, AgentClock, Route: Routing, ConvergenceLayer, User> BundleProtocolAgent<'s, Mib, AgentClock, Route, ConvergenceLayer, User> {
@@ -105,6 +111,9 @@ impl<'s, Mib, AgentClock, Route: Routing, ConvergenceLayer, User> BundleProtocol
             canceling_a_transmission_procedure: CancelingATransmissionProcedure::new(),
             polling_procedure: PollingProcedure::new(),
             reception_of_custody_signals_procedure: ReceptionOfCustodySignalsProcedure::new(),
+            custody_transfer_enhancement_procedure: CustodyTransferEnhancementProcedure::new(),
+            aggregate_custody_signal_generation_procedure: AggregateCustodySignalGenerationProcedure::new(),
+            reception_of_aggregate_custody_signals_procedure: ReceptionOfAggregateCustodySignalsProcedure::new(),
         }
     }
 }
@@ -235,6 +244,21 @@ where
             }
         }
 
+        loop {
+            match self.aggregate_custody_signal_generation_procedure.generate(&self.management_information_base, &mut self.state, now) {
+                Ok(Some(_)) => {},
+                Ok(None) => {
+                    if self.state.pending_aggregate_custody_signals.iter().all(|pending| match pending.status {
+                        Some(status) => status.aggregate_custody_signal_generation_deadline > now.seconds,
+                        None => true,
+                    }) {
+                        break;
+                    }
+                },
+                Err(error) => return Err(BundleProtocolAgentError::ProcedureError(error)),
+            }
+        }
+
         for index in 0..self.state.stored_bundles.len() {
             let contraindicated = match &self.state.stored_bundles[index].state {
                 Some(bundle_state) => bundle_state.forwarding == Forwarding::Contraindicated,
@@ -322,7 +346,7 @@ where
             let mut index = index;
 
             loop {
-                let delivery_outcome = match self.local_bundle_delivery_procedure.deliver(&mut self.state, index) {
+                let delivery_outcome = match self.local_bundle_delivery_procedure.deliver(&self.management_information_base, &mut self.state, index) {
                     Ok(delivery_outcome) => delivery_outcome,
                     Err(ProcedureError::UnknownBundle) => return Ok(()),
                     Err(error) => return Err(error),
@@ -335,6 +359,7 @@ where
                         Err(error) => return Err(error),
                     },
                     DeliveryOutcome::CustodySignal => return self.receive_custody_signal(index, now),
+                    DeliveryOutcome::AggregateCustodySignal => return self.receive_aggregate_custody_signal(index, now),
                     _ => return Ok(()),
                 }
             }
@@ -363,6 +388,45 @@ where
             Ok(CustodyTransferFailureOutcome::Released) => Ok(()),
             Err(error) => Err(error),
         }
+    }
+
+    fn receive_aggregate_custody_signal(&mut self, index: usize, now: DelayTolerantNetworkingTime) -> Result<(), ProcedureError> {
+        let aggregate_custody_signal_outcome = match self.reception_of_aggregate_custody_signals_procedure.receive(&self.state, index) {
+            Ok(aggregate_custody_signal_outcome) => aggregate_custody_signal_outcome,
+            Err(error) => return Err(error),
+        };
+
+        let mut start = 0;
+
+        loop {
+            let subject = match self.reception_of_aggregate_custody_signals_procedure.subject(&self.state, index, start) {
+                Ok(Some(subject)) => subject,
+                Ok(None) => break,
+                Err(error) => return Err(error),
+            };
+
+            start = subject + 1;
+
+            if aggregate_custody_signal_outcome.custody_transfer_succeeded {
+                if let Err(error) = self.custody_transfer_success_procedure.succeed(&mut self.state, subject) {
+                    return Err(error);
+                }
+
+                continue;
+            }
+
+            match self.custody_transfer_failure_procedure.fail(&self.management_information_base, &mut self.state, subject, Some(aggregate_custody_signal_outcome.reason_code)) {
+                Ok(CustodyTransferFailureOutcome::Reforward) => {
+                    if let Err(error) = self.forward(subject, now) {
+                        return Err(error);
+                    }
+                },
+                Ok(CustodyTransferFailureOutcome::Released) => {},
+                Err(error) => return Err(error),
+            }
+        }
+
+        self.reception_of_aggregate_custody_signals_procedure.received(&mut self.state, index)
     }
 
     fn forward(&mut self, index: usize, now: DelayTolerantNetworkingTime) -> Result<(), ProcedureError> {
@@ -423,9 +487,19 @@ where
 
     fn transfer_custody(&mut self, index: usize, now: DelayTolerantNetworkingTime) -> Result<(), ProcedureError> {
         match self.custody_transfer_procedure.decide(&self.management_information_base, &self.state, index) {
-            Ok(true) => match self.custody_acceptance_procedure.accept(&self.management_information_base, &mut self.state, index, now) {
-                Ok(_) => Ok(()),
-                Err(error) => Err(error),
+            Ok(true) => {
+                let custody_acceptance_outcome = match self.custody_acceptance_procedure.accept(&self.management_information_base, &mut self.state, index, now) {
+                    Ok(custody_acceptance_outcome) => custody_acceptance_outcome,
+                    Err(error) => return Err(error),
+                };
+
+                if self.management_information_base.aggregate_custody_signals_enabled()
+                    && let Err(error) = self.custody_transfer_enhancement_procedure.enhance(&self.management_information_base, &mut self.state, custody_acceptance_outcome.index)
+                {
+                    return Err(error);
+                }
+
+                Ok(())
             },
             Ok(false) => Ok(()),
             Err(error) => Err(error),

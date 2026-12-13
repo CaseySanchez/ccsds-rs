@@ -17,6 +17,7 @@ use crate::protocol_data_unit::administrative_record::StatusReportReasonCode;
 use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
 use crate::protocol_data_unit::bundle::bundle::Bundle;
 use crate::protocol_data_unit::canonical_bundle_block::canonical_bundle_block::CanonicalBundleBlock;
+use crate::protocol_data_unit::custody_transfer_enhancement_block::BLOCK_TYPE_CODE_CUSTODY_TRANSFER_ENHANCEMENT_BLOCK;
 
 /// RFC 5050 - 5.6 Bundle Reception
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +55,12 @@ impl BundleReceptionProcedure {
         }
 
         let extended_class_of_service_block_type_code = management_information_base.extended_class_of_service_block_type_code();
-        let is_processable = |canonical_bundle_block: &CanonicalBundleBlock<'_>| canonical_bundle_block.is_bundle_payload_block() || canonical_bundle_block.block_type_code == extended_class_of_service_block_type_code;
+        let aggregate_custody_signals_enabled = management_information_base.aggregate_custody_signals_enabled();
+        let is_processable = |canonical_bundle_block: &CanonicalBundleBlock<'_>| {
+            canonical_bundle_block.is_bundle_payload_block()
+                || canonical_bundle_block.block_type_code == extended_class_of_service_block_type_code
+                || (aggregate_custody_signals_enabled && canonical_bundle_block.block_type_code == BLOCK_TYPE_CODE_CUSTODY_TRANSFER_ENHANCEMENT_BLOCK)
+        };
         let is_kept = |canonical_bundle_block: &CanonicalBundleBlock<'_>| {
             is_processable(canonical_bundle_block)
                 || canonical_bundle_block.block_processing_control_flags.delete_bundle_if_block_cannot_be_processed()

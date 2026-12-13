@@ -25,6 +25,7 @@ use crate::service::bundle_protocol_service::bundle_delivery_indication::BundleD
 pub enum DeliveryOutcome {
     Reassemble,
     CustodySignal,
+    AggregateCustodySignal,
     Pending,
     Deferred,
     Abandoned,
@@ -48,20 +49,23 @@ impl LocalBundleDeliveryProcedure {
     }
 
     /// RFC 5050 - 5.7 Local Bundle Delivery
-    pub fn deliver<Neighbor: Copy>(&self, state: &mut BundleProtocolAgentState<'_, Neighbor>, index: usize) -> Result<DeliveryOutcome, ProcedureError> {
-        let (fragment, custody_signal, destination) = match decode_stored_bundle(state, index) {
+    pub fn deliver<Mib: ManagementInformationBase, Neighbor: Copy>(&self, management_information_base: &Mib, state: &mut BundleProtocolAgentState<'_, Neighbor>, index: usize) -> Result<DeliveryOutcome, ProcedureError> {
+        let (fragment, record_type_code, destination) = match decode_stored_bundle(state, index) {
             Ok(bundle) => {
                 let flags = bundle.primary_bundle_block.bundle_processing_control_flags;
-                let custody_signal = flags.application_data_unit_is_an_administrative_record()
-                    && bundle
-                        .bundle_payload_block()
-                        .is_some_and(|bundle_payload_block| AdministrativeRecord::decode(bundle_payload_block.block_type_specific_data).is_ok_and(|record| record.record_type_code() == RecordTypeCode::CustodySignal));
+                let record_type_code = match bundle.bundle_payload_block() {
+                    Some(bundle_payload_block) if flags.application_data_unit_is_an_administrative_record() => match AdministrativeRecord::decode(bundle_payload_block.block_type_specific_data) {
+                        Ok(record) => Some(record.record_type_code()),
+                        Err(_) => None,
+                    },
+                    _ => None,
+                };
                 let destination = match bundle.primary_bundle_block.destination_endpoint_identifier() {
                     Ok(destination) => InterplanetaryNetworkEndpointIdentifier::from_endpoint_identifier(&destination).ok(),
                     Err(_) => None,
                 };
 
-                (flags.bundle_is_a_fragment(), custody_signal, destination)
+                (flags.bundle_is_a_fragment(), record_type_code, destination)
             },
             Err(error) => return Err(error),
         };
@@ -70,8 +74,12 @@ impl LocalBundleDeliveryProcedure {
             return Ok(DeliveryOutcome::Reassemble);
         }
 
-        if custody_signal {
+        if record_type_code == Some(RecordTypeCode::CustodySignal) {
             return Ok(DeliveryOutcome::CustodySignal);
+        }
+
+        if record_type_code == Some(RecordTypeCode::AggregateCustodySignal) && management_information_base.aggregate_custody_signals_enabled() {
+            return Ok(DeliveryOutcome::AggregateCustodySignal);
         }
 
         let registration = match destination {
@@ -233,7 +241,7 @@ mod test {
 
         let index = TestBundle::new(SINGLETON, b"data").store(&mut state, BundleState::new(None, 0)).unwrap();
 
-        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&mut state, index), Ok(DeliveryOutcome::Pending));
+        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&TestManagementInformationBase::new(3), &mut state, index), Ok(DeliveryOutcome::Pending));
         assert_eq!(state.bundle_state(index).unwrap().delivery, Delivery::Pending);
     }
 
@@ -244,7 +252,7 @@ mod test {
 
         let index = TestBundle::new(SINGLETON, b"data").store(&mut state, BundleState::new(None, 0)).unwrap();
 
-        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&mut state, index), Ok(DeliveryOutcome::Deferred));
+        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&TestManagementInformationBase::new(3), &mut state, index), Ok(DeliveryOutcome::Deferred));
         assert_eq!(stored_bundle_count(&state), 1);
     }
 
@@ -255,7 +263,7 @@ mod test {
 
         let index = TestBundle::new(SINGLETON, b"data").store(&mut state, BundleState::new(None, 0)).unwrap();
 
-        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&mut state, index), Ok(DeliveryOutcome::Abandoned));
+        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&TestManagementInformationBase::new(3), &mut state, index), Ok(DeliveryOutcome::Abandoned));
         assert_eq!(stored_bundle_count(&state), 0);
         assert_eq!(state.managed_information.abandoned_delivery.bundles, 1);
     }
@@ -265,7 +273,7 @@ mod test {
         agent_state!(state, 1);
         let index = TestBundle::new(SINGLETON, b"data").store(&mut state, BundleState::new(None, 0)).unwrap();
 
-        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&mut state, index), Ok(DeliveryOutcome::Abandoned));
+        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&TestManagementInformationBase::new(3), &mut state, index), Ok(DeliveryOutcome::Abandoned));
     }
 
     #[test]
@@ -277,7 +285,7 @@ mod test {
 
         let index = test_bundle.store(&mut state, BundleState::new(None, 0)).unwrap();
 
-        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&mut state, index), Ok(DeliveryOutcome::Reassemble));
+        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&TestManagementInformationBase::new(3), &mut state, index), Ok(DeliveryOutcome::Reassemble));
     }
 
     #[test]
@@ -290,7 +298,7 @@ mod test {
         };
         let custody_signal = generate_administrative_record(&TestManagementInformationBase::new(3), &mut state, subject, administrative_record_request, time(5)).unwrap().unwrap();
 
-        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&mut state, custody_signal), Ok(DeliveryOutcome::CustodySignal));
+        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&TestManagementInformationBase::new(3), &mut state, custody_signal), Ok(DeliveryOutcome::CustodySignal));
     }
 
     #[test]
@@ -327,6 +335,6 @@ mod test {
     fn rejects_an_unknown_bundle() {
         agent_state!(state, 1);
 
-        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&mut state, 0), Err(ProcedureError::UnknownBundle));
+        assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&TestManagementInformationBase::new(3), &mut state, 0), Err(ProcedureError::UnknownBundle));
     }
 }

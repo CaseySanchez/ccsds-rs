@@ -49,6 +49,7 @@ pub struct BundleState<Neighbor> {
     pub forwarding: Forwarding<Neighbor>,
     pub delivery: Delivery,
     pub custody_transfer_timer: Option<u64>,
+    pub custody_identifier: Option<u64>,
 }
 
 impl<Neighbor> BundleState<Neighbor> {
@@ -61,6 +62,7 @@ impl<Neighbor> BundleState<Neighbor> {
             forwarding: Forwarding::Idle,
             delivery: Delivery::Idle,
             custody_transfer_timer: None,
+            custody_identifier: None,
         }
     }
 

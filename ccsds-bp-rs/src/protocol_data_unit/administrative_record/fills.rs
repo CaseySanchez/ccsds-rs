@@ -7,6 +7,7 @@ use crate::protocol_data_unit::self_delimiting_numeric_value::self_delimiting_nu
 pub enum Fills<'a> {
     Encoded(&'a [u8]),
     Decoded(&'a [Fill]),
+    CustodyIdentifiers(&'a [u64]),
 }
 
 impl<'a> Fills<'a> {
@@ -203,6 +204,22 @@ impl Iterator for FillIterator<'_> {
 
                 fill
             },
+            Fills::CustodyIdentifiers(custody_identifiers) => {
+                let left_edge = match custody_identifiers.get(self.index) {
+                    Some(left_edge) => *left_edge,
+                    None => return None,
+                };
+
+                let mut length = 1;
+
+                while custody_identifiers.get(self.index + length as usize).is_some_and(|custody_identifier| left_edge.checked_add(length) == Some(*custody_identifier)) {
+                    length += 1;
+                }
+
+                self.index += length as usize;
+
+                Some(Fill::new(left_edge, length))
+            },
         }
     }
 }
@@ -222,6 +239,14 @@ mod test {
         assert_eq!(Fills::Decoded(&fills).encode(&mut buffer), Ok(7));
         assert_eq!(&buffer[..7], &[0x05, 0x03, 0x03, 0x01, 0x81, 0x3E, 0x02]);
         assert_eq!(Fills::decode(&buffer[..7]), Ok(Fills::Decoded(&fills)));
+    }
+
+    #[test]
+    fn groups_contiguous_custody_identifiers_into_fills() {
+        let custody_identifiers = [5, 6, 7, 10, 200, 201];
+
+        assert_eq!(Fills::CustodyIdentifiers(&custody_identifiers), Fills::Decoded(&[Fill::new(5, 3), Fill::new(10, 1), Fill::new(200, 2)]));
+        assert_eq!(Fills::CustodyIdentifiers(&custody_identifiers).encoded_length(), 7);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use crate::function::ProcedureError;
+use crate::function::aggregate_custody_signal_state::pending_aggregate_custody_signal::PendingAggregateCustodySignal;
 use crate::function::bundle_protocol_agent_state::BundleState;
 use crate::function::bundle_protocol_agent_state::Registration;
 use crate::function::bundle_protocol_agent_state::StoredBundle;
@@ -14,6 +15,8 @@ pub struct BundleProtocolAgentState<'s, Neighbor> {
     pub stored_bundles: &'s mut [StoredBundle<'s, Neighbor>],
     pub registrations: &'s mut [Option<Registration>],
     pub working_buffer: &'s mut [u8],
+    pub pending_aggregate_custody_signals: &'s mut [PendingAggregateCustodySignal<'s>],
+    pub next_custody_identifier: u64,
     pub next_local_bundle_identifier: LocalBundleIdentifier,
     pub next_reception_number: u64,
     pub last_creation_timestamp: Option<CreationTimestamp>,
@@ -27,12 +30,15 @@ impl<'s, Neighbor: Copy> BundleProtocolAgentState<'s, Neighbor> {
         stored_bundles: &'s mut [StoredBundle<'s, Neighbor>],
         registrations: &'s mut [Option<Registration>],
         working_buffer: &'s mut [u8],
+        pending_aggregate_custody_signals: &'s mut [PendingAggregateCustodySignal<'s>],
         last_up_time: DelayTolerantNetworkingTime,
     ) -> Self {
         Self {
             stored_bundles,
             registrations,
             working_buffer,
+            pending_aggregate_custody_signals,
+            next_custody_identifier: 0,
             next_local_bundle_identifier: 0,
             next_reception_number: 0,
             last_creation_timestamp: None,
@@ -43,14 +49,28 @@ impl<'s, Neighbor: Copy> BundleProtocolAgentState<'s, Neighbor> {
 
     /// RFC 5050 - 4.5.1 Primary Bundle Block
     pub fn next_creation_timestamp(&mut self, now: DelayTolerantNetworkingTime) -> CreationTimestamp {
-        let creation_timestamp = match self.last_creation_timestamp {
-            Some(last_creation_timestamp) if last_creation_timestamp.time >= now.seconds => CreationTimestamp::new(last_creation_timestamp.time, last_creation_timestamp.sequence_number.wrapping_add(1)),
-            _ => CreationTimestamp::new(now.seconds, 0),
-        };
+        let creation_timestamp = self.peek_creation_timestamp(now);
 
         self.last_creation_timestamp = Some(creation_timestamp);
 
         creation_timestamp
+    }
+
+    /// RFC 5050 - 4.5.1 Primary Bundle Block
+    pub fn peek_creation_timestamp(&self, now: DelayTolerantNetworkingTime) -> CreationTimestamp {
+        match self.last_creation_timestamp {
+            Some(last_creation_timestamp) if last_creation_timestamp.time >= now.seconds => CreationTimestamp::new(last_creation_timestamp.time, last_creation_timestamp.sequence_number.wrapping_add(1)),
+            _ => CreationTimestamp::new(now.seconds, 0),
+        }
+    }
+
+    /// CCSDS 734.2-B-1 - D3.3 Custody Transfer Enhancement Block
+    pub fn next_custody_identifier(&mut self) -> u64 {
+        let custody_identifier = self.next_custody_identifier;
+
+        self.next_custody_identifier = custody_identifier.wrapping_add(1);
+
+        custody_identifier
     }
 
     /// RFC 5050 - 5.6 Bundle Reception
@@ -140,7 +160,7 @@ mod test {
         let mut stored_bundles: [StoredBundle<u8>; 0] = [];
         let mut registrations = [];
         let mut working_buffer = [];
-        let mut state = BundleProtocolAgentState::new(&mut stored_bundles, &mut registrations, &mut working_buffer, DelayTolerantNetworkingTime::new(0, 0).unwrap());
+        let mut state = BundleProtocolAgentState::new(&mut stored_bundles, &mut registrations, &mut working_buffer, &mut [], DelayTolerantNetworkingTime::new(0, 0).unwrap());
 
         assert_eq!(state.next_creation_timestamp(DelayTolerantNetworkingTime::new(5, 0).unwrap()), CreationTimestamp::new(5, 0));
         assert_eq!(state.next_creation_timestamp(DelayTolerantNetworkingTime::new(5, 9).unwrap()), CreationTimestamp::new(5, 1));
@@ -155,7 +175,7 @@ mod test {
         let mut stored_bundles = [StoredBundle::new(&mut small), StoredBundle::new(&mut large)];
         let mut registrations = [];
         let mut working_buffer = [];
-        let mut state = BundleProtocolAgentState::<u8>::new(&mut stored_bundles, &mut registrations, &mut working_buffer, DelayTolerantNetworkingTime::new(0, 0).unwrap());
+        let mut state = BundleProtocolAgentState::<u8>::new(&mut stored_bundles, &mut registrations, &mut working_buffer, &mut [], DelayTolerantNetworkingTime::new(0, 0).unwrap());
 
         assert_eq!(state.available_storage(), 2);
         assert_eq!(state.free_stored_bundle_index(16), Ok(1));

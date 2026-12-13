@@ -19,4 +19,16 @@ pub trait ManagementInformationBase {
 
     /// RFC 5050 - 5.8 Bundle Fragmentation
     fn fragments_bundles(&self) -> bool;
+
+    /// CCSDS 734.2-B-1 - D4.2.2 Requirements
+    fn aggregate_custody_signals_enabled(&self) -> bool;
+
+    /// CCSDS 734.2-B-1 - D4.2.2 Requirements
+    fn aggregate_custody_signal_maximum_bundle_length(&self) -> usize;
+
+    /// CCSDS 734.2-B-1 - D4.2.2 Requirements
+    fn aggregate_custody_signal_maximum_aggregation_time(&self) -> u64;
+
+    /// CCSDS 734.2-B-1 - D4.2.2 Requirements
+    fn aggregate_custody_signal_lifetime(&self) -> u64;
 }
