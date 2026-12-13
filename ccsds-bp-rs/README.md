@@ -8,3 +8,4 @@ Implements the [CCSDS 734.2-B-1 Bundle Protocol Specification](https://ccsds.org
 | --- | --- |
 | [function](./src/function/) | Implements the bundle protocol agent procedures (RFC 5050 5, 6) and Compressed Bundle Header Encoding (RFC 6260 3). |
 | [protocol_data_unit](./src/protocol_data_unit/) | Implements the bundle format (RFC 5050 4), administrative records (RFC 5050 6.1), the "ipn" scheme (RFC 6260 2.1), and the ECOS, ACS, and CTEB formats (annexes C, D). |
+| [service](./src/service/) | Implements the BP service primitives (CCSDS 734.2-B-1 4) and the bundle protocol agent service provider (RFC 5050 5). |
