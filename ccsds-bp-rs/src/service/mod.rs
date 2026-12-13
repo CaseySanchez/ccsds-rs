@@ -1,8 +1,9 @@
 pub mod bundle_protocol_agent;
 pub mod bundle_protocol_service;
+pub mod convergence_layer_adapter;
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
     use core::convert::Infallible;
     use core::future::Future;
     use core::pin::pin;
@@ -10,6 +11,9 @@ mod test {
     use core::task::Poll;
     use core::task::Waker;
 
+    use ccsds_epp_rs::service::encapsulation_service::encapsulation_indication::EncapsulationIndication;
+    use ccsds_epp_rs::service::encapsulation_service::encapsulation_request::EncapsulationRequest;
+    use ccsds_epp_rs::service_data_unit::data_unit::data_unit::DataUnit;
     use ccsds_io_rs::sender::Sender;
 
     use crate::function::RouteDecision;
@@ -39,6 +43,8 @@ mod test {
     use crate::service::bundle_protocol_service::poll_request::PollRequest;
     use crate::service::bundle_protocol_service::register_request::RegisterRequest;
     use crate::service::bundle_protocol_service::send_request::SendRequest;
+    use crate::service::convergence_layer_adapter::ConvergenceLayerIndication;
+    use crate::service::convergence_layer_adapter::encapsulation_service_convergence_layer_adapter::EncapsulationServiceConvergenceLayerAdapter;
 
     const CAPACITY: usize = 8;
 
@@ -89,6 +95,46 @@ mod test {
             self.lengths[self.count] = length;
             self.count += 1;
 
+            Ok(())
+        }
+    }
+
+    struct TestEncapsulation {
+        data: [[u8; 512]; CAPACITY],
+        lengths: [usize; CAPACITY],
+        count: usize,
+    }
+
+    impl TestEncapsulation {
+        fn new() -> Self {
+            Self {
+                data: [[0; 512]; CAPACITY],
+                lengths: [0; CAPACITY],
+                count: 0,
+            }
+        }
+    }
+
+    impl<'p> Sender<EncapsulationRequest<'p, u8>> for TestEncapsulation {
+        type Error = Infallible;
+
+        async fn send(&mut self, encapsulation_request: &EncapsulationRequest<'p, u8>) -> Result<(), Self::Error> {
+            let length = encapsulation_request.data_unit.buffer.len();
+
+            self.data[self.count][..length].copy_from_slice(encapsulation_request.data_unit.buffer);
+            self.lengths[self.count] = length;
+            self.count += 1;
+
+            Ok(())
+        }
+    }
+
+    struct TestUpperLayer;
+
+    impl<'p> Sender<ConvergenceLayerIndication<'p>> for TestUpperLayer {
+        type Error = Infallible;
+
+        async fn send(&mut self, _: &ConvergenceLayerIndication<'p>) -> Result<(), Self::Error> {
             Ok(())
         }
     }
@@ -368,5 +414,54 @@ mod test {
 
         assert_eq!(stored_bundle_count(&sender.state), 0);
         assert_eq!(sender.user.count, 0);
+    }
+
+    #[test]
+    fn delivers_a_bundle_through_the_encapsulation_service_convergence_layer_adapter() {
+        const BUNDLE_PROTOCOL: u8 = 0b110;
+        const BUNDLE_PROTOCOL_EXTENSION: u8 = 0b0011;
+
+        agents!(sender, receiver, forward_to(2));
+        block_on(receiver.change_registration_state_request(&activate())).unwrap();
+
+        let mut sending_transmission_buffer = [0u8; 512];
+        let mut sending_reception_buffer = [0u8; 512];
+        let mut receiving_transmission_buffer = [0u8; 512];
+        let mut receiving_reception_buffer = [0u8; 512];
+        let mut sending_adapter = EncapsulationServiceConvergenceLayerAdapter::new(
+            BUNDLE_PROTOCOL,
+            Some(BUNDLE_PROTOCOL_EXTENSION),
+            TestEncapsulation::new(),
+            TestUpperLayer,
+            &mut sending_transmission_buffer,
+            &mut sending_reception_buffer,
+        );
+        let mut receiving_adapter = EncapsulationServiceConvergenceLayerAdapter::new(
+            BUNDLE_PROTOCOL,
+            Some(BUNDLE_PROTOCOL_EXTENSION),
+            TestEncapsulation::new(),
+            receiver,
+            &mut receiving_transmission_buffer,
+            &mut receiving_reception_buffer,
+        );
+
+        block_on(sender.send_request(&send_request(SINGLETON, 100, b"hello"))).unwrap();
+
+        let bundle_length = sender.convergence_layer.lengths[0];
+        let bundle = sender.convergence_layer.bundles[0];
+
+        block_on(sending_adapter.send(&ConvergenceLayerRequest { neighbor: 4u8, bundle: &bundle[..bundle_length] })).unwrap();
+
+        let data_length = sending_adapter.encapsulation.lengths[0];
+        let data = sending_adapter.encapsulation.data[0];
+
+        assert!(data_length < bundle_length);
+
+        let encapsulation_indication = EncapsulationIndication::new(DataUnit::new(&data[..data_length]).unwrap(), 4u8, BUNDLE_PROTOCOL, Some(BUNDLE_PROTOCOL_EXTENSION)).unwrap();
+
+        block_on(receiving_adapter.send(&encapsulation_indication)).unwrap();
+
+        assert_eq!(receiving_adapter.upper_layer.user.count, 1);
+        assert_eq!(receiving_adapter.upper_layer.user.payload(0), b"hello");
     }
 }

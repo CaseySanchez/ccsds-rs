@@ -24,7 +24,9 @@ dependencies = [
 name = "ccsds-bp-rs"
 version = "0.1.0"
 dependencies = [
+ "ccsds-epp-rs",
  "ccsds-io-rs",
+ "ccsds-ltp-rs",
 ]
 
 [[package]]

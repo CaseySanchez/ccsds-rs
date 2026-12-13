@@ -49,6 +49,7 @@ use crate::service::bundle_protocol_service::local_bundle_identifier_indication:
 use crate::service::bundle_protocol_service::poll_request::PollRequest;
 use crate::service::bundle_protocol_service::register_request::RegisterRequest;
 use crate::service::bundle_protocol_service::send_request::SendRequest;
+use crate::service::convergence_layer_adapter::ConvergenceLayerIndication;
 
 /// RFC 5050 - 5 Bundle Processing
 pub struct BundleProtocolAgent<'s, Mib, AgentClock, Route: Routing, ConvergenceLayer, User> {
@@ -583,5 +584,21 @@ where
             Ok(_) => Ok(()),
             Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
         }
+    }
+}
+
+impl<'s, 'p, Mib, AgentClock, Route, ConvergenceLayer, User, UserError, ConvergenceLayerError> Sender<ConvergenceLayerIndication<'p>> for BundleProtocolAgent<'s, Mib, AgentClock, Route, ConvergenceLayer, User>
+where
+    Mib: ManagementInformationBase,
+    AgentClock: Clock,
+    Route: Routing,
+    ConvergenceLayer: for<'q> Sender<ConvergenceLayerRequest<'q, Route::Neighbor>, Error = ConvergenceLayerError>,
+    User: Sender<LocalBundleIdentifierIndication, Error = UserError> + for<'q> Sender<BundleDeliveryIndication<'q>, Error = UserError>,
+{
+    type Error = BundleProtocolAgentError<UserError, ConvergenceLayerError>;
+
+    /// RFC 5050 - 7.2 Summary of Convergence Layer Services
+    async fn send(&mut self, convergence_layer_indication: &ConvergenceLayerIndication<'p>) -> Result<(), Self::Error> {
+        self.bundle_indication(convergence_layer_indication.bundle).await
     }
 }
