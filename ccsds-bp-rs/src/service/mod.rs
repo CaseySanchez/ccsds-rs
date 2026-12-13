@@ -1,6 +1,8 @@
 pub mod bundle_protocol_agent;
 pub mod bundle_protocol_service;
 pub mod convergence_layer_adapter;
+pub mod delay_tolerant_payload_conditioning_entity;
+pub mod delay_tolerant_payload_conditioning_service;
 
 #[cfg(test)]
 pub(crate) mod test {
@@ -17,6 +19,12 @@ pub(crate) mod test {
     use ccsds_io_rs::sender::Sender;
 
     use crate::function::RouteDecision;
+    use crate::function::delay_tolerant_payload_conditioning::test::TRANSPORT;
+    use crate::function::delay_tolerant_payload_conditioning::test::TestElisionFunction;
+    use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntity;
+    use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::test::ACKNOWLEDGMENT_TRANSMISSION_PARAMETERS;
+    use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::test::TestBundleProtocol;
+    use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::test::bundle_delivery_indication;
     use crate::function::test::CUSTODY_TRANSFER_REQUESTED;
     use crate::function::test::SINGLETON;
     use crate::function::test::TestManagementInformationBase;
@@ -463,5 +471,58 @@ pub(crate) mod test {
 
         assert_eq!(receiving_adapter.upper_layer.user.count, 1);
         assert_eq!(receiving_adapter.upper_layer.user.payload(0), b"hello");
+    }
+
+    #[test]
+    fn acknowledges_a_transport_payload_through_the_loopback() {
+        let transmission_profiles = crate::function::delay_tolerant_payload_conditioning::test::transmission_profiles();
+
+        crate::function::delay_tolerant_payload_conditioning::test::delay_tolerant_payload_conditioning_state!(sender_state);
+        crate::function::delay_tolerant_payload_conditioning::test::delay_tolerant_payload_conditioning_state!(receiver_state);
+
+        let mut sender = DelayTolerantPayloadConditioningEntity::new(
+            crate::function::delay_tolerant_payload_conditioning::test::endpoint_identifier(b"1.1"),
+            &transmission_profiles,
+            ACKNOWLEDGMENT_TRANSMISSION_PARAMETERS,
+            sender_state,
+            crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::test::TestClock { seconds: 10 },
+            TestElisionFunction { invocations: 0 },
+            TestBundleProtocol::new(),
+            crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::test::TestUser::new(),
+        );
+        let mut receiver = DelayTolerantPayloadConditioningEntity::new(
+            crate::function::delay_tolerant_payload_conditioning::test::endpoint_identifier(b"2.1"),
+            &transmission_profiles,
+            ACKNOWLEDGMENT_TRANSMISSION_PARAMETERS,
+            receiver_state,
+            crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::test::TestClock { seconds: 10 },
+            TestElisionFunction { invocations: 0 },
+            TestBundleProtocol::new(),
+            crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::test::TestUser::new(),
+        );
+
+        block_on(receiver.register_request(&crate::service::delay_tolerant_payload_conditioning_service::register_request::RegisterRequest::new(5, 7, None))).unwrap();
+        block_on(sender.send_request(&crate::service::delay_tolerant_payload_conditioning_service::send_request::SendRequest::new(b"hello", 7, crate::function::delay_tolerant_payload_conditioning::test::endpoint_identifier(b"2.1"), TRANSPORT))).unwrap();
+
+        let data_protocol_data_unit = sender.bundle_protocol.application_data_unit(0);
+
+        block_on(receiver.send(&bundle_delivery_indication(b"1.1", 10, data_protocol_data_unit))).unwrap();
+
+        assert_eq!(receiver.user.count, 1);
+        assert_eq!(receiver.user.user_applications[0], 5);
+        assert_eq!(receiver.user.item(0), b"hello");
+        assert!(sender.state.outbound_data_protocol_data_units.iter().any(|outbound| outbound.in_use));
+
+        let acknowledgment_protocol_data_unit = receiver.bundle_protocol.application_data_unit(0);
+
+        block_on(sender.send(&bundle_delivery_indication(b"2.1", 10, acknowledgment_protocol_data_unit))).unwrap();
+
+        assert!(sender.state.outbound_data_protocol_data_units.iter().all(|outbound| !outbound.in_use));
+
+        sender.clock.seconds = 100;
+
+        block_on(sender.poll()).unwrap();
+
+        assert_eq!(sender.bundle_protocol.count, 1);
     }
 }

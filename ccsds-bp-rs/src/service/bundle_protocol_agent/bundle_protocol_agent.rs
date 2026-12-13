@@ -602,3 +602,19 @@ where
         self.bundle_indication(convergence_layer_indication.bundle).await
     }
 }
+
+impl<'s, 'p, Mib, AgentClock, Route, ConvergenceLayer, User, UserError, ConvergenceLayerError> Sender<SendRequest<'p>> for BundleProtocolAgent<'s, Mib, AgentClock, Route, ConvergenceLayer, User>
+where
+    Mib: ManagementInformationBase,
+    AgentClock: Clock,
+    Route: Routing,
+    ConvergenceLayer: for<'q> Sender<ConvergenceLayerRequest<'q, Route::Neighbor>, Error = ConvergenceLayerError>,
+    User: Sender<LocalBundleIdentifierIndication, Error = UserError> + for<'q> Sender<BundleDeliveryIndication<'q>, Error = UserError>,
+{
+    type Error = BundleProtocolAgentError<UserError, ConvergenceLayerError>;
+
+    /// CCSDS 734.2-B-1 - 4.4.4 Send.request
+    async fn send(&mut self, send_request: &SendRequest<'p>) -> Result<(), Self::Error> {
+        self.send_request(send_request).await
+    }
+}

@@ -53,6 +53,7 @@ pub mod custody_transfer_enhancement_procedure;
 pub mod custody_transfer_failure_procedure;
 pub mod custody_transfer_procedure;
 pub mod custody_transfer_success_procedure;
+pub mod delay_tolerant_payload_conditioning;
 pub mod forwarding_contraindicated_procedure;
 pub mod forwarding_failed_procedure;
 pub mod managed_information;

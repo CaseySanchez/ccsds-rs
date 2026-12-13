@@ -1,6 +1,6 @@
 # function
 
-Implements the bundle protocol agent procedures (RFC 5050 5, 6), aggregate custody signals (CCSDS 734.2-B-1 annex D), and Compressed Bundle Header Encoding (RFC 6260 3).
+Implements the bundle protocol agent procedures (RFC 5050 5, 6), aggregate custody signals (CCSDS 734.2-B-1 annex D), Compressed Bundle Header Encoding (RFC 6260 3), and Delay-Tolerant Payload Conditioning (CCSDS 734.2-B-1 annex E).
 
 ## Submodules
 
@@ -25,6 +25,7 @@ Implements the bundle protocol agent procedures (RFC 5050 5, 6), aggregate custo
 | [custody_transfer_failure_procedure](./custody_transfer_failure_procedure/) | Implements custody transfer failure (RFC 5050 5.12). |
 | [custody_transfer_procedure](./custody_transfer_procedure/) | Implements the custody transfer decision (RFC 5050 5.10). |
 | [custody_transfer_success_procedure](./custody_transfer_success_procedure/) | Implements custody transfer success (RFC 5050 5.11). |
+| [delay_tolerant_payload_conditioning](./delay_tolerant_payload_conditioning/) | Implements the Delay-Tolerant Payload Conditioning procedures (CCSDS 734.2-B-1 annex E). |
 | [forwarding_contraindicated_procedure](./forwarding_contraindicated_procedure/) | Implements the response to contraindication of forwarding (RFC 5050 5.4.1). |
 | [forwarding_failed_procedure](./forwarding_failed_procedure/) | Implements the response to a declaration of forwarding failure (RFC 5050 5.4.2). |
 | [local_bundle_delivery_procedure](./local_bundle_delivery_procedure/) | Implements local bundle delivery (RFC 5050 5.7). |
