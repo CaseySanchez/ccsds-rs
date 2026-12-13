@@ -1,3 +1,5 @@
+pub mod contact_graph_routing;
+pub mod contact_graph_routing_state;
 pub mod contact_plan;
 pub mod route_computation;
 
@@ -11,4 +13,8 @@ pub enum ContactGraphRoutingError {
     RoutePoolFull,
     RouteBufferTooSmall,
     WorkspaceTooSmall,
+    BacklogPoolFull,
+    ExcludedNeighborPoolFull,
+    NeighborBufferTooSmall,
+    InvalidPriority,
 }
