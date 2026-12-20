@@ -31,6 +31,7 @@ impl CustodyTransferEnhancementProcedure {
 
         let custody_identifier = state.next_custody_identifier();
         let mut node_scheme_specific_part = [0u8; INTERPLANETARY_NETWORK_SCHEME_SPECIFIC_PART_MAXIMUM_LENGTH];
+
         let node_scheme_specific_part_length = match encode_node_scheme_specific_part(management_information_base, &mut node_scheme_specific_part) {
             Ok(node_scheme_specific_part_length) => node_scheme_specific_part_length,
             Err(error) => return Err(error),
@@ -38,6 +39,7 @@ impl CustodyTransferEnhancementProcedure {
 
         let custody_transfer_enhancement_block = CustodyTransferEnhancementBlock::new(custody_identifier, node_endpoint_identifier(&node_scheme_specific_part[..node_scheme_specific_part_length]));
         let mut custody_transfer_enhancement_block_buffer = [0u8; 64];
+
         let custody_transfer_enhancement_block_length = match custody_transfer_enhancement_block.encode(&mut custody_transfer_enhancement_block_buffer) {
             Ok(custody_transfer_enhancement_block_length) => custody_transfer_enhancement_block_length,
             Err(_) => return Err(ProcedureError::WorkingBufferTooSmall),

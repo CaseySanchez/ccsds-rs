@@ -7,7 +7,7 @@ pub use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_
 
 /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
 pub struct TruncatedTransferFramePrimaryHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TruncatedTransferFramePrimaryHeader<'a> {
@@ -18,6 +18,11 @@ impl<'a> TruncatedTransferFramePrimaryHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
@@ -110,14 +115,16 @@ impl<'a> TruncatedTransferFramePrimaryHeader<'a> {
 
 #[cfg(test)]
 mod test {
-    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::EndOfFramePrimaryHeaderFlag;
-    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::SourceOrDestinationIdentifier;
+    use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_primary_header::TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
     use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_primary_header::TruncatedTransferFramePrimaryHeaderError;
     use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_primary_header::truncated_transfer_frame_primary_header::TruncatedTransferFramePrimaryHeader;
+    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::EndOfFramePrimaryHeaderFlag;
+    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::SourceOrDestinationIdentifier;
 
     #[test]
     fn decodes_fields() {
         let buffer = [0xC1, 0x23, 0x4D, 0x75];
+
         let truncated_transfer_frame_primary_header = match TruncatedTransferFramePrimaryHeader::new(&buffer) {
             Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header,
             Err(error) => panic!("{error:?}"),
@@ -147,5 +154,17 @@ mod test {
             Ok(truncated_transfer_frame_primary_header) => assert_eq!(truncated_transfer_frame_primary_header.validate(), Err(TruncatedTransferFramePrimaryHeaderError::InvalidEndOfFramePrimaryHeaderFlag)),
             Err(error) => panic!("{error:?}"),
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let octets = match TruncatedTransferFramePrimaryHeader::new(&buffer) {
+            Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header.buffer(),
+            Err(truncated_transfer_frame_primary_header_error) => panic!("invalid truncated transfer frame primary header: {:?}", truncated_transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

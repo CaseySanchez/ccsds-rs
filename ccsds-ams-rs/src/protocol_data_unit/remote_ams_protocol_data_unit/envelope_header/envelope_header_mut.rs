@@ -1,5 +1,5 @@
-pub use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::EnvelopeHeaderError;
 pub use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ControlCode;
+pub use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::EnvelopeHeaderError;
 
 use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::CONTINUUM_NUMBER_MAXIMUM;
 use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::CONTROL_CODE_MAXIMUM;
@@ -13,7 +13,7 @@ use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::V
 
 /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
 pub struct EnvelopeHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> EnvelopeHeaderMut<'a> {
@@ -24,6 +24,16 @@ impl<'a> EnvelopeHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
@@ -308,5 +318,18 @@ mod test {
         assert_eq!(envelope_header_mut.set_control_code(ControlCode::Reserved(16)), Err(EnvelopeHeaderError::InvalidControlCode));
         assert_eq!(envelope_header_mut.set_second_reserved(0x200), Err(EnvelopeHeaderError::InvalidSecondReserved));
         assert_eq!(envelope_header_mut.set_continuum_number(0x8000), Err(EnvelopeHeaderError::InvalidContinuumNumber));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let mut buffer = [0u8; ENVELOPE_HEADER_LENGTH];
+        let expected = buffer;
+        let mut envelope_header_mut = EnvelopeHeaderMut::new(&mut buffer).unwrap();
+
+        assert_eq!(envelope_header_mut.buffer(), &expected[..]);
+
+        envelope_header_mut.buffer_mut()[0] = 0xFF;
+
+        assert_eq!(envelope_header_mut.buffer()[0], 0xFF);
     }
 }

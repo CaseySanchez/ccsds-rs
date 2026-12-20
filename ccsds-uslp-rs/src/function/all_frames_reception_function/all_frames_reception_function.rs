@@ -75,7 +75,7 @@ impl<'c> AllFramesReceptionFunction<'c> {
         };
 
         let transfer_frame_insert_zone_start = match transfer_frame_primary_header(transfer_frame) {
-            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.buffer.len(),
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.buffer().len(),
             Err(_) => return None,
         };
 
@@ -330,10 +330,12 @@ mod test {
     fn delimits_and_validates_variable_length_transfer_frames() {
         let master_channels: [MasterChannelManagedParameters<'static>; 1] = [master_channel(TransferFrameType::VariableLength, false)];
         let virtual_channels = virtual_channels();
+
         let all_frames_reception_function = match AllFramesReceptionFunction::new(physical_channel(TransferFrameType::VariableLength, 32, false), &master_channels, &virtual_channels) {
             Ok(all_frames_reception_function) => all_frames_reception_function,
             Err(all_frames_reception_function_error) => panic!("invalid all frames reception function: {:?}", all_frames_reception_function_error),
         };
+
         let first = transfer_frame([0xC1, 0x23, 0x40, 0x20, 0x00, 0x0C, 0x81, 0x00]);
         let mut corrupted = transfer_frame([0xC1, 0x23, 0x40, 0x20, 0x00, 0x0C, 0x81, 0x01]);
         let truncated = [0xC1, 0x23, 0x40, 0x41, 0xE0, 0x01];
@@ -375,6 +377,7 @@ mod test {
     fn rejects_inconsistent_transfer_frames() {
         let master_channels = [master_channel(TransferFrameType::VariableLength, false)];
         let virtual_channels = virtual_channels();
+
         let all_frames_reception_function = match AllFramesReceptionFunction::new(physical_channel(TransferFrameType::VariableLength, 32, false), &master_channels, &virtual_channels) {
             Ok(all_frames_reception_function) => all_frames_reception_function,
             Err(all_frames_reception_function_error) => panic!("invalid all frames reception function: {:?}", all_frames_reception_function_error),
@@ -394,10 +397,12 @@ mod test {
     #[test]
     fn receives_fixed_length_transfer_frames() {
         let master_channels = [master_channel(TransferFrameType::FixedLength, false)];
+
         let all_frames_reception_function = match AllFramesReceptionFunction::new(physical_channel(TransferFrameType::FixedLength, 16, true), &master_channels, &[]) {
             Ok(all_frames_reception_function) => all_frames_reception_function,
             Err(all_frames_reception_function_error) => panic!("invalid all frames reception function: {:?}", all_frames_reception_function_error),
         };
+
         let transfer_frame = [0xC1, 0x23, 0x40, 0x20, 0x00, 0x0F, 0x81, 0x05, 0xAB, 0xCD, 0xE5, 0x01, 0x02, 0x03, 0x09, 0x4A];
         let mut data = [0u8; 20];
 

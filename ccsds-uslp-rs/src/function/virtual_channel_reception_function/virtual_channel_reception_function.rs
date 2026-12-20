@@ -134,7 +134,7 @@ where
                 };
 
                 let operational_control_field_length = if transfer_frame_primary_header.operational_control_field_flag() { OPERATIONAL_CONTROL_FIELD_LENGTH } else { 0 };
-                let security_header_start = transfer_frame_primary_header.buffer.len() + self.physical_channel.transfer_frame_insert_zone_length();
+                let security_header_start = transfer_frame_primary_header.buffer().len() + self.physical_channel.transfer_frame_insert_zone_length();
                 let trailer_length = operational_control_field_length + self.physical_channel.frame_error_control_field_length();
 
                 (ServiceType::from(transfer_frame_primary_header.bypass_sequence_control_flag()), transfer_frame_primary_header.protocol_control_command_flag(), transfer_frame_primary_header.virtual_channel_frame_count(), transfer_frame_primary_header.virtual_channel_frame_count_length(), security_header_start, trailer_length)
@@ -192,7 +192,7 @@ where
                     return false;
                 }
 
-                let transfer_frame_data_zone_start = transfer_frame_data_field_header.buffer.len();
+                let transfer_frame_data_zone_start = transfer_frame_data_field_header.buffer().len();
                 let transfer_frame_data_zone_end = transfer_frame_data_field.len();
 
                 match Parameters::decode_control_command(&transfer_frame_data_field[transfer_frame_data_zone_start..transfer_frame_data_zone_end]) {
@@ -327,6 +327,7 @@ mod test {
             Ok(virtual_channel_reception_function) => virtual_channel_reception_function,
             Err(virtual_channel_reception_function_error) => panic!("invalid virtual channel reception function: {:?}", virtual_channel_reception_function_error),
         };
+
         let mut first = transfer_frame::<13>([0xC1, 0x23, 0x40, 0x20, 0x00, 0x0C, 0x81, 0x00], &[0xE0, 0x01, 0x02]);
         let mut third = transfer_frame::<13>([0xC1, 0x23, 0x40, 0x20, 0x00, 0x0C, 0x81, 0x02], &[0xE0, 0x01, 0x02]);
         let mut control_command = transfer_frame::<12>([0xC1, 0x23, 0x40, 0x20, 0x00, 0x0B, 0xC1, 0x03], &[0xE1, 0x00]);
@@ -351,6 +352,7 @@ mod test {
             Ok(virtual_channel_reception_function) => virtual_channel_reception_function,
             Err(virtual_channel_reception_function_error) => panic!("invalid virtual channel reception function: {:?}", virtual_channel_reception_function_error),
         };
+
         let mut truncated_transfer_frame = [0xC1, 0x23, 0x40, 0x41, 0xE5, 0x01];
         let expected_output = VirtualChannelReceptionOutput { service_access_point: ServiceAccessPoint::MultiplexerAccessPointDemultiplexingFunction, transfer_frame_data_field_indication: TransferFrameDataFieldIndication { global_multiplexer_access_point_identifier: global_multiplexer_access_point_identifier(SPACECRAFT_IDENTIFIER, 2, 0), transfer_frame_data_field: &[0xE5, 0x01], service_type: ServiceType::Expedited, loss_flag: false, verification_status_code: None } };
 
@@ -364,6 +366,7 @@ mod test {
             Ok(virtual_channel_reception_function) => virtual_channel_reception_function,
             Err(virtual_channel_reception_function_error) => panic!("invalid virtual channel reception function: {:?}", virtual_channel_reception_function_error),
         };
+
         let mut type_ad = transfer_frame::<13>([0xC1, 0x23, 0x40, 0x60, 0x00, 0x0C, 0x01, 0x00], &[0xE0, 0x01, 0x02]);
         let mut out_of_sequence_type_ad = transfer_frame::<13>([0xC1, 0x23, 0x40, 0x60, 0x00, 0x0C, 0x01, 0x05], &[0xE0, 0x01, 0x02]);
         let mut type_bd = transfer_frame::<13>([0xC1, 0x23, 0x40, 0x60, 0x00, 0x0C, 0x81, 0x00], &[0xE0, 0x01, 0x02]);
@@ -407,6 +410,7 @@ mod test {
             Ok(virtual_channel_reception_function) => virtual_channel_reception_function,
             Err(virtual_channel_reception_function_error) => panic!("invalid virtual channel reception function: {:?}", virtual_channel_reception_function_error),
         };
+
         let mut secured_transfer_frame = transfer_frame::<15>([0xC1, 0x23, 0x40, 0x20, 0x00, 0x0E, 0x81, 0x00], &[TOY_SECURITY_HEADER[0], TOY_SECURITY_HEADER[1], 0xE0 ^ TOY_KEY, 0x01 ^ TOY_KEY, 0x02 ^ TOY_KEY]);
 
         assert_eq!(virtual_channel_reception_function.receive(&mut secured_transfer_frame), Ok(Some(output(1, ServiceAccessPoint::VirtualChannelPacketExtractionFunction, &[0xE0, 0x01, 0x02], ServiceType::Expedited, false))));

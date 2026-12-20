@@ -93,9 +93,14 @@ impl RemoteAmsPrivateMessageTransmissionProcedure {
 
         let remote_ams_protocol_data_unit_end = ENVELOPE_HEADER_LENGTH + usize::from(length_of_content);
 
+        let remote_ams_protocol_data_unit = match RemoteAmsProtocolDataUnit::new(&buffer[..remote_ams_protocol_data_unit_end]) {
+            Ok(remote_ams_protocol_data_unit) => remote_ams_protocol_data_unit,
+            Err(_) => return Err(RemoteAmsPrivateMessageTransmissionProcedureError::InvalidLength),
+        };
+
         Ok(EnvelopedMessage {
             subject_number: pseudo_subject_number(published_continuum_number),
-            remote_ams_protocol_data_unit: RemoteAmsProtocolDataUnit { buffer: &buffer[..remote_ams_protocol_data_unit_end] },
+            remote_ams_protocol_data_unit,
         })
     }
 }

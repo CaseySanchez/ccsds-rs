@@ -63,12 +63,14 @@ impl<'a> PrimaryBundleBlock<'a> {
         let version = buffer[0];
 
         let bundle_processing_control_flags_start = VERSION_LENGTH;
+
         let (bundle_processing_control_flags, bundle_processing_control_flags_end) = match decode_value(buffer, bundle_processing_control_flags_start) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
 
         let block_length_start = bundle_processing_control_flags_end;
+
         let (block_length, block_length_end) = match decode_value(buffer, block_length_start) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
@@ -103,25 +105,30 @@ impl<'a> PrimaryBundleBlock<'a> {
         }
 
         let creation_timestamp_start = endpoint_identifier_references_end;
+
         let (creation_timestamp, creation_timestamp_length) = match CreationTimestamp::decode(&block[creation_timestamp_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(PrimaryBundleBlockError::SelfDelimitingNumericValueError(error)),
         };
+
         let creation_timestamp_end = creation_timestamp_start + creation_timestamp_length;
 
         let lifetime_start = creation_timestamp_end;
+
         let (lifetime, lifetime_end) = match decode_value(block, lifetime_start) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
 
         let dictionary_length_start = lifetime_end;
+
         let (dictionary_length, dictionary_length_end) = match decode_value(block, dictionary_length_start) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
 
         let dictionary_start = dictionary_length_end;
+
         let dictionary_end = match usize::try_from(dictionary_length) {
             Ok(dictionary_length) => match dictionary_start.checked_add(dictionary_length) {
                 Some(dictionary_end) if dictionary_end <= block_end => dictionary_end,
@@ -137,12 +144,14 @@ impl<'a> PrimaryBundleBlock<'a> {
 
         if bundle_processing_control_flags.bundle_is_a_fragment() {
             let fragment_offset_start = dictionary_end;
+
             let (decoded_fragment_offset, fragment_offset_end) = match decode_value(block, fragment_offset_start) {
                 Ok(decoded) => decoded,
                 Err(error) => return Err(error),
             };
 
             let total_application_data_unit_length_start = fragment_offset_end;
+
             let (decoded_total_application_data_unit_length, total_application_data_unit_length_end) = match decode_value(block, total_application_data_unit_length_start) {
                 Ok(decoded) => decoded,
                 Err(error) => return Err(error),
@@ -265,8 +274,8 @@ impl<'a> PrimaryBundleBlock<'a> {
             + self.custodian.encoded_length()
             + self.creation_timestamp.encoded_length()
             + SelfDelimitingNumericValue::new(self.lifetime).encoded_length()
-            + SelfDelimitingNumericValue::new(self.dictionary.buffer.len() as u64).encoded_length()
-            + self.dictionary.buffer.len();
+            + SelfDelimitingNumericValue::new(self.dictionary.buffer().len() as u64).encoded_length()
+            + self.dictionary.buffer().len();
 
         if let Some(fragment_offset) = self.fragment_offset {
             block_length += SelfDelimitingNumericValue::new(fragment_offset).encoded_length();
@@ -326,7 +335,7 @@ impl<'a> PrimaryBundleBlock<'a> {
             Err(error) => return Err(PrimaryBundleBlockError::SelfDelimitingNumericValueError(error)),
         };
 
-        for field in [self.lifetime, self.dictionary.buffer.len() as u64] {
+        for field in [self.lifetime, self.dictionary.buffer().len() as u64] {
             position = match encode_value(field, buffer, position) {
                 Ok(field_end) => field_end,
                 Err(error) => return Err(error),
@@ -334,9 +343,9 @@ impl<'a> PrimaryBundleBlock<'a> {
         }
 
         let dictionary_start = position;
-        let dictionary_end = dictionary_start + self.dictionary.buffer.len();
+        let dictionary_end = dictionary_start + self.dictionary.buffer().len();
 
-        buffer[dictionary_start..dictionary_end].copy_from_slice(self.dictionary.buffer);
+        buffer[dictionary_start..dictionary_end].copy_from_slice(self.dictionary.buffer());
         position = dictionary_end;
 
         for field in [self.fragment_offset, self.total_application_data_unit_length].into_iter().flatten() {

@@ -176,6 +176,7 @@ mod test {
             checkpoint_serial_number: None,
             report_serial_number: None,
         };
+
         let report_acknowledgment_segment = QueuedSegment::ReportAcknowledgmentSegment {
             session_identifier: SessionIdentifier::new(2, 1),
             report_serial_number: 1,

@@ -12,9 +12,9 @@ pub use crate::ccsds_day_segmented_time_code::time_specification_field::TimeSpec
 
 /// CCSDS 301.0-B-4 - 3.3.1 T-Field
 pub struct TimeSpecificationFieldMut<'a> {
-    pub buffer: &'a mut [u8],
-    pub length_of_day_segment: LengthOfDaySegment,
-    pub length_of_submillisecond_segment: LengthOfSubmillisecondSegment,
+    buffer: &'a mut [u8],
+    length_of_day_segment: LengthOfDaySegment,
+    length_of_submillisecond_segment: LengthOfSubmillisecondSegment,
 }
 
 impl<'a> TimeSpecificationFieldMut<'a> {
@@ -41,6 +41,16 @@ impl<'a> TimeSpecificationFieldMut<'a> {
             length_of_day_segment,
             length_of_submillisecond_segment,
         })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.1 T-Field
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.1 T-Field
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 301.0-B-4 - Annex A Range of Segment Counters for Segmented Time Codes
@@ -236,5 +246,22 @@ mod test {
         assert_eq!(TimeSpecificationFieldMut::new(&mut [0; 7], LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::Absent).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidLength));
         assert_eq!(TimeSpecificationFieldMut::new(&mut [0x00, 0x00, 0x05, 0x26, 0x5F, 0xE8], LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::Absent).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidMillisecondOfDay));
         assert_eq!(TimeSpecificationFieldMut::new(&mut [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE8], LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::SixteenBit).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidSubmillisecondOfMillisecond));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 6];
+
+        let mut time_specification_field = match TimeSpecificationFieldMut::new(&mut buffer, LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::Absent) {
+            Ok(time_specification_field) => time_specification_field,
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        assert_eq!(time_specification_field.buffer(), &[0u8; 6]);
+
+        time_specification_field.buffer_mut().fill(0xFF);
+
+        assert_eq!(time_specification_field.buffer(), &[0xFF; 6]);
+        assert_eq!(buffer, [0xFF; 6]);
     }
 }

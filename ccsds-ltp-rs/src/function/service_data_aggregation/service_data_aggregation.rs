@@ -19,15 +19,16 @@ impl ServiceDataAggregation {
     }
 
     /// CCSDS 734.1-B-1 - 7.2.3.4.1 Transmission Initiation
-    pub fn retain<Mib: ManagementInformationBase>(
+    pub fn retain<Mib: ManagementInformationBase, ClientServiceData: AsRef<[u8]>>(
         &self,
         management_information_base: &Mib,
         aggregation_buffers: &mut [AggregationBuffer<'_>],
-        service_data_aggregation_transmission_request: &ServiceDataAggregationTransmissionRequest<'_>,
+        service_data_aggregation_transmission_request: &ServiceDataAggregationTransmissionRequest<ClientServiceData>,
         now: Duration,
     ) -> Result<Option<usize>, ServiceDataAggregationError> {
-        let transmission_request = service_data_aggregation_transmission_request.transmission_request;
+        let transmission_request = &service_data_aggregation_transmission_request.transmission_request;
         let remote_engine_identifier = transmission_request.destination_ltp_engine_identifier;
+
         let aggregation_buffer_index = match aggregation_buffers.iter().position(|aggregation_buffer| aggregation_buffer.remote_engine_identifier == Some(remote_engine_identifier)) {
             Some(aggregation_buffer_index) => aggregation_buffer_index,
             None => match aggregation_buffers.iter().position(|aggregation_buffer| aggregation_buffer.remote_engine_identifier.is_none()) {
@@ -35,12 +36,13 @@ impl ServiceDataAggregation {
                 None => return Err(ServiceDataAggregationError::AggregationBufferPoolFull),
             },
         };
+
         let aggregation_buffer = &mut aggregation_buffers[aggregation_buffer_index];
         let client_service_identifier = SelfDelimitingNumericValue::new(transmission_request.destination_client_service_identifier);
         let client_service_identifier_start = aggregation_buffer.length;
         let client_service_identifier_end = client_service_identifier_start + client_service_identifier.encoded_length();
         let client_data_unit_start = client_service_identifier_end;
-        let client_data_unit_end = client_data_unit_start + transmission_request.client_service_data_to_send.len();
+        let client_data_unit_end = client_data_unit_start + transmission_request.client_service_data_to_send.as_ref().len();
 
         if aggregation_buffer.buffer.len() < client_data_unit_end {
             return Err(ServiceDataAggregationError::AggregationBufferFull);
@@ -50,7 +52,7 @@ impl ServiceDataAggregation {
             return Err(ServiceDataAggregationError::SelfDelimitingNumericValueError(error));
         }
 
-        aggregation_buffer.buffer[client_data_unit_start..client_data_unit_end].copy_from_slice(transmission_request.client_service_data_to_send);
+        aggregation_buffer.buffer[client_data_unit_start..client_data_unit_end].copy_from_slice(transmission_request.client_service_data_to_send.as_ref());
         aggregation_buffer.length = client_data_unit_end;
         aggregation_buffer.remote_engine_identifier = Some(remote_engine_identifier);
 
@@ -70,6 +72,18 @@ impl ServiceDataAggregation {
         let service_data_aggregation_aggregation_time = management_information_base.local_engine_configuration_information().service_data_aggregation_aggregation_time;
 
         aggregation_buffers.iter().position(|aggregation_buffer| aggregation_buffer.earliest_retention_time.is_some_and(|earliest_retention_time| now.saturating_sub(earliest_retention_time) > service_data_aggregation_aggregation_time))
+    }
+
+    /// CCSDS 734.1-B-1 - 7.2.3.4.1.3 Time Limit Reached
+    pub fn next_expiration<Mib: ManagementInformationBase>(&self, management_information_base: &Mib, aggregation_buffers: &[AggregationBuffer<'_>]) -> Option<Duration> {
+        let service_data_aggregation_aggregation_time = management_information_base.local_engine_configuration_information().service_data_aggregation_aggregation_time;
+
+        aggregation_buffers
+            .iter()
+            .filter_map(|aggregation_buffer| aggregation_buffer.earliest_retention_time)
+            .filter_map(|earliest_retention_time| earliest_retention_time.checked_add(service_data_aggregation_aggregation_time))
+            .filter_map(|time_limit| time_limit.checked_add(Duration::from_nanos(1)))
+            .min()
     }
 
     /// CCSDS 734.1-B-1 - 7.2.3.5.1 Red-Part Reception
@@ -97,7 +111,7 @@ mod test {
     use crate::service::licklider_transmission_protocol_service::transmission_request::TransmissionRequest;
     use crate::service::service_data_aggregation_service::service_data_aggregation_transmission_request::ServiceDataAggregationTransmissionRequest;
 
-    fn request(client_service_identifier: u64, remote_engine_identifier: u64, data: &[u8]) -> ServiceDataAggregationTransmissionRequest<'_> {
+    fn request(client_service_identifier: u64, remote_engine_identifier: u64, data: &[u8]) -> ServiceDataAggregationTransmissionRequest<&[u8]> {
         ServiceDataAggregationTransmissionRequest::new(TransmissionRequest::new(client_service_identifier, remote_engine_identifier, data, data.len()).unwrap()).unwrap()
     }
 
@@ -134,6 +148,24 @@ mod test {
         assert_eq!(service_data_aggregation.retain(&management_information_base, &mut aggregation_buffers, &request(1, REMOTE_ENGINE_IDENTIFIER, &[1, 0xA]), Duration::from_secs(5)), Ok(None));
         assert_eq!(service_data_aggregation.expire(&management_information_base, &aggregation_buffers, Duration::from_secs(6)), None);
         assert_eq!(service_data_aggregation.expire(&management_information_base, &aggregation_buffers, Duration::from_millis(6001)), Some(0));
+    }
+
+    #[test]
+    fn reports_the_next_expiration_after_the_time_threshold() {
+        let management_information_base = TestManagementInformationBase::new(LOCAL_ENGINE_IDENTIFIER);
+        let mut buffer_1 = [0u8; 16];
+        let mut buffer_2 = [0u8; 16];
+        let mut aggregation_buffers = [AggregationBuffer::new(&mut buffer_1), AggregationBuffer::new(&mut buffer_2)];
+        let service_data_aggregation = ServiceDataAggregation::new();
+
+        assert_eq!(service_data_aggregation.next_expiration(&management_information_base, &aggregation_buffers), None);
+        assert_eq!(service_data_aggregation.retain(&management_information_base, &mut aggregation_buffers, &request(1, REMOTE_ENGINE_IDENTIFIER, &[1, 0xA]), Duration::from_secs(5)), Ok(None));
+
+        let next_expiration = service_data_aggregation.next_expiration(&management_information_base, &aggregation_buffers);
+
+        assert_eq!(next_expiration, Some(Duration::from_secs(6) + Duration::from_nanos(1)));
+        assert_eq!(service_data_aggregation.expire(&management_information_base, &aggregation_buffers, Duration::from_secs(6)), None);
+        assert_eq!(service_data_aggregation.expire(&management_information_base, &aggregation_buffers, Duration::from_secs(6) + Duration::from_nanos(1)), Some(0));
     }
 
     #[test]

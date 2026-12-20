@@ -6,7 +6,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.8 Delivery Vector List
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeliveryVectorList<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> DeliveryVectorList<'a> {
@@ -17,6 +17,11 @@ impl<'a> DeliveryVectorList<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.8 Delivery Vector List
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.8 Delivery Vector List
@@ -67,7 +72,10 @@ impl<'a> DeliveryVectorList<'a> {
 
     /// CCSDS 735.1-B-1 - 5.1.5.8 Delivery Vector List
     pub fn delivery_vectors(&self) -> impl Iterator<Item = DeliveryVector<'a>> {
-        let mut delivery_vectors: &'a [u8] = &self.buffer[NUMBER_OF_DELIVERY_VECTORS_LENGTH..];
+        let delivery_vectors_start = NUMBER_OF_DELIVERY_VECTORS_LENGTH;
+        let delivery_vectors_end = self.buffer.len();
+
+        let mut delivery_vectors: &'a [u8] = &self.buffer[delivery_vectors_start..delivery_vectors_end];
 
         core::iter::from_fn(move || {
             let delivery_vector_length = match DeliveryVector::length(delivery_vectors) {
@@ -79,7 +87,10 @@ impl<'a> DeliveryVectorList<'a> {
                 Some((delivery_vector, remainder)) => {
                     delivery_vectors = remainder;
 
-                    Some(DeliveryVector { buffer: delivery_vector })
+                    match DeliveryVector::new(delivery_vector) {
+                        Ok(delivery_vector) => Some(delivery_vector),
+                        Err(_) => unreachable!(),
+                    }
                 },
                 None => None,
             }
@@ -102,10 +113,10 @@ impl<'a> DeliveryVectorList<'a> {
 
         for delivery_vector in delivery_vectors {
             let delivery_vector_start = length;
-            let delivery_vector_end = delivery_vector_start + delivery_vector.buffer.len();
+            let delivery_vector_end = delivery_vector_start + delivery_vector.buffer().len();
 
             match buffer.get_mut(delivery_vector_start..delivery_vector_end) {
-                Some(field) => field.copy_from_slice(delivery_vector.buffer),
+                Some(field) => field.copy_from_slice(delivery_vector.buffer()),
                 None => return Err(SupplementaryDataError::InvalidLength),
             }
 
@@ -145,5 +156,12 @@ mod test {
         assert_eq!(DeliveryVectorList::new(&[1, 0x10, 0x10]).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(DeliveryVectorList::new(b"\x01\x11ab\0").unwrap().validate(), Err(SupplementaryDataError::MissingDeliveryPointNameSeparator));
         assert_eq!(DeliveryVectorList::encode(&[DeliveryVector::new(&[0x10]).unwrap()], &mut [0u8; 1]), Err(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8];
+
+        assert_eq!(DeliveryVectorList::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

@@ -1,5 +1,5 @@
-pub use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::EnvelopeHeaderError;
 pub use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ControlCode;
+pub use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::EnvelopeHeaderError;
 
 use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ENVELOPE_HEADER_LENGTH;
 use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::FIRST_RESERVED;
@@ -9,7 +9,7 @@ use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::V
 /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnvelopeHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> EnvelopeHeader<'a> {
@@ -20,6 +20,11 @@ impl<'a> EnvelopeHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
@@ -248,5 +253,12 @@ mod test {
         let mut control_code = valid;
         control_code[0] = 0b0000_0111;
         assert_eq!(EnvelopeHeader::new(&control_code).unwrap().validate(), Err(EnvelopeHeaderError::InvalidControlCode));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; ENVELOPE_HEADER_LENGTH];
+
+        assert_eq!(EnvelopeHeader::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

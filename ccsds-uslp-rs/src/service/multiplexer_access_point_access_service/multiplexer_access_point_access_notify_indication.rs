@@ -13,6 +13,13 @@ pub struct MultiplexerAccessPointAccessNotifyIndication<Parameters: UslpSpaceDat
     pub notification_type: NotificationType,
 }
 
+impl<Parameters: UslpSpaceDataLinkProtocolParameters> MultiplexerAccessPointAccessNotifyIndication<Parameters> {
+    /// CCSDS 732.1-B-3 - 3.5.3.3 MAPA_Notify.indication
+    pub fn new(global_multiplexer_access_point_identifier: GlobalMultiplexerAccessPointIdentifier, service_data_unit_identifier: Parameters::ServiceDataUnitIdentifier, quality_of_service: QualityOfService, notification_type: NotificationType) -> Self {
+        Self { global_multiplexer_access_point_identifier, service_data_unit_identifier, quality_of_service, notification_type }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use ccsds_cop1_rs::service::transfer_notification::NotificationType;
@@ -24,7 +31,7 @@ mod test {
 
     #[test]
     fn holds_parameters() {
-        let multiplexer_access_point_access_notify_indication: MultiplexerAccessPointAccessNotifyIndication<TestParameters> = MultiplexerAccessPointAccessNotifyIndication { global_multiplexer_access_point_identifier: global_multiplexer_access_point_identifier(1, 2, 3), service_data_unit_identifier: 9, quality_of_service: QualityOfService::Expedited, notification_type: NotificationType::PositiveConfirmResponseToRequestToTransferFrameDataUnit };
+        let multiplexer_access_point_access_notify_indication = MultiplexerAccessPointAccessNotifyIndication::<TestParameters>::new(global_multiplexer_access_point_identifier(1, 2, 3), 9, QualityOfService::Expedited, NotificationType::PositiveConfirmResponseToRequestToTransferFrameDataUnit);
 
         assert_eq!(multiplexer_access_point_access_notify_indication.global_multiplexer_access_point_identifier, global_multiplexer_access_point_identifier(1, 2, 3));
         assert_eq!(multiplexer_access_point_access_notify_indication.service_data_unit_identifier, 9);

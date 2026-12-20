@@ -5,7 +5,7 @@ pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_h
 
 /// CCSDS 132.0-B-3 - 4.1.3.2 Transfer Frame Secondary Header Identification Field
 pub struct TransferFrameSecondaryHeaderIdentificationField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFrameSecondaryHeaderIdentificationField<'a> {
@@ -16,6 +16,11 @@ impl<'a> TransferFrameSecondaryHeaderIdentificationField<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.3.2 Transfer Frame Secondary Header Identification Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 132.0-B-3 - 4.1.3.2 Transfer Frame Secondary Header Identification Field
@@ -49,6 +54,7 @@ impl<'a> TransferFrameSecondaryHeaderIdentificationField<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::transfer_frame_secondary_header_identification_field::TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::transfer_frame_secondary_header_identification_field::TransferFrameSecondaryHeaderIdentificationFieldError;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::transfer_frame_secondary_header_identification_field::transfer_frame_secondary_header_identification_field::TransferFrameSecondaryHeaderIdentificationField;
 
@@ -81,5 +87,17 @@ mod test {
                 Err(_) => panic!("invalid transfer frame secondary header identification field"),
             }
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH];
+
+        let octets = match TransferFrameSecondaryHeaderIdentificationField::new(&buffer) {
+            Ok(transfer_frame_secondary_header_identification_field) => transfer_frame_secondary_header_identification_field.buffer(),
+            Err(transfer_frame_secondary_header_identification_field_error) => panic!("invalid transfer frame secondary header identification field: {:?}", transfer_frame_secondary_header_identification_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

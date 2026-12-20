@@ -2,7 +2,7 @@ pub use crate::protocol_data_unit::space_packet::packet_data_field::user_data_fi
 
 /// CCSDS 133.0-B-2 - 4.1.4.3 User Data Field
 pub struct UserDataField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> UserDataField<'a> {
@@ -13,6 +13,11 @@ impl<'a> UserDataField<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.3 User Data Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 }
 
@@ -33,5 +38,17 @@ mod test {
         let buffer: [u8; 0] = [];
 
         assert_eq!(UserDataField::new(&buffer).err(), Some(UserDataFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xDE, 0xAD];
+
+        let octets = match UserDataField::new(&buffer) {
+            Ok(user_data_field) => user_data_field.buffer(),
+            Err(user_data_field_error) => panic!("invalid user data field: {:?}", user_data_field_error),
+        };
+
+        assert_eq!(octets, &[0xDE, 0xAD]);
     }
 }

@@ -225,6 +225,7 @@ mod test {
     #[test]
     fn accepts_in_sequence_type_ad_frames() {
         let mut frame_acceptance_and_reporting_mechanism = frame_acceptance_and_reporting_mechanism();
+
         match frame_acceptance_and_reporting_mechanism.accept(&type_ad_frame(0), true) {
             Some(frame_data_unit_arrived_indication) => assert_eq!(frame_data_unit_arrived_indication.frame_data_unit, &FRAME_DATA_UNIT),
             None => panic!("frame data unit not accepted"),

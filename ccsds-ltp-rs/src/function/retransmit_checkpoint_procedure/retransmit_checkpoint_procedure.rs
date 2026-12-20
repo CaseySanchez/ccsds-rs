@@ -29,6 +29,7 @@ impl RetransmitCheckpointProcedure {
         };
 
         let checkpoint_retransmission_limit = management_information_base.local_engine_configuration_information().checkpoint_retransmission_limit;
+
         let transmission_count = match engine_state.transmission_sessions[transmission_session_index].checkpoints[checkpoint_index] {
             Some(checkpoint) => checkpoint.transmission_count,
             None => return Err(ProcedureError::UnknownSession),
@@ -68,10 +69,10 @@ mod test {
     use crate::function::EngineIndication;
     use crate::function::engine_state::QueuedSegment;
     use crate::function::retransmit_checkpoint_procedure::retransmit_checkpoint_procedure::RetransmitCheckpointProcedure;
-    use crate::function::test::client_service_data;
     use crate::function::test::INITIAL_SERIAL_NUMBER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::TestManagementInformationBase;
+    use crate::function::test::client_service_data;
     use crate::function::test::test_engine_state;
     use crate::function::test::transmission_session_state;
     use crate::function::transmission_session::Checkpoint;

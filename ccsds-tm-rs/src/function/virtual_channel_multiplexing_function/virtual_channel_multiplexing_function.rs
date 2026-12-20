@@ -146,10 +146,12 @@ mod test {
     #[test]
     fn multiplexes_transfer_frames() {
         let mut buffer = [0u8; 8];
+
         let mut virtual_channel_multiplexing_function = match VirtualChannelMultiplexingFunction::new(physical_channel(16), master_channel(None, false), Some(virtual_channel(None, false, None)), &mut buffer) {
             Ok(virtual_channel_multiplexing_function) => virtual_channel_multiplexing_function,
             Err(virtual_channel_multiplexing_function_error) => panic!("invalid virtual channel multiplexing function: {:?}", virtual_channel_multiplexing_function_error),
         };
+
         let mut transfer_frame = [0u8; 16];
 
         transfer_frame[1] = 0x10;
@@ -171,6 +173,7 @@ mod test {
     #[test]
     fn creates_only_idle_data_transfer_frame_data_fields() {
         let mut buffer = [0u8; 8];
+
         let mut virtual_channel_multiplexing_function = match VirtualChannelMultiplexingFunction::new(physical_channel(16), master_channel(None, false), Some(virtual_channel(None, false, None)), &mut buffer) {
             Ok(virtual_channel_multiplexing_function) => virtual_channel_multiplexing_function,
             Err(virtual_channel_multiplexing_function_error) => panic!("invalid virtual channel multiplexing function: {:?}", virtual_channel_multiplexing_function_error),

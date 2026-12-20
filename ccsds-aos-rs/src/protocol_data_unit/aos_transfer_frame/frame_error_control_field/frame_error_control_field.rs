@@ -4,7 +4,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::frame_error_control_field
 
 /// CCSDS 732.0-B-5 - 4.1.6 Frame Error Control Field
 pub struct FrameErrorControlField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> FrameErrorControlField<'a> {
@@ -15,6 +15,11 @@ impl<'a> FrameErrorControlField<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.6 Frame Error Control Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.6 Frame Error Control Field
@@ -30,6 +35,7 @@ impl<'a> FrameErrorControlField<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::aos_transfer_frame::frame_error_control_field::FRAME_ERROR_CONTROL_FIELD_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::frame_error_control_field::frame_error_control_field::FrameErrorControlField;
     use crate::protocol_data_unit::aos_transfer_frame::frame_error_control_field::frame_error_control_field::FrameErrorControlFieldError;
 
@@ -43,5 +49,17 @@ mod test {
         }
 
         assert!(matches!(FrameErrorControlField::new(&[0]), Err(FrameErrorControlFieldError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; FRAME_ERROR_CONTROL_FIELD_LENGTH];
+
+        let octets = match FrameErrorControlField::new(&buffer) {
+            Ok(frame_error_control_field) => frame_error_control_field.buffer(),
+            Err(frame_error_control_field_error) => panic!("invalid frame error control field: {:?}", frame_error_control_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

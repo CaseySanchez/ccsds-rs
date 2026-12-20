@@ -1,12 +1,12 @@
+use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::transfer_frame_secondary_header::TransferFrameSecondaryHeader;
 use crate::service_data_unit::frame_secondary_header_service_data_unit::FRAME_SECONDARY_HEADER_SERVICE_DATA_UNIT_MAXIMUM_LENGTH;
 use crate::service_data_unit::frame_secondary_header_service_data_unit::FRAME_SECONDARY_HEADER_SERVICE_DATA_UNIT_MINIMUM_LENGTH;
-use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::transfer_frame_secondary_header::TransferFrameSecondaryHeader;
 
 pub use crate::service_data_unit::frame_secondary_header_service_data_unit::FrameSecondaryHeaderServiceDataUnitError;
 
 /// CCSDS 132.0-B-3 - 3.2.4 Frame Secondary Header Service Data Unit (FSH_SDU)
 pub struct FrameSecondaryHeaderServiceDataUnit<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> FrameSecondaryHeaderServiceDataUnit<'a> {
@@ -20,8 +20,16 @@ impl<'a> FrameSecondaryHeaderServiceDataUnit<'a> {
     }
 
     /// CCSDS 132.0-B-3 - 3.2.4 Frame Secondary Header Service Data Unit (FSH_SDU)
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
+
+    /// CCSDS 132.0-B-3 - 3.2.4 Frame Secondary Header Service Data Unit (FSH_SDU)
     pub fn validate(&self) -> Result<(), FrameSecondaryHeaderServiceDataUnitError> {
-        let transfer_frame_secondary_header = TransferFrameSecondaryHeader { buffer: self.buffer };
+        let transfer_frame_secondary_header = match TransferFrameSecondaryHeader::new(self.buffer) {
+            Ok(transfer_frame_secondary_header) => transfer_frame_secondary_header,
+            Err(_) => unreachable!(),
+        };
 
         if let Err(transfer_frame_secondary_header_error) = transfer_frame_secondary_header.validate() {
             return Err(FrameSecondaryHeaderServiceDataUnitError::TransferFrameSecondaryHeaderError(transfer_frame_secondary_header_error));
@@ -33,9 +41,10 @@ impl<'a> FrameSecondaryHeaderServiceDataUnit<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::TransferFrameSecondaryHeaderError;
+    use crate::service_data_unit::frame_secondary_header_service_data_unit::FRAME_SECONDARY_HEADER_SERVICE_DATA_UNIT_MINIMUM_LENGTH;
     use crate::service_data_unit::frame_secondary_header_service_data_unit::FrameSecondaryHeaderServiceDataUnitError;
     use crate::service_data_unit::frame_secondary_header_service_data_unit::frame_secondary_header_service_data_unit::FrameSecondaryHeaderServiceDataUnit;
-    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::TransferFrameSecondaryHeaderError;
 
     #[test]
     fn validates_identification_field() {
@@ -61,5 +70,17 @@ mod test {
     fn rejects_invalid_length() {
         assert!(matches!(FrameSecondaryHeaderServiceDataUnit::new(&[0u8; 1]), Err(FrameSecondaryHeaderServiceDataUnitError::InvalidLength)));
         assert!(matches!(FrameSecondaryHeaderServiceDataUnit::new(&[0u8; 65]), Err(FrameSecondaryHeaderServiceDataUnitError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; FRAME_SECONDARY_HEADER_SERVICE_DATA_UNIT_MINIMUM_LENGTH];
+
+        let octets = match FrameSecondaryHeaderServiceDataUnit::new(&buffer) {
+            Ok(frame_secondary_header_service_data_unit) => frame_secondary_header_service_data_unit.buffer(),
+            Err(frame_secondary_header_service_data_unit_error) => panic!("invalid frame secondary header service data unit: {:?}", frame_secondary_header_service_data_unit_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

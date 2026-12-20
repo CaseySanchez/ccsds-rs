@@ -4,7 +4,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_he
 
 /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
 pub struct FrameHeaderErrorControl<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> FrameHeaderErrorControl<'a> {
@@ -15,6 +15,11 @@ impl<'a> FrameHeaderErrorControl<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
@@ -30,6 +35,7 @@ impl<'a> FrameHeaderErrorControl<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FRAME_HEADER_ERROR_CONTROL_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FrameHeaderErrorControlError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::frame_header_error_control::FrameHeaderErrorControl;
 
@@ -45,5 +51,17 @@ mod test {
     fn rejects_invalid_length() {
         assert!(matches!(FrameHeaderErrorControl::new(&[0u8; 1]), Err(FrameHeaderErrorControlError::InvalidLength)));
         assert!(matches!(FrameHeaderErrorControl::new(&[0u8; 3]), Err(FrameHeaderErrorControlError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; FRAME_HEADER_ERROR_CONTROL_LENGTH];
+
+        let octets = match FrameHeaderErrorControl::new(&buffer) {
+            Ok(frame_header_error_control) => frame_header_error_control.buffer(),
+            Err(frame_header_error_control_error) => panic!("invalid frame header error control: {:?}", frame_header_error_control_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

@@ -186,6 +186,27 @@ where
 
     /// CCSDS 732.1-B-3 - 4.2.7 Virtual Channel Generation Function
     pub fn output(&mut self) -> Result<Option<VirtualChannelGenerationFunctionOutput<'_, Parameters>>, GenerationError<Security>> {
+        match self.next_output() {
+            Ok(Some(GeneratedOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification))) => Ok(Some(VirtualChannelGenerationFunctionOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification))),
+            Ok(Some(GeneratedOutput::TransferFrame(generated_transfer_frame))) => Ok(Some(VirtualChannelGenerationFunctionOutput::TransferFrame { transfer_frame: self.transfer_frame(&generated_transfer_frame), service_type: generated_transfer_frame.service_type, repetitions: generated_transfer_frame.repetitions })),
+            Ok(None) => Ok(None),
+            Err(virtual_channel_generation_function_error) => Err(virtual_channel_generation_function_error),
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.2.7 Virtual Channel Generation Function
+    pub(crate) fn transfer_frame(&mut self, generated_transfer_frame: &GeneratedTransferFrame) -> &mut [u8] {
+        let transfer_frame_start = 0usize;
+        let transfer_frame_end = generated_transfer_frame.transfer_frame_end;
+
+        match generated_transfer_frame.transfer_frame_location {
+            TransferFrameLocation::FrameInitializationBuffer => &mut self.frame_initialization_buffer[transfer_frame_start..transfer_frame_end],
+            TransferFrameLocation::TransferFrameBuffer => &mut self.transfer_frame_buffer[transfer_frame_start..transfer_frame_end],
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.2.7 Virtual Channel Generation Function
+    pub(crate) fn next_output(&mut self) -> Result<Option<GeneratedOutput<Parameters>>, GenerationError<Security>> {
         let global_virtual_channel_identifier = self.global_virtual_channel_identifier();
 
         let frame_finalization = FrameFinalization {
@@ -198,10 +219,12 @@ where
 
         if let Some(frame_operation_procedure) = self.frame_operation_procedure.as_mut() {
             loop {
+                let protocol_control_command_flag;
+
                 let finalized = match frame_operation_procedure.output() {
                     Ok(Some(Output::HigherProceduresNotification(higher_procedures_notification))) => {
                         if let Some(communications_operation_procedure_notification) = communications_operation_procedure_notification(&higher_procedures_notification) {
-                            return Ok(Some(VirtualChannelGenerationFunctionOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification)));
+                            return Ok(Some(GeneratedOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification)));
                         }
 
                         continue;
@@ -214,6 +237,11 @@ where
                             (BypassFlag::TypeB, ControlCommandFlag::TypeD) => ResponseType::BdReject,
                         };
 
+                        protocol_control_command_flag = match transmit_request_for_frame.control_command_flag {
+                            ControlCommandFlag::TypeC => ProtocolControlCommandFlag::ProtocolControlInformation,
+                            ControlCommandFlag::TypeD => ProtocolControlCommandFlag::UserData,
+                        };
+
                         match frame_finalization_procedure::<Parameters, Security::Error>(&mut *self.transfer_frame_buffer, &transmit_request_for_frame, &frame_finalization, &mut self.expedited_virtual_channel_frame_count) {
                             Ok(finalized) => Ok(finalized),
                             Err(virtual_channel_generation_function_error) => Err((virtual_channel_generation_function_error, response_type)),
@@ -224,11 +252,7 @@ where
                 };
 
                 match finalized {
-                    Ok((transfer_frame_end, service_type, repetitions)) => {
-                        let transfer_frame_start = 0usize;
-
-                        return Ok(Some(VirtualChannelGenerationFunctionOutput::TransferFrame { transfer_frame: &mut self.transfer_frame_buffer[transfer_frame_start..transfer_frame_end], service_type, repetitions }));
-                    },
+                    Ok((transfer_frame_end, service_type, repetitions)) => return Ok(Some(GeneratedOutput::TransferFrame(GeneratedTransferFrame { transfer_frame_location: TransferFrameLocation::TransferFrameBuffer, transfer_frame_end, service_type, protocol_control_command_flag, repetitions }))),
                     Err((virtual_channel_generation_function_error, response_type)) => {
                         if let Err(frame_operation_procedure_error) = frame_operation_procedure.operate(&Event::Response(Response::new(global_virtual_channel_identifier, response_type))) {
                             return Err(VirtualChannelGenerationFunctionError::FrameOperationProcedureError(frame_operation_procedure_error));
@@ -256,9 +280,7 @@ where
             self.expedited_virtual_channel_frame_count = next_virtual_channel_frame_count(self.expedited_virtual_channel_frame_count, self.virtual_channel.virtual_channel_count_length_for_expedited_quality_of_service);
         }
 
-        let transfer_frame_start = 0usize;
-
-        Ok(Some(VirtualChannelGenerationFunctionOutput::TransferFrame { transfer_frame: &mut self.frame_initialization_buffer[transfer_frame_start..transfer_frame_end], service_type: ServiceType::Expedited, repetitions: None }))
+        Ok(Some(GeneratedOutput::TransferFrame(GeneratedTransferFrame { transfer_frame_location: TransferFrameLocation::FrameInitializationBuffer, transfer_frame_end, service_type: ServiceType::Expedited, protocol_control_command_flag: ProtocolControlCommandFlag::UserData, repetitions: None })))
     }
 
     /// CCSDS 732.1-B-3 - 4.2.7.3 FOP Procedure
@@ -427,6 +449,29 @@ where
     }
 }
 
+/// CCSDS 732.1-B-3 - 4.2.7 Virtual Channel Generation Function
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TransferFrameLocation {
+    FrameInitializationBuffer,
+    TransferFrameBuffer,
+}
+
+/// CCSDS 732.1-B-3 - 4.2.7 Virtual Channel Generation Function
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GeneratedTransferFrame {
+    transfer_frame_location: TransferFrameLocation,
+    transfer_frame_end: usize,
+    pub(crate) service_type: ServiceType,
+    pub(crate) protocol_control_command_flag: ProtocolControlCommandFlag,
+    pub(crate) repetitions: Option<u32>,
+}
+
+/// CCSDS 732.1-B-3 - 4.2.7 Virtual Channel Generation Function
+pub(crate) enum GeneratedOutput<Parameters: UslpSpaceDataLinkProtocolParameters> {
+    CommunicationsOperationProcedureNotification(CommunicationsOperationProcedureNotification<Parameters>),
+    TransferFrame(GeneratedTransferFrame),
+}
+
 /// CCSDS 732.1-B-3 - 4.1.2.12 Virtual Channel Frame Count
 fn set_virtual_channel_frame_count(transfer_frame_primary_header: &mut [u8], virtual_channel_frame_count: u64) -> Result<(), TransferFramePrimaryHeaderError> {
     match TransferFramePrimaryHeaderMut::new(transfer_frame_primary_header) {
@@ -482,6 +527,7 @@ fn frame_finalization_procedure<Parameters: UslpSpaceDataLinkProtocolParameters,
             let transfer_frame_data_field_header_start = transfer_frame_layout.security_header_start();
             let transfer_frame_data_field_header_end = transfer_frame_data_field_header_start + TRANSFER_FRAME_DATA_FIELD_HEADER_LENGTH_MINIMUM;
             let control_command_start = transfer_frame_data_field_header_end;
+            let control_command_end = transfer_frame_buffer.len();
 
             if control_command_start > transfer_frame_buffer.len() {
                 return Err(VirtualChannelGenerationFunctionError::TransferFrameBufferTooSmall);
@@ -489,7 +535,7 @@ fn frame_finalization_procedure<Parameters: UslpSpaceDataLinkProtocolParameters,
 
             transfer_frame_buffer.fill(0);
 
-            let control_command_length = match Parameters::encode_control_command(control_command, &mut transfer_frame_buffer[control_command_start..]) {
+            let control_command_length = match Parameters::encode_control_command(control_command, &mut transfer_frame_buffer[control_command_start..control_command_end]) {
                 Some(control_command_length) => control_command_length,
                 None => return Err(VirtualChannelGenerationFunctionError::InvalidControlCommand),
             };

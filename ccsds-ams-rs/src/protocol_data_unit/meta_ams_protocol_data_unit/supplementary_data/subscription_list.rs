@@ -1,13 +1,13 @@
 pub use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::SupplementaryDataError;
 pub use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::subscription_assertion_structure::SubscriptionAssertionStructure;
 
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::NUMBER_OF_ASSERTION_STRUCTURES_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH;
 
 /// CCSDS 735.1-B-1 - 5.1.5.12 Subscription List
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubscriptionList<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> SubscriptionList<'a> {
@@ -18,6 +18,11 @@ impl<'a> SubscriptionList<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.12 Subscription List
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.12 Subscription List
@@ -53,7 +58,13 @@ impl<'a> SubscriptionList<'a> {
 
     /// CCSDS 735.1-B-1 - 5.1.5.12 Subscription List
     pub fn subscription_assertion_structures(&self) -> impl Iterator<Item = SubscriptionAssertionStructure<'a>> {
-        self.buffer[NUMBER_OF_ASSERTION_STRUCTURES_LENGTH..].chunks_exact(SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH).map(|buffer| SubscriptionAssertionStructure { buffer })
+        let subscription_assertion_structures_start = NUMBER_OF_ASSERTION_STRUCTURES_LENGTH;
+        let subscription_assertion_structures_end = self.buffer.len();
+
+        self.buffer[subscription_assertion_structures_start..subscription_assertion_structures_end].chunks_exact(SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH).map(|subscription_assertion_structure| match SubscriptionAssertionStructure::new(subscription_assertion_structure) {
+            Ok(subscription_assertion_structure) => subscription_assertion_structure,
+            Err(_) => unreachable!(),
+        })
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.12 Subscription List
@@ -74,7 +85,7 @@ impl<'a> SubscriptionList<'a> {
         field[1] = number_of_assertion_structures as u8;
 
         for (destination, subscription_assertion_structure) in field[NUMBER_OF_ASSERTION_STRUCTURES_LENGTH..].chunks_exact_mut(SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH).zip(subscription_assertion_structures) {
-            destination.copy_from_slice(subscription_assertion_structure.buffer);
+            destination.copy_from_slice(subscription_assertion_structure.buffer());
         }
 
         Ok(length)
@@ -111,5 +122,12 @@ mod test {
         assert_eq!(SubscriptionList::new(&[0, 0, 0]).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(SubscriptionList::encode(&[], &mut [0u8; 1]), Err(SupplementaryDataError::InvalidLength));
         assert!(SubscriptionList::new(&[0, 0]).is_ok());
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; 2];
+
+        assert_eq!(SubscriptionList::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

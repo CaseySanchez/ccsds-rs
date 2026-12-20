@@ -90,8 +90,9 @@ impl<'c, 'b> PacketProcessingFunction<'c, 'b> {
 
         if self.length == 0 {
             let multiplexing_protocol_data_unit_packet_zone_start = MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+            let multiplexing_protocol_data_unit_packet_zone_end = self.buffer.len();
 
-            for (index, octet) in self.buffer[multiplexing_protocol_data_unit_packet_zone_start..].iter_mut().enumerate() {
+            for (index, octet) in self.buffer[multiplexing_protocol_data_unit_packet_zone_start..multiplexing_protocol_data_unit_packet_zone_end].iter_mut().enumerate() {
                 *octet = self.idle_pattern[index % self.idle_pattern.len()];
             }
 

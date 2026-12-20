@@ -49,9 +49,10 @@ impl CompressedBundleHeaderEncoding {
 
         let mut dictionary_buffer = [0u8; DICTIONARY_MAXIMUM_LENGTH];
         let mut scheme_specific_part_buffers = [[0u8; SCHEME_SPECIFIC_PART_MAXIMUM_LENGTH]; 4];
+
         let expected_references = match build_dictionary(&numbers, &mut scheme_specific_part_buffers, &mut dictionary_buffer) {
             Ok((expected_references, dictionary_length)) => {
-                if primary_bundle_block.dictionary.buffer != &dictionary_buffer[..dictionary_length] {
+                if primary_bundle_block.dictionary.buffer() != &dictionary_buffer[..dictionary_length] {
                     return Err(CompressedBundleHeaderEncodingError::DictionaryNotConformant);
                 }
 
@@ -79,7 +80,7 @@ impl CompressedBundleHeaderEncoding {
 
     /// RFC 6260 - 3.2 Reception
     pub fn decompress<'a>(&self, primary_bundle_block: &PrimaryBundleBlock<'_>, dictionary_buffer: &'a mut [u8]) -> Result<PrimaryBundleBlock<'a>, CompressedBundleHeaderEncodingError> {
-        if !primary_bundle_block.dictionary.buffer.is_empty() {
+        if !primary_bundle_block.dictionary.buffer().is_empty() {
             return Err(CompressedBundleHeaderEncodingError::DictionaryPresent);
         }
 
@@ -148,7 +149,7 @@ fn build_dictionary(
         };
     }
 
-    Ok((references, dictionary.length))
+    Ok((references, dictionary.buffer().len()))
 }
 
 #[cfg(test)]
@@ -188,7 +189,7 @@ mod test {
         assert_eq!(compressed.source, EndpointIdentifierReference::new(2, 1));
         assert_eq!(compressed.report_to, EndpointIdentifierReference::new(2, 1));
         assert_eq!(compressed.custodian, EndpointIdentifierReference::new(0, 0));
-        assert!(compressed.dictionary.buffer.is_empty());
+        assert!(compressed.dictionary.buffer().is_empty());
 
         let mut dictionary_buffer = [0u8; DICTIONARY_MAXIMUM_LENGTH];
 
@@ -219,7 +220,7 @@ mod test {
         let mut dictionary_buffer = [0u8; DICTIONARY_MAXIMUM_LENGTH];
         let decompressed = CompressedBundleHeaderEncoding::new().decompress(&compressed, &mut dictionary_buffer).unwrap();
 
-        assert_eq!(decompressed.dictionary.buffer, b"ipn\x009.37\x00dtn\x00none\x00");
+        assert_eq!(decompressed.dictionary.buffer(), b"ipn\x009.37\x00dtn\x00none\x00");
         assert!(decompressed.source_endpoint_identifier().unwrap().is_null());
     }
 

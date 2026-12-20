@@ -68,6 +68,7 @@ mod test {
     #[test]
     fn encodes_frame_error_control_field() {
         let mut buffer = [0u8; 8];
+
         let mut all_frames_generation_function = match AllFramesGenerationFunction::new(physical_channel(8), &mut buffer) {
             Ok(all_frames_generation_function) => all_frames_generation_function,
             Err(all_frames_generation_function_error) => panic!("invalid all frames generation function: {:?}", all_frames_generation_function_error),
@@ -80,6 +81,7 @@ mod test {
     #[test]
     fn omits_frame_error_control_field() {
         let mut buffer = [0u8; 8];
+
         let mut all_frames_generation_function = match AllFramesGenerationFunction::new(PhysicalChannelManagedParameters { presence_of_frame_error_control: false, ..physical_channel(8) }, &mut buffer) {
             Ok(all_frames_generation_function) => all_frames_generation_function,
             Err(all_frames_generation_function_error) => panic!("invalid all frames generation function: {:?}", all_frames_generation_function_error),

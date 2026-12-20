@@ -13,7 +13,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_da
 
 /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
 pub struct MetaAmsProtocolDataUnitHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> MetaAmsProtocolDataUnitHeaderMut<'a> {
@@ -24,6 +24,16 @@ impl<'a> MetaAmsProtocolDataUnitHeaderMut<'a> {
             Ok(_) => Err(MetaAmsProtocolDataUnitHeaderError::InvalidLength),
             Err(meta_ams_protocol_data_unit_header_error) => Err(meta_ams_protocol_data_unit_header_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
@@ -140,7 +150,10 @@ impl<'a> MetaAmsProtocolDataUnitHeaderMut<'a> {
 
     /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
     pub fn time_tag(&self) -> Result<CcsdsUnsegmentedTimeCode<'_>, MetaAmsProtocolDataUnitHeaderError> {
-        match CcsdsUnsegmentedTimeCode::new(&self.buffer[TIME_TAG_START..]) {
+        let time_tag_start = TIME_TAG_START;
+        let time_tag_end = self.buffer.len();
+
+        match CcsdsUnsegmentedTimeCode::new(&self.buffer[time_tag_start..time_tag_end]) {
             Ok(time_tag) => Ok(time_tag),
             Err(ccsds_unsegmented_time_code_error) => Err(MetaAmsProtocolDataUnitHeaderError::CcsdsUnsegmentedTimeCodeError(ccsds_unsegmented_time_code_error)),
         }
@@ -148,7 +161,10 @@ impl<'a> MetaAmsProtocolDataUnitHeaderMut<'a> {
 
     /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
     pub fn time_tag_mut(&mut self) -> Result<CcsdsUnsegmentedTimeCodeMut<'_>, MetaAmsProtocolDataUnitHeaderError> {
-        match CcsdsUnsegmentedTimeCodeMut::new(&mut self.buffer[TIME_TAG_START..]) {
+        let time_tag_start = TIME_TAG_START;
+        let time_tag_end = self.buffer.len();
+
+        match CcsdsUnsegmentedTimeCodeMut::new(&mut self.buffer[time_tag_start..time_tag_end]) {
             Ok(time_tag) => Ok(time_tag),
             Err(ccsds_unsegmented_time_code_error) => Err(MetaAmsProtocolDataUnitHeaderError::CcsdsUnsegmentedTimeCodeError(ccsds_unsegmented_time_code_error)),
         }
@@ -273,9 +289,9 @@ mod test {
         let mut buffer = HEADER;
         let mut meta_ams_protocol_data_unit_header_mut = MetaAmsProtocolDataUnitHeaderMut::new(&mut buffer).unwrap();
 
-        meta_ams_protocol_data_unit_header_mut.time_tag_mut().unwrap().time_specification_field.set_basic_time_unit(7).unwrap();
+        meta_ams_protocol_data_unit_header_mut.time_tag_mut().unwrap().time_specification_field_mut().set_basic_time_unit(7).unwrap();
 
-        assert_eq!(meta_ams_protocol_data_unit_header_mut.time_tag().unwrap().time_specification_field.basic_time_unit(), 7);
+        assert_eq!(meta_ams_protocol_data_unit_header_mut.time_tag().unwrap().time_specification_field().basic_time_unit(), 7);
     }
 
     #[test]
@@ -283,5 +299,18 @@ mod test {
         let mut buffer = [0u8; 15];
 
         assert_eq!(MetaAmsProtocolDataUnitHeaderMut::new(&mut buffer).err(), Some(MetaAmsProtocolDataUnitHeaderError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let mut buffer = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0b0001_1101, 0, 0, 0, 0, 0];
+        let expected = buffer;
+        let mut meta_ams_protocol_data_unit_header_mut = MetaAmsProtocolDataUnitHeaderMut::new(&mut buffer).unwrap();
+
+        assert_eq!(meta_ams_protocol_data_unit_header_mut.buffer(), &expected[..]);
+
+        meta_ams_protocol_data_unit_header_mut.buffer_mut()[0] = 0xFF;
+
+        assert_eq!(meta_ams_protocol_data_unit_header_mut.buffer()[0], 0xFF);
     }
 }

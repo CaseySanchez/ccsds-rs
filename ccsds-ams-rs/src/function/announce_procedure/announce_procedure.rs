@@ -25,7 +25,7 @@ impl AnnounceProcedure {
     }
 
     /// CCSDS 735.1-B-1 - 4.3.7 Announce
-    pub fn announce<'s, ManagementInformationBase: ModuleManagementInformationBase, Address>(&self, management_information_base: &'s ManagementInformationBase, module_state: &'s ModuleState<'_, Address>, announce_request: &AnnounceRequest<'_>) -> Result<Announcement<impl Iterator<Item = Destination> + 's>, FaultExpression> {
+    pub fn announce<'s, ManagementInformationBase: ModuleManagementInformationBase, Address, ApplicationData: AsRef<[u8]>>(&self, management_information_base: &'s ManagementInformationBase, module_state: &'s ModuleState<'_, Address>, announce_request: &AnnounceRequest<ApplicationData>) -> Result<Announcement<impl Iterator<Item = Destination> + 's>, FaultExpression> {
         let continuum_number = announce_request.continuum_number;
         let unit_number = announce_request.unit_number;
         let role_number = announce_request.role_number;
@@ -86,20 +86,20 @@ mod test {
         let mut noted_invitations = [Some(noted_assertion(2, 0)), Some(noted_assertion(3, 0))];
         let module_state = ModuleState::new(0, 1, 3, &mut noted_modules, &mut [], &mut noted_invitations, &mut []);
 
-        let announce_request = AnnounceRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 3, 5, None, None, 0, None, None).unwrap();
+        let announce_request = AnnounceRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 3, 5, None, None, 0, None::<&[u8]>, None).unwrap();
         let mut announcement = AnnounceProcedure::new().announce(&TestManagementInformationBase, &module_state, &announce_request).unwrap();
 
         assert!(!announcement.remote_ams);
         assert_eq!(announcement.destinations.next(), Some(Destination { noted_module_index: 0, delivery_vector_number: 1, priority: 4, flow_label: 6 }));
         assert_eq!(announcement.destinations.next(), None);
 
-        let announce_request = AnnounceRequest::new(0, 0, 0, 5, None, None, 0, None, None).unwrap();
+        let announce_request = AnnounceRequest::new(0, 0, 0, 5, None, None, 0, None::<&[u8]>, None).unwrap();
         let announcement = AnnounceProcedure::new().announce(&TestManagementInformationBase, &module_state, &announce_request).unwrap();
 
         assert!(announcement.remote_ams);
         assert_eq!(announcement.destinations.count(), 2);
 
-        let announce_request = AnnounceRequest::new(2, 0, 0, 5, None, None, 0, None, None).unwrap();
+        let announce_request = AnnounceRequest::new(2, 0, 0, 5, None, None, 0, None::<&[u8]>, None).unwrap();
         let announcement = AnnounceProcedure::new().announce(&TestManagementInformationBase, &module_state, &announce_request).unwrap();
 
         assert!(announcement.remote_ams);
@@ -109,7 +109,7 @@ mod test {
     #[test]
     fn enforces_authorization() {
         let module_state = ModuleState::<u32>::new(0, 1, 3, &mut [], &mut [], &mut [], &mut []);
-        let announce_request = AnnounceRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 0, RESTRICTED_SUBJECT_NUMBER, None, None, 0, None, None).unwrap();
+        let announce_request = AnnounceRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 0, RESTRICTED_SUBJECT_NUMBER, None, None, 0, None::<&[u8]>, None).unwrap();
 
         assert!(matches!(AnnounceProcedure::new().announce(&TestManagementInformationBase, &module_state, &announce_request), Err(FaultExpression::NotAuthorizedSender)));
     }

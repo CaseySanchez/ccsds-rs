@@ -9,7 +9,7 @@ pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_hea
 
 /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
 pub struct TransferFramePrimaryHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFramePrimaryHeader<'a> {
@@ -20,6 +20,11 @@ impl<'a> TransferFramePrimaryHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
@@ -123,6 +128,7 @@ impl<'a> TransferFramePrimaryHeader<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header::BypassFlag;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header::ControlCommandFlag;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header::TransferFramePrimaryHeader;
@@ -173,5 +179,17 @@ mod test {
 
             assert_eq!(transfer_frame_primary_header.validate(), expected);
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let octets = match TransferFramePrimaryHeader::new(&buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.buffer(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

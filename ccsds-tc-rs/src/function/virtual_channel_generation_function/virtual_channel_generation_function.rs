@@ -164,7 +164,7 @@ where
                 let frame_data_unit_request = FrameDataUnitRequest {
                     global_virtual_channel_identifier: virtual_channel_access_request.global_virtual_channel_identifier,
                     segment_header: None,
-                    user_data: virtual_channel_access_request.virtual_channel_access_service_data_unit.buffer,
+                    user_data: virtual_channel_access_request.virtual_channel_access_service_data_unit,
                     service_type: virtual_channel_access_request.service_type,
                     service_data_unit_identifier: Some(virtual_channel_access_request.service_data_unit_identifier),
                 };
@@ -191,13 +191,34 @@ where
 
     /// CCSDS 232.0-B-4 - 4.3.5 Virtual Channel Generation Function
     pub fn output(&mut self) -> Result<Option<VirtualChannelGenerationFunctionOutput<'_, Parameters>>, GenerationError<Security>> {
+        match self.next_output() {
+            Ok(Some(GeneratedOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification))) => Ok(Some(VirtualChannelGenerationFunctionOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification))),
+            Ok(Some(GeneratedOutput::TransferFrame(generated_transfer_frame))) => Ok(Some(VirtualChannelGenerationFunctionOutput::TransferFrame { transfer_frame: self.transfer_frame(&generated_transfer_frame), transfer_frame_type: generated_transfer_frame.transfer_frame_type, repetitions: generated_transfer_frame.repetitions })),
+            Ok(None) => Ok(None),
+            Err(virtual_channel_generation_function_error) => Err(virtual_channel_generation_function_error),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.3.5 Virtual Channel Generation Function
+    pub(crate) fn transfer_frame(&mut self, generated_transfer_frame: &GeneratedTransferFrame) -> &mut [u8] {
+        let transfer_frame_start = 0usize;
+        let transfer_frame_end = generated_transfer_frame.transfer_frame_end;
+
+        match generated_transfer_frame.transfer_frame_location {
+            TransferFrameLocation::FrameInitializationBuffer => &mut self.frame_initialization_buffer[transfer_frame_start..transfer_frame_end],
+            TransferFrameLocation::TransferFrameBuffer => &mut self.transfer_frame_buffer[transfer_frame_start..transfer_frame_end],
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.3.5 Virtual Channel Generation Function
+    pub(crate) fn next_output(&mut self) -> Result<Option<GeneratedOutput<Parameters>>, GenerationError<Security>> {
         let maximum_transfer_frame_length = self.maximum_transfer_frame_length();
 
         loop {
             let transfer_frame = match self.frame_operation_procedure.output() {
                 Ok(Some(Output::HigherProceduresNotification(higher_procedures_notification))) => {
                     if let Some(communications_operation_procedure_notification) = communications_operation_procedure_notification(&higher_procedures_notification) {
-                        return Ok(Some(VirtualChannelGenerationFunctionOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification)));
+                        return Ok(Some(GeneratedOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification)));
                     }
 
                     continue;
@@ -228,9 +249,7 @@ where
                         TransferFrameType::TypeBD => None,
                     };
 
-                    let transfer_frame_start = 0usize;
-
-                    return Ok(Some(VirtualChannelGenerationFunctionOutput::TransferFrame { transfer_frame: &mut self.transfer_frame_buffer[transfer_frame_start..transfer_frame_end], transfer_frame_type, repetitions }));
+                    return Ok(Some(GeneratedOutput::TransferFrame(GeneratedTransferFrame { transfer_frame_location: TransferFrameLocation::TransferFrameBuffer, transfer_frame_end, transfer_frame_type, repetitions })));
                 },
                 Err((virtual_channel_generation_function_error, transfer_frame_type)) => {
                     let response_type = match transfer_frame_type {
@@ -249,11 +268,7 @@ where
         }
 
         match self.type_bd_frame_end.take() {
-            Some(transfer_frame_end) => {
-                let transfer_frame_start = 0usize;
-
-                Ok(Some(VirtualChannelGenerationFunctionOutput::TransferFrame { transfer_frame: &mut self.frame_initialization_buffer[transfer_frame_start..transfer_frame_end], transfer_frame_type: TransferFrameType::TypeBD, repetitions: None }))
-            },
+            Some(transfer_frame_end) => Ok(Some(GeneratedOutput::TransferFrame(GeneratedTransferFrame { transfer_frame_location: TransferFrameLocation::FrameInitializationBuffer, transfer_frame_end, transfer_frame_type: TransferFrameType::TypeBD, repetitions: None }))),
             None => Ok(None),
         }
     }
@@ -416,6 +431,28 @@ where
 
         Ok((segment_header_start, security_trailer_end, transfer_frame_end))
     }
+}
+
+/// CCSDS 232.0-B-4 - 4.3.5 Virtual Channel Generation Function
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TransferFrameLocation {
+    FrameInitializationBuffer,
+    TransferFrameBuffer,
+}
+
+/// CCSDS 232.0-B-4 - 4.3.5 Virtual Channel Generation Function
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GeneratedTransferFrame {
+    transfer_frame_location: TransferFrameLocation,
+    transfer_frame_end: usize,
+    pub(crate) transfer_frame_type: TransferFrameType,
+    pub(crate) repetitions: Option<u32>,
+}
+
+/// CCSDS 232.0-B-4 - 4.3.5 Virtual Channel Generation Function
+pub(crate) enum GeneratedOutput<Parameters: TcSpaceDataLinkProtocolParameters> {
+    CommunicationsOperationProcedureNotification(CommunicationsOperationProcedureNotification<Parameters>),
+    TransferFrame(GeneratedTransferFrame),
 }
 
 /// CCSDS 232.0-B-4 - 4.3.5.4 The Frame Finalization Procedure
@@ -585,7 +622,6 @@ mod test {
     use crate::service::test::TestParameters;
     use crate::service::test::global_virtual_channel_identifier;
     use crate::service::virtual_channel_access_service::virtual_channel_access_request::VirtualChannelAccessRequest;
-    use crate::service_data_unit::virtual_channel_access_service_data_unit::virtual_channel_access_service_data_unit::VirtualChannelAccessServiceDataUnit;
 
     const CAPTURED_LENGTH: usize = 64;
     const GENERATED_COUNT: usize = 8;
@@ -622,9 +658,9 @@ mod test {
         }
     }
 
-    fn virtual_channel_access_request(virtual_channel_identifier: u8, data: &[u8], service_type: ServiceType) -> VirtualChannelAccessRequest<'_, TestParameters> {
+    fn virtual_channel_access_request(virtual_channel_identifier: u8, data: &[u8], service_type: ServiceType) -> VirtualChannelAccessRequest<&'_ [u8], TestParameters> {
         VirtualChannelAccessRequest {
-            virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(data),
+            virtual_channel_access_service_data_unit: data,
             global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, virtual_channel_identifier),
             service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER,
             service_type,
@@ -723,11 +759,11 @@ mod test {
         };
 
         assert_eq!(tc_transfer_frame.validate(), Ok(()));
-        assert_eq!(tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type(), Ok(transfer_frame_type));
-        assert_eq!(tc_transfer_frame.transfer_frame_primary_header.spacecraft_identifier(), SPACECRAFT_IDENTIFIER);
-        assert_eq!(tc_transfer_frame.transfer_frame_primary_header.virtual_channel_identifier(), virtual_channel_identifier);
-        assert_eq!(tc_transfer_frame.transfer_frame_primary_header.frame_sequence_number(), frame_sequence_number);
-        assert_eq!(tc_transfer_frame.transfer_frame_data_field.buffer, transfer_frame_data_field);
+        assert_eq!(tc_transfer_frame.transfer_frame_primary_header().transfer_frame_type(), Ok(transfer_frame_type));
+        assert_eq!(tc_transfer_frame.transfer_frame_primary_header().spacecraft_identifier(), SPACECRAFT_IDENTIFIER);
+        assert_eq!(tc_transfer_frame.transfer_frame_primary_header().virtual_channel_identifier(), virtual_channel_identifier);
+        assert_eq!(tc_transfer_frame.transfer_frame_primary_header().frame_sequence_number(), frame_sequence_number);
+        assert_eq!(tc_transfer_frame.transfer_frame_data_field().buffer(), transfer_frame_data_field);
     }
 
     #[test]
@@ -771,7 +807,7 @@ mod test {
 
         let mut virtual_channel_generation_function = virtual_channel_generation(virtual_channel(4, virtual_channel_access()), &[], frame_operation_procedure, &mut buffer);
 
-        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(&virtual_channel_access_request)), Ok(()));
+        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(virtual_channel_access_request)), Ok(()));
 
         let generated = drain(&mut virtual_channel_generation_function);
         let mut transfer_frames = transfer_frames(&generated);
@@ -807,7 +843,7 @@ mod test {
 
         let mut virtual_channel_generation_function = virtual_channel_generation(virtual_channel(4, virtual_channel_access()), &[], frame_operation_procedure, &mut buffer);
 
-        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(&virtual_channel_access_request)), Ok(()));
+        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(virtual_channel_access_request)), Ok(()));
 
         let generated = drain(&mut virtual_channel_generation_function);
         let mut transfer_frames = transfer_frames(&generated);
@@ -907,7 +943,7 @@ mod test {
 
         let mut virtual_channel_generation_function = virtual_channel_generation(virtual_channel(1, segmented()), &multiplexer_access_point_channels, frame_operation_procedure, &mut buffer);
 
-        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(&virtual_channel_access_request)), Err(VirtualChannelGenerationFunctionError::UnmanagedServiceAccessPoint));
+        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(virtual_channel_access_request)), Err(VirtualChannelGenerationFunctionError::UnmanagedServiceAccessPoint));
         assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::FrameDataUnitRequest(frame_data_unit_request(2, Some(5), &data))), Err(VirtualChannelGenerationFunctionError::UnmanagedServiceAccessPoint));
         assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::FrameDataUnitRequest(frame_data_unit_request(1, None, &data))), Err(VirtualChannelGenerationFunctionError::InvalidFrameDataUnit));
         assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::FrameDataUnitRequest(frame_data_unit_request(1, Some(7), &data))), Err(VirtualChannelGenerationFunctionError::UnmanagedServiceAccessPoint));
@@ -949,7 +985,7 @@ mod test {
 
         let mut virtual_channel_generation_function = virtual_channel_generation(virtual_channel(4, virtual_channel_access()), &[], frame_operation_procedure, &mut buffer);
 
-        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(&virtual_channel_access_request)), Ok(()));
+        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(virtual_channel_access_request)), Ok(()));
 
         drain(&mut virtual_channel_generation_function);
 
@@ -976,7 +1012,7 @@ mod test {
 
         let mut virtual_channel_generation_function = virtual_channel_generation(virtual_channel(4, virtual_channel_access()), &[], frame_operation_procedure, &mut buffer);
 
-        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(&virtual_channel_access_request)), Ok(()));
+        assert_eq!(virtual_channel_generation_function.generate(&VirtualChannelGenerationFunctionInput::VirtualChannelAccessRequest(virtual_channel_access_request)), Ok(()));
 
         drain(&mut virtual_channel_generation_function);
 

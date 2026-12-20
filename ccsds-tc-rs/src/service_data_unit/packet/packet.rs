@@ -1,12 +1,17 @@
 /// CCSDS 232.0-B-4 - 3.2.2 Packet
 pub struct Packet<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> Packet<'a> {
     /// CCSDS 232.0-B-4 - 3.2.2 Packet
     pub fn new(buffer: &'a [u8]) -> Self {
         Self { buffer }
+    }
+
+    /// CCSDS 232.0-B-4 - 3.2.2 Packet
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 }
 
@@ -19,5 +24,14 @@ mod test {
         let buffer = [0xDE, 0xAD];
 
         assert_eq!(Packet::new(&buffer).buffer, &[0xDE, 0xAD]);
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 2];
+
+        let octets = Packet::new(&buffer).buffer();
+
+        assert_eq!(octets, &buffer);
     }
 }

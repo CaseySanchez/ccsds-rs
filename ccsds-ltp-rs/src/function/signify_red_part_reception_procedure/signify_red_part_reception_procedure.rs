@@ -18,6 +18,7 @@ impl SignifyRedPartReceptionProcedure {
     pub fn signify<Address: Copy>(&self, engine_state: &mut EngineState<'_, Address>, reception_session_index: usize, outbox: &mut IndicationOutbox<'_>) -> Result<(), ProcedureError> {
         let reception_session = &mut engine_state.reception_sessions[reception_session_index];
         let red_part_received = reception_session.is_red_part_received();
+
         let state = match reception_session.state.as_mut() {
             Some(state) => state,
             None => return Err(ProcedureError::UnknownSession),

@@ -4,7 +4,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field
 
 /// CCSDS 732.0-B-5 - 4.1.4.2 Multiplexing Protocol Data Unit
 pub struct MultiplexingProtocolDataUnitHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> MultiplexingProtocolDataUnitHeader<'a> {
@@ -15,6 +15,11 @@ impl<'a> MultiplexingProtocolDataUnitHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.2 Multiplexing Protocol Data Unit
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.2.2 First Header Pointer
@@ -31,6 +36,7 @@ impl<'a> MultiplexingProtocolDataUnitHeader<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::multiplexing_protocol_data_unit::multiplexing_protocol_data_unit_header::FIRST_HEADER_POINTER_NO_PACKET_START;
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::multiplexing_protocol_data_unit::multiplexing_protocol_data_unit_header::MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::multiplexing_protocol_data_unit::multiplexing_protocol_data_unit_header::MultiplexingProtocolDataUnitHeaderError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::multiplexing_protocol_data_unit::multiplexing_protocol_data_unit_header::multiplexing_protocol_data_unit_header::MultiplexingProtocolDataUnitHeader;
 
@@ -47,5 +53,17 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(MultiplexingProtocolDataUnitHeader::new(&[0u8; 1]), Err(MultiplexingProtocolDataUnitHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let octets = match MultiplexingProtocolDataUnitHeader::new(&buffer) {
+            Ok(multiplexing_protocol_data_unit_header) => multiplexing_protocol_data_unit_header.buffer(),
+            Err(multiplexing_protocol_data_unit_header_error) => panic!("invalid multiplexing protocol data unit header: {:?}", multiplexing_protocol_data_unit_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

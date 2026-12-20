@@ -8,6 +8,7 @@ pub mod communications_operation_procedure_management_service;
 pub mod sending_end;
 pub mod receiving_end;
 
+use crate::protocol_data_unit::tc_transfer_frame::TcTransferFrameError;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::MULTIPLEXER_ACCESS_POINT_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::BypassFlag;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::SPACECRAFT_IDENTIFIER_MAXIMUM;
@@ -21,6 +22,7 @@ pub enum ServiceError {
     InvalidSpacecraftIdentifier,
     InvalidVirtualChannelIdentifier,
     InvalidMultiplexerAccessPointIdentifier,
+    TcTransferFrameError(TcTransferFrameError),
 }
 
 /// CCSDS 232.0-B-4 - 3.1 Overview
@@ -140,13 +142,15 @@ pub use ccsds_sdls_rs::function::process_security_function::VerificationStatusCo
 
 #[cfg(test)]
 pub(crate) mod test {
-    use core::convert::Infallible;
-
+    use ccsds_cop1_rs::function::Timer;
+    use ccsds_cop1_rs::service::CommunicationsOperationProcedureParameters;
     use ccsds_cop1_rs::service::directive_notification::NotificationType as DirectiveNotificationType;
     use ccsds_cop1_rs::service::directive_request::DirectiveType;
-    use ccsds_io_rs::sender::Sender;
 
+    use crate::function::ApplySecurity;
     use crate::function::ChannelCodingRequest;
+    use crate::function::PacketLengthField;
+    use crate::function::ProcessSecurity;
     use crate::function::managed_parameters::Blocking;
     use crate::function::managed_parameters::MultiplexerAccessPointChannelManagedParameters;
     use crate::function::managed_parameters::MultiplexerAccessPointDataFieldContent;
@@ -159,12 +163,10 @@ pub(crate) mod test {
     use crate::function::managed_parameters::test::multiplexer_access_point_channel;
     use crate::function::managed_parameters::test::virtual_channel;
     use crate::function::test::SPACE_DATA_LINK_SECURITY;
-    use crate::function::test::block_on;
     use crate::function::test::space_packet;
     use crate::function::test::transfer_frame;
     use crate::function::virtual_channel_generation_function::CommunicationsOperationProcedureNotification;
     use crate::protocol_data_unit::tc_transfer_frame::frame_error_control_field::FRAME_ERROR_CONTROL_FIELD_LENGTH;
-    use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrame;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::BypassFlag;
     use crate::service::GlobalMultiplexerAccessPointIdentifier;
     use crate::service::GlobalVirtualChannelIdentifier;
@@ -175,21 +177,18 @@ pub(crate) mod test {
     use crate::service::TcSpaceDataLinkProtocolParameters;
     use crate::service::communications_operation_procedure_management_service::directive_notify_indication::DirectiveNotifyIndication;
     use crate::service::communications_operation_procedure_management_service::directive_request::DirectiveRequest;
-    use crate::service::master_channel_frame_service::master_channel_frame_indication::MasterChannelFrameIndication;
     use crate::service::master_channel_frame_service::master_channel_frame_request::MasterChannelFrameRequest;
-    use crate::service::multiplexer_access_point_access_service::multiplexer_access_point_access_indication::MultiplexerAccessPointAccessIndication;
     use crate::service::multiplexer_access_point_access_service::multiplexer_access_point_access_request::MultiplexerAccessPointAccessRequest;
-    use crate::service::multiplexer_access_point_packet_service::multiplexer_access_point_packet_indication::MultiplexerAccessPointPacketIndication;
     use crate::service::multiplexer_access_point_packet_service::multiplexer_access_point_packet_request::MultiplexerAccessPointPacketRequest;
-    use crate::service::virtual_channel_access_service::virtual_channel_access_indication::VirtualChannelAccessIndication;
+    use crate::service::receiving_end::Indication;
+    use crate::service::receiving_end::ReceivingEndError;
+    use crate::service::receiving_end::receiving_end::ReceivingEndIndications;
+    use crate::service::sending_end::SendingEndError;
+    use crate::service::sending_end::SendingEndOutput;
+    use crate::service::sending_end::sending_end::SendingEndOutputs;
     use crate::service::virtual_channel_access_service::virtual_channel_access_request::VirtualChannelAccessRequest;
-    use crate::service::virtual_channel_frame_service::virtual_channel_frame_indication::VirtualChannelFrameIndication;
     use crate::service::virtual_channel_frame_service::virtual_channel_frame_request::VirtualChannelFrameRequest;
-    use crate::service::virtual_channel_packet_service::virtual_channel_packet_indication::VirtualChannelPacketIndication;
     use crate::service::virtual_channel_packet_service::virtual_channel_packet_request::VirtualChannelPacketRequest;
-    use crate::service_data_unit::multiplexer_access_point_service_data_unit::multiplexer_access_point_service_data_unit::MultiplexerAccessPointServiceDataUnit;
-    use crate::service_data_unit::packet::packet::Packet;
-    use crate::service_data_unit::virtual_channel_access_service_data_unit::virtual_channel_access_service_data_unit::VirtualChannelAccessServiceDataUnit;
 
     const LOOPBACK_LENGTH: usize = 4096;
     const RECORD_DATA_LENGTH: usize = 128;
@@ -241,7 +240,7 @@ pub(crate) mod test {
         ]
     }
 
-    macro_rules! loopback_fixture {
+    macro_rules! fixture {
         ($sending_end:ident, $receiving_end:ident, $master_channel_frame_service_access_points:expr) => {
             let physical_channel = crate::function::managed_parameters::test::physical_channel(true);
             let master_channel = crate::function::managed_parameters::test::master_channel();
@@ -271,7 +270,6 @@ pub(crate) mod test {
             let virtual_channel_multiplexing_functions = [crate::service::test::expect(crate::function::virtual_channel_multiplexing_function::virtual_channel_multiplexing_function::VirtualChannelMultiplexingFunction::new(&physical_channel, master_channel))];
             let master_channel_multiplexing_function = crate::service::test::expect(crate::function::master_channel_multiplexing_function::master_channel_multiplexing_function::MasterChannelMultiplexingFunction::new(physical_channel));
             let all_frames_generation_function = crate::service::test::expect(crate::function::all_frames_generation_function::all_frames_generation_function::AllFramesGenerationFunction::new(physical_channel));
-            let mut transfer_frame_buffer = [0u8; 1024];
 
             #[allow(unused_mut)]
             let mut $sending_end = crate::service::sending_end::sending_end::SendingEnd::new(
@@ -283,9 +281,6 @@ pub(crate) mod test {
                 &virtual_channel_multiplexing_functions,
                 Some(master_channel_multiplexing_function),
                 all_frames_generation_function,
-                crate::service::test::Loopback::new(),
-                crate::service::test::NotificationRecorder::new(),
-                &mut transfer_frame_buffer,
             );
 
             let mut virtual_channel_reception_functions = [
@@ -316,7 +311,7 @@ pub(crate) mod test {
         };
     }
 
-    pub(crate) use loopback_fixture;
+    pub(crate) use fixture;
 
     pub(crate) struct NotificationRecorder {
         pub(crate) notifications: [Option<CommunicationsOperationProcedureNotification<TestParameters>>; NOTIFICATION_COUNT],
@@ -328,23 +323,13 @@ pub(crate) mod test {
             Self { notifications: [None; NOTIFICATION_COUNT], count: 0 }
         }
 
-        fn record(&mut self, notification: &CommunicationsOperationProcedureNotification<TestParameters>) {
+        pub(crate) fn record(&mut self, notification: &CommunicationsOperationProcedureNotification<TestParameters>) {
             self.notifications[self.count] = Some(*notification);
             self.count += 1;
         }
 
         pub(crate) fn contains(&self, notification: &CommunicationsOperationProcedureNotification<TestParameters>) -> bool {
             self.notifications.iter().flatten().any(|recorded| recorded == notification)
-        }
-    }
-
-    impl Sender<CommunicationsOperationProcedureNotification<TestParameters>> for NotificationRecorder {
-        type Error = Infallible;
-
-        async fn send(&mut self, notification: &CommunicationsOperationProcedureNotification<TestParameters>) -> Result<(), Self::Error> {
-            self.record(notification);
-
-            Ok(())
         }
     }
 
@@ -361,7 +346,7 @@ pub(crate) mod test {
             Self { buffer: [0; LOOPBACK_LENGTH], length: 0, repetitions: [None; RECORD_COUNT], count: 0, failing: false }
         }
 
-        fn store(&mut self, channel_coding_request: &ChannelCodingRequest<'_>) -> Result<(), ()> {
+        pub(crate) fn store(&mut self, channel_coding_request: &ChannelCodingRequest<'_>) -> Result<(), ()> {
             if self.failing {
                 return Err(());
             }
@@ -385,16 +370,8 @@ pub(crate) mod test {
         }
     }
 
-    impl<'a> Sender<ChannelCodingRequest<'a>> for Loopback {
-        type Error = ();
-
-        async fn send(&mut self, channel_coding_request: &ChannelCodingRequest<'a>) -> Result<(), Self::Error> {
-            self.store(channel_coding_request)
-        }
-    }
-
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub(crate) enum Indication {
+    pub(crate) enum RecordedIndication {
         MultiplexerAccessPointPacket,
         VirtualChannelPacket,
         MultiplexerAccessPointAccess,
@@ -405,7 +382,7 @@ pub(crate) mod test {
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) struct Record {
-        pub(crate) indication: Indication,
+        pub(crate) indication: RecordedIndication,
         pub(crate) virtual_channel_identifier: Option<u8>,
         pub(crate) multiplexer_access_point_identifier: Option<u8>,
         pub(crate) service_type: Option<ServiceType>,
@@ -433,7 +410,7 @@ pub(crate) mod test {
             Self { records: [None; RECORD_COUNT], count: 0 }
         }
 
-        fn record(&mut self, indication: Indication, virtual_channel_identifier: Option<u8>, multiplexer_access_point_identifier: Option<u8>, service_type: Option<ServiceType>, packet_quality_indicator: Option<PacketQualityIndicator>, data: &[u8]) {
+        fn record(&mut self, indication: RecordedIndication, virtual_channel_identifier: Option<u8>, multiplexer_access_point_identifier: Option<u8>, service_type: Option<ServiceType>, packet_quality_indicator: Option<PacketQualityIndicator>, data: &[u8]) {
             let mut record = Record { indication, virtual_channel_identifier, multiplexer_access_point_identifier, service_type, packet_quality_indicator, data: [0; RECORD_DATA_LENGTH], length: data.len() };
             let data_start = 0usize;
             let data_end = data.len();
@@ -443,53 +420,57 @@ pub(crate) mod test {
             self.count += 1;
         }
 
-        pub(crate) fn find(&self, indication: Indication) -> impl Iterator<Item = &Record> {
+        pub(crate) fn record_indication(&mut self, indication: Indication<'_>) {
+            match indication {
+                Indication::MultiplexerAccessPointPacketIndication(indication) => self.record(RecordedIndication::MultiplexerAccessPointPacket, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), Some(indication.multiplexer_access_point_identifier), indication.service_type, indication.packet_quality_indicator, indication.packet),
+                Indication::VirtualChannelPacketIndication(indication) => self.record(RecordedIndication::VirtualChannelPacket, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), None, indication.service_type, indication.packet_quality_indicator, indication.packet),
+                Indication::MultiplexerAccessPointAccessIndication(indication) => self.record(RecordedIndication::MultiplexerAccessPointAccess, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), Some(indication.multiplexer_access_point_identifier), indication.service_type, None, indication.multiplexer_access_point_service_data_unit),
+                Indication::VirtualChannelAccessIndication(indication) => self.record(RecordedIndication::VirtualChannelAccess, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), None, indication.service_type, None, indication.virtual_channel_access_service_data_unit),
+                Indication::VirtualChannelFrameIndication(indication) => self.record(RecordedIndication::VirtualChannelFrame, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), None, None, None, indication.frame),
+                Indication::MasterChannelFrameIndication(indication) => self.record(RecordedIndication::MasterChannelFrame, None, None, None, None, indication.frame),
+            }
+        }
+
+        pub(crate) fn find(&self, indication: RecordedIndication) -> impl Iterator<Item = &Record> {
             self.records.iter().flatten().filter(move |record| record.indication == indication)
         }
     }
 
-    macro_rules! recorder_senders {
-        ($indication:ty, $record:expr) => {
-            impl<'a> Sender<$indication> for Recorder {
-                type Error = Infallible;
+    /// CCSDS 232.0-B-4 - 4.3 Protocol Procedures at the Sending End
+    pub(crate) fn transfer<TimerImplementation: Timer, Security: ApplySecurity>(sending_end_outputs: &mut SendingEndOutputs<'_, '_, '_, '_, '_, '_, '_, TestParameters, TimerImplementation, Security>, channel_coding: &mut Loopback, notification_recorder: &mut NotificationRecorder) -> Result<(), SendingEndError<Security::Error>> {
+        loop {
+            let accepted = match sending_end_outputs.poll() {
+                Ok(Some(SendingEndOutput::ChannelCodingRequest(channel_coding_request))) => channel_coding.store(&channel_coding_request).is_ok(),
+                Ok(Some(SendingEndOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification))) => {
+                    notification_recorder.record(&communications_operation_procedure_notification);
 
-                async fn send(&mut self, indication: &$indication) -> Result<(), Self::Error> {
-                    let record: fn(&mut Recorder, &$indication) = $record;
+                    continue;
+                },
+                Ok(None) => return Ok(()),
+                Err(sending_end_error) => return Err(sending_end_error),
+            };
 
-                    record(self, indication);
-
-                    Ok(())
-                }
+            if let Err(sending_end_error) = sending_end_outputs.response(accepted) {
+                return Err(sending_end_error);
             }
-
-        };
+        }
     }
 
-    recorder_senders!(MultiplexerAccessPointPacketIndication<'a>, |recorder, indication| recorder.record(Indication::MultiplexerAccessPointPacket, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), Some(indication.multiplexer_access_point_identifier), indication.service_type, indication.packet_quality_indicator, indication.packet.buffer));
-    recorder_senders!(VirtualChannelPacketIndication<'a>, |recorder, indication| recorder.record(Indication::VirtualChannelPacket, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), None, indication.service_type, indication.packet_quality_indicator, indication.packet.buffer));
-    recorder_senders!(MultiplexerAccessPointAccessIndication<'a>, |recorder, indication| recorder.record(Indication::MultiplexerAccessPointAccess, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), Some(indication.multiplexer_access_point_identifier), indication.service_type, None, indication.multiplexer_access_point_service_data_unit.buffer));
-    recorder_senders!(VirtualChannelAccessIndication<'a>, |recorder, indication| recorder.record(Indication::VirtualChannelAccess, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), None, indication.service_type, None, indication.virtual_channel_access_service_data_unit.buffer));
-    recorder_senders!(VirtualChannelFrameIndication<'a>, |recorder, indication| recorder.record(Indication::VirtualChannelFrame, Some(indication.global_virtual_channel_identifier.virtual_channel_identifier), None, None, None, indication.frame.buffer));
-    recorder_senders!(MasterChannelFrameIndication<'a>, |recorder, indication| recorder.record(Indication::MasterChannelFrame, None, None, None, None, indication.frame.buffer));
-
-    macro_rules! failing_senders {
-        ($($indication:ty),*) => {
-            $(
-                impl<'a> Sender<$indication> for FailingUser {
-                    type Error = ();
-
-                    async fn send(&mut self, _indication: &$indication) -> Result<(), Self::Error> {
-                        Err(())
-                    }
-                }
-
-            )*
-        };
+    /// CCSDS 232.0-B-4 - 4.4 Protocol Procedures at the Receiving End
+    pub(crate) fn receive<FarmParameters, Security, Length>(receiving_end_indications: &mut ReceivingEndIndications<'_, '_, '_, '_, FarmParameters, Security, Length>, recorder: &mut Recorder) -> Result<(), ReceivingEndError<Security::Error>>
+    where
+        FarmParameters: CommunicationsOperationProcedureParameters<GlobalVirtualChannelIdentifier = GlobalVirtualChannelIdentifier>,
+        Security: ProcessSecurity,
+        Length: PacketLengthField,
+    {
+        loop {
+            match receiving_end_indications.poll() {
+                Ok(Some(indication)) => recorder.record_indication(indication),
+                Ok(None) => return Ok(()),
+                Err(receiving_end_error) => return Err(receiving_end_error),
+            }
+        }
     }
-
-    pub(crate) struct FailingUser;
-
-    failing_senders!(MultiplexerAccessPointPacketIndication<'a>, VirtualChannelPacketIndication<'a>, MultiplexerAccessPointAccessIndication<'a>, VirtualChannelAccessIndication<'a>, VirtualChannelFrameIndication<'a>, MasterChannelFrameIndication<'a>);
 
     #[test]
     fn validates_identifiers() {
@@ -512,10 +493,10 @@ pub(crate) mod test {
     }
 
     #[test]
-    fn transfers_service_data_units_through_loopback() {
+    fn transfers_service_data_units_from_sending_end_to_receiving_end() {
         let master_channel_frame_service_access_points: [MasterChannelIdentifier; 0] = [];
 
-        loopback_fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
+        fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
 
         let multiplexer_access_point_packet = space_packet::<12>(0x11);
         let multiplexer_access_point_service_data_unit: [u8; 20] = core::array::from_fn(|index| index as u8 + 1);
@@ -524,8 +505,8 @@ pub(crate) mod test {
         let virtual_channel_access_service_data_unit = [9u8, 8, 7];
         let sequence_controlled_service_data_unit = [6u8, 5];
 
-        let multiplexer_access_point_packet_request = MultiplexerAccessPointPacketRequest {
-            packet: Packet::new(&multiplexer_access_point_packet),
+        let multiplexer_access_point_packet_request = MultiplexerAccessPointPacketRequest::<_, TestParameters> {
+            packet: &multiplexer_access_point_packet,
             global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1),
             multiplexer_access_point_identifier: VALID_MULTIPLEXER_ACCESS_POINT_IDENTIFIERS[0],
             packet_version_number: 0,
@@ -534,7 +515,7 @@ pub(crate) mod test {
         };
 
         let multiplexer_access_point_access_request = MultiplexerAccessPointAccessRequest {
-            multiplexer_access_point_service_data_unit: MultiplexerAccessPointServiceDataUnit::new(&multiplexer_access_point_service_data_unit),
+            multiplexer_access_point_service_data_unit: &multiplexer_access_point_service_data_unit,
             global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1),
             multiplexer_access_point_identifier: VALID_MULTIPLEXER_ACCESS_POINT_IDENTIFIERS[1],
             service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER,
@@ -542,7 +523,7 @@ pub(crate) mod test {
         };
 
         let virtual_channel_packet_request = VirtualChannelPacketRequest {
-            packet: Packet::new(&virtual_channel_packet),
+            packet: &virtual_channel_packet,
             global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 2),
             packet_version_number: 0,
             service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER,
@@ -550,67 +531,71 @@ pub(crate) mod test {
         };
 
         let virtual_channel_access_request = VirtualChannelAccessRequest {
-            virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&virtual_channel_access_service_data_unit),
+            virtual_channel_access_service_data_unit: &virtual_channel_access_service_data_unit,
             global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 3),
             service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER,
             service_type: ServiceType::Expedited,
         };
 
         let sequence_controlled_request = VirtualChannelAccessRequest {
-            virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&sequence_controlled_service_data_unit),
+            virtual_channel_access_service_data_unit: &sequence_controlled_service_data_unit,
             global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4),
             service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER,
             service_type: ServiceType::SequenceControlled,
         };
 
-        let virtual_channel_frame_request = VirtualChannelFrameRequest { frame: expect(TcTransferFrame::new(&virtual_channel_frame, true)), global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4) };
+        let virtual_channel_frame_request = VirtualChannelFrameRequest { frame: &virtual_channel_frame, global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4) };
         let directive_request: DirectiveRequest<TestParameters> = DirectiveRequest { global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1), directive_identifier: DIRECTIVE_IDENTIFIER, directive_type: DirectiveType::SetFopSlidingWindowWidth(4) };
 
+        let mut channel_coding = Loopback::new();
+        let mut notification_recorder = NotificationRecorder::new();
+        let mut transfer_frame_buffer = [0u8; 1024];
+
         let results = [
-            block_on(sending_end.send(&multiplexer_access_point_packet_request)),
-            block_on(sending_end.send(&multiplexer_access_point_access_request)),
-            block_on(sending_end.send(&virtual_channel_packet_request)),
-            block_on(sending_end.send(&virtual_channel_access_request)),
-            block_on(sending_end.send(&sequence_controlled_request)),
-            block_on(sending_end.send(&virtual_channel_frame_request)),
-            block_on(sending_end.send(&directive_request)),
+            sending_end.multiplexer_access_point_packet_request(&multiplexer_access_point_packet_request).and_then(|mut sending_end_outputs| transfer(&mut sending_end_outputs, &mut channel_coding, &mut notification_recorder)),
+            sending_end.multiplexer_access_point_access_request(&multiplexer_access_point_access_request).and_then(|mut sending_end_outputs| transfer(&mut sending_end_outputs, &mut channel_coding, &mut notification_recorder)),
+            sending_end.virtual_channel_packet_request(&virtual_channel_packet_request).and_then(|mut sending_end_outputs| transfer(&mut sending_end_outputs, &mut channel_coding, &mut notification_recorder)),
+            sending_end.virtual_channel_access_request(&virtual_channel_access_request).and_then(|mut sending_end_outputs| transfer(&mut sending_end_outputs, &mut channel_coding, &mut notification_recorder)),
+            sending_end.virtual_channel_access_request(&sequence_controlled_request).and_then(|mut sending_end_outputs| transfer(&mut sending_end_outputs, &mut channel_coding, &mut notification_recorder)),
+            sending_end.virtual_channel_frame_request(&virtual_channel_frame_request, &mut transfer_frame_buffer).map(|channel_coding_request| expect(channel_coding.store(&channel_coding_request))),
+            sending_end.directive_request(directive_request).and_then(|mut sending_end_outputs| transfer(&mut sending_end_outputs, &mut channel_coding, &mut notification_recorder)),
         ];
 
         assert!(results.iter().all(Result::is_ok), "{results:?}");
-        assert_eq!(sending_end.channel_coding.count, 7);
-        assert!(sending_end.communications_operation_procedure_management_service_user.contains(&CommunicationsOperationProcedureNotification::DirectiveNotifyIndication(DirectiveNotifyIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1), directive_identifier: DIRECTIVE_IDENTIFIER, notification_type: DirectiveNotificationType::PositiveConfirmResponseToDirective })));
+        assert_eq!(channel_coding.count, 7);
+        assert!(notification_recorder.contains(&CommunicationsOperationProcedureNotification::DirectiveNotifyIndication(DirectiveNotifyIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1), directive_identifier: DIRECTIVE_IDENTIFIER, notification_type: DirectiveNotificationType::PositiveConfirmResponseToDirective })));
 
         let mut recorder = Recorder::new();
-        let received = sending_end.channel_coding.received();
+        let received = channel_coding.received();
 
-        let result = block_on(receiving_end.receive(received, &mut recorder));
+        let result = receive(&mut receiving_end.receive(received), &mut recorder);
 
         assert_eq!(result, Ok(()));
         assert_eq!(recorder.count, 6);
 
-        let mut multiplexer_access_point_packets = recorder.find(Indication::MultiplexerAccessPointPacket);
+        let mut multiplexer_access_point_packets = recorder.find(RecordedIndication::MultiplexerAccessPointPacket);
 
         assert_eq!(multiplexer_access_point_packets.next().map(|record| (record.virtual_channel_identifier, record.multiplexer_access_point_identifier, record.data() == multiplexer_access_point_packet)), Some((Some(1), Some(5), true)));
         assert_eq!(multiplexer_access_point_packets.next(), None);
 
-        let mut multiplexer_access_point_accesses = recorder.find(Indication::MultiplexerAccessPointAccess);
+        let mut multiplexer_access_point_accesses = recorder.find(RecordedIndication::MultiplexerAccessPointAccess);
 
         assert_eq!(multiplexer_access_point_accesses.next().map(|record| (record.virtual_channel_identifier, record.multiplexer_access_point_identifier, record.data() == multiplexer_access_point_service_data_unit)), Some((Some(1), Some(6), true)));
         assert_eq!(multiplexer_access_point_accesses.next(), None);
 
-        let mut virtual_channel_packets = recorder.find(Indication::VirtualChannelPacket);
+        let mut virtual_channel_packets = recorder.find(RecordedIndication::VirtualChannelPacket);
 
         assert_eq!(virtual_channel_packets.next().map(|record| (record.virtual_channel_identifier, record.data() == virtual_channel_packet)), Some((Some(2), true)));
         assert_eq!(virtual_channel_packets.next(), None);
 
-        let mut virtual_channel_accesses = recorder.find(Indication::VirtualChannelAccess);
+        let mut virtual_channel_accesses = recorder.find(RecordedIndication::VirtualChannelAccess);
 
         assert_eq!(virtual_channel_accesses.next().map(|record| (record.virtual_channel_identifier, record.service_type, record.data() == virtual_channel_access_service_data_unit)), Some((Some(3), Some(ServiceType::Expedited), true)));
         assert_eq!(virtual_channel_accesses.next(), None);
 
         let virtual_channel_frame_start = 0usize;
         let virtual_channel_frame_end = virtual_channel_frame.len() - FRAME_ERROR_CONTROL_FIELD_LENGTH;
-        let mut virtual_channel_frames = recorder.find(Indication::VirtualChannelFrame);
+        let mut virtual_channel_frames = recorder.find(RecordedIndication::VirtualChannelFrame);
 
         assert!(virtual_channel_frames.next().is_some_and(|record| record.virtual_channel_identifier == Some(4)));
         assert!(virtual_channel_frames.next().is_some_and(|record| record.virtual_channel_identifier == Some(4) && record.data()[virtual_channel_frame_start..virtual_channel_frame_end] == virtual_channel_frame[virtual_channel_frame_start..virtual_channel_frame_end]));
@@ -618,26 +603,264 @@ pub(crate) mod test {
     }
 
     #[test]
-    fn transfers_master_channel_frames_through_loopback() {
+    fn transfers_master_channel_frames_from_sending_end_to_receiving_end() {
         let master_channel_identifier = global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 2).master_channel_identifier;
         let master_channel_frame_service_access_points = [master_channel_identifier];
 
-        loopback_fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
+        fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
 
         let master_channel_frame = transfer_frame::<12>(SPACECRAFT_IDENTIFIER, 2, true);
-        let master_channel_frame_request = MasterChannelFrameRequest { frame: expect(TcTransferFrame::new(&master_channel_frame, true)), master_channel_identifier };
+        let master_channel_frame_request = MasterChannelFrameRequest { frame: &master_channel_frame, master_channel_identifier };
 
-        let result = block_on(sending_end.send(&master_channel_frame_request));
+        let mut channel_coding = Loopback::new();
+        let mut transfer_frame_buffer = [0u8; 1024];
+
+        let result = sending_end.master_channel_frame_request(&master_channel_frame_request, &mut transfer_frame_buffer).map(|channel_coding_request| expect(channel_coding.store(&channel_coding_request)));
 
         assert_eq!(result, Ok(()));
 
         let mut recorder = Recorder::new();
-        let received = sending_end.channel_coding.received();
+        let received = channel_coding.received();
 
-        let result = block_on(receiving_end.receive(received, &mut recorder));
+        let result = receive(&mut receiving_end.receive(received), &mut recorder);
 
         assert_eq!(result, Ok(()));
         assert_eq!(recorder.count, 1);
-        assert!(recorder.find(Indication::MasterChannelFrame).next().is_some_and(|record| record.data() == master_channel_frame));
+        assert!(recorder.find(RecordedIndication::MasterChannelFrame).next().is_some_and(|record| record.data() == master_channel_frame));
+    }
+}
+
+#[cfg(all(test, feature = "async"))]
+pub(crate) mod async_test {
+    use core::future::pending;
+    use core::future::ready;
+
+    use ccsds_io_rs::deliver::Deliver;
+    use ccsds_io_rs::error_type::ErrorType;
+    use ccsds_io_rs::receive::Receive;
+
+    use crate::function::ChannelCodingRequest;
+    use crate::function::virtual_channel_generation_function::CommunicationsOperationProcedureNotification;
+    use crate::service::receiving_end::Indication;
+    use crate::service::sending_end::SendingEndInput;
+    use crate::service::test::Loopback;
+    use crate::service::test::NotificationRecorder;
+    use crate::service::test::Recorder;
+    use crate::service::test::TestParameters;
+
+    const RECEIVED_LENGTH: usize = 4096;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum TestIoError {
+        Rejected,
+        Exhausted,
+    }
+
+    pub(crate) struct TestChannelCoding {
+        pub(crate) sent: Loopback,
+        pub(crate) capacity: usize,
+    }
+
+    impl TestChannelCoding {
+        pub(crate) fn new() -> Self {
+            Self { sent: Loopback::new(), capacity: usize::MAX }
+        }
+    }
+
+    impl ErrorType for TestChannelCoding {
+        type Error = TestIoError;
+    }
+
+    impl<'a> Deliver<ChannelCodingRequest<'a>> for TestChannelCoding {
+        fn deliver(&mut self, channel_coding_request: ChannelCodingRequest<'a>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.sent.count >= self.capacity {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            match self.sent.store(&channel_coding_request) {
+                Ok(()) => ready(Ok(())),
+                Err(()) => ready(Err(TestIoError::Rejected)),
+            }
+        }
+    }
+
+    pub(crate) struct TestNotifications {
+        pub(crate) notifications: NotificationRecorder,
+        pub(crate) failing: bool,
+    }
+
+    impl TestNotifications {
+        pub(crate) fn new() -> Self {
+            Self { notifications: NotificationRecorder::new(), failing: false }
+        }
+    }
+
+    impl ErrorType for TestNotifications {
+        type Error = TestIoError;
+    }
+
+    impl Deliver<CommunicationsOperationProcedureNotification<TestParameters>> for TestNotifications {
+        fn deliver(&mut self, communications_operation_procedure_notification: CommunicationsOperationProcedureNotification<TestParameters>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.notifications.record(&communications_operation_procedure_notification);
+
+            ready(Ok(()))
+        }
+    }
+
+    pub(crate) struct TestChannelDecoding {
+        pub(crate) received: [u8; RECEIVED_LENGTH],
+        pub(crate) length: Option<usize>,
+        pub(crate) failing: bool,
+    }
+
+    impl TestChannelDecoding {
+        pub(crate) fn new() -> Self {
+            Self { received: [0; RECEIVED_LENGTH], length: None, failing: false }
+        }
+
+        pub(crate) fn store(&mut self, data: &[u8]) {
+            let data_start = 0usize;
+            let data_end = data.len();
+
+            self.received[data_start..data_end].copy_from_slice(data);
+            self.length = Some(data_end);
+        }
+    }
+
+    impl ErrorType for TestChannelDecoding {
+        type Error = TestIoError;
+    }
+
+    impl Receive for TestChannelDecoding {
+        type Item<'r> = &'r mut [u8];
+
+        async fn receive<'r>(&mut self, buffer: &'r mut [u8]) -> Result<&'r mut [u8], TestIoError> {
+            if self.failing {
+                return Err(TestIoError::Rejected);
+            }
+
+            match self.length.take() {
+                Some(length) => {
+                    let data_start = 0usize;
+                    let data_end = length;
+
+                    buffer[data_start..data_end].copy_from_slice(&self.received[data_start..data_end]);
+
+                    Ok(&mut buffer[data_start..data_end])
+                },
+                None => Err(TestIoError::Exhausted),
+            }
+        }
+    }
+
+    pub(crate) struct TestUser {
+        pub(crate) indications: Recorder,
+        pub(crate) failing: bool,
+    }
+
+    impl TestUser {
+        pub(crate) fn new() -> Self {
+            Self { indications: Recorder::new(), failing: false }
+        }
+    }
+
+    impl ErrorType for TestUser {
+        type Error = TestIoError;
+    }
+
+    impl<'a> Deliver<Indication<'a>> for TestUser {
+        fn deliver(&mut self, indication: Indication<'a>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.indications.record_indication(indication);
+
+            ready(Ok(()))
+        }
+    }
+
+    pub(crate) struct TestInputs<Input> {
+        pub(crate) inputs: [Option<Input>; 4],
+        pub(crate) pending_when_empty: bool,
+    }
+
+    impl<Input> TestInputs<Input> {
+        pub(crate) fn new(inputs: [Option<Input>; 4], pending_when_empty: bool) -> Self {
+            Self { inputs, pending_when_empty }
+        }
+
+        async fn next(&mut self) -> Result<Input, TestIoError> {
+            match self.inputs.iter_mut().find_map(|entry| entry.take()) {
+                Some(input) => Ok(input),
+                None if self.pending_when_empty => pending().await,
+                None => Err(TestIoError::Exhausted),
+            }
+        }
+    }
+
+    impl<Input> ErrorType for TestInputs<Input> {
+        type Error = TestIoError;
+    }
+
+    impl Receive for TestInputs<SendingEndInput<'static, &'static [u8], TestParameters>> {
+        type Item<'i> = SendingEndInput<'i, &'i [u8], TestParameters>;
+
+        async fn receive<'i>(&mut self, _buffer: &'i mut [u8]) -> Result<SendingEndInput<'i, &'i [u8], TestParameters>, TestIoError> {
+            self.next().await
+        }
+    }
+}
+
+#[cfg(all(test, feature = "async"))]
+mod async_end_to_end {
+    use ccsds_io_rs::test_support::block_on;
+
+    use crate::function::managed_parameters::test::SPACECRAFT_IDENTIFIER;
+    use crate::service::MasterChannelIdentifier;
+    use crate::service::ServiceType;
+    use crate::service::async_test::TestChannelCoding;
+    use crate::service::async_test::TestChannelDecoding;
+    use crate::service::async_test::TestNotifications;
+    use crate::service::async_test::TestUser;
+    use crate::service::receiving_end::async_receiving_end::AsyncReceivingEnd;
+    use crate::service::sending_end::async_sending_end::AsyncSendingEnd;
+    use crate::service::test::RecordedIndication;
+    use crate::service::test::SERVICE_DATA_UNIT_IDENTIFIER;
+    use crate::service::test::TestParameters;
+    use crate::service::test::fixture;
+    use crate::service::test::global_virtual_channel_identifier;
+    use crate::service::virtual_channel_access_service::virtual_channel_access_request::VirtualChannelAccessRequest;
+
+    #[test]
+    fn transfers_service_data_units_through_the_async_ends() {
+        let master_channel_frame_service_access_points: [MasterChannelIdentifier; 0] = [];
+
+        fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
+
+        let mut async_sending_end = AsyncSendingEnd::new(sending_end, TestChannelCoding::new(), TestNotifications::new());
+        let mut async_receiving_end = AsyncReceivingEnd::new(receiving_end, TestChannelDecoding::new(), TestUser::new());
+        let expedited_data = [9u8, 8, 7];
+        let sequence_controlled_data = [6u8, 5];
+        let expedited_request: VirtualChannelAccessRequest<_, TestParameters> = VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: &expedited_data[..], global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 3), service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER, service_type: ServiceType::Expedited };
+        let sequence_controlled_request: VirtualChannelAccessRequest<_, TestParameters> = VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: &sequence_controlled_data[..], global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4), service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER, service_type: ServiceType::SequenceControlled };
+        let mut buffer = [0u8; 1024];
+
+        assert_eq!(block_on(async_sending_end.virtual_channel_access_request(&expedited_request)), Ok(()));
+        assert_eq!(block_on(async_sending_end.virtual_channel_access_request(&sequence_controlled_request)), Ok(()));
+        assert_eq!(async_sending_end.lower().sent.count, 2);
+
+        let sent_start = 0usize;
+        let sent_end = async_sending_end.lower().sent.length;
+
+        async_receiving_end.lower_mut().store(&async_sending_end.lower().sent.buffer[sent_start..sent_end]);
+
+        assert_eq!(block_on(async_receiving_end.receive(&mut buffer)), Ok(()));
+        assert!(async_receiving_end.user().indications.find(RecordedIndication::VirtualChannelAccess).next().is_some_and(|record| record.virtual_channel_identifier == Some(3) && record.data() == expedited_data));
+        assert!(async_receiving_end.user().indications.find(RecordedIndication::VirtualChannelFrame).next().is_some_and(|record| record.virtual_channel_identifier == Some(4)));
     }
 }

@@ -4,7 +4,7 @@ use crate::service_data_unit::data_unit::DATA_UNIT_MAXIMUM_LENGTH;
 
 /// CCSDS 133.1-B-3 - 3.2.1 Data Unit
 pub struct DataUnitMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> DataUnitMut<'a> {
@@ -15,6 +15,16 @@ impl<'a> DataUnitMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.1-B-3 - 3.2.1 Data Unit
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 133.1-B-3 - 3.2.1 Data Unit
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 }
 
@@ -27,5 +37,22 @@ mod test {
         let mut buffer = [0xDE, 0xAD, 0xBE, 0xEF];
 
         assert!(DataUnitMut::new(&mut buffer).is_ok());
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 2];
+
+        let mut data_unit = match DataUnitMut::new(&mut buffer) {
+            Ok(data_unit) => data_unit,
+            Err(data_unit_error) => panic!("invalid data unit: {:?}", data_unit_error),
+        };
+
+        assert_eq!(data_unit.buffer(), &[0u8; 2]);
+
+        data_unit.buffer_mut().fill(0xFF);
+
+        assert_eq!(data_unit.buffer(), &[0xFF; 2]);
+        assert_eq!(buffer, [0xFF; 2]);
     }
 }

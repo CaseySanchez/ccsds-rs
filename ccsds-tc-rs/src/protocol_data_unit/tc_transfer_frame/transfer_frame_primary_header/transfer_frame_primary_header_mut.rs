@@ -1,9 +1,9 @@
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::FRAME_LENGTH_MAXIMUM;
-use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::SPACECRAFT_IDENTIFIER_MAXIMUM;
-use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::VIRTUAL_CHANNEL_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::RESERVED_SPARE;
+use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::SPACECRAFT_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_VERSION_NUMBER_VERSION_1;
+use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::VIRTUAL_CHANNEL_IDENTIFIER_MAXIMUM;
 
 pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::BypassFlag;
 pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::ControlCommandFlag;
@@ -12,7 +12,7 @@ pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_hea
 
 /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
 pub struct TransferFramePrimaryHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TransferFramePrimaryHeaderMut<'a> {
@@ -23,6 +23,16 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
@@ -179,6 +189,7 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header_mut::BypassFlag;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header_mut::ControlCommandFlag;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header_mut::TransferFramePrimaryHeaderError;
@@ -227,5 +238,22 @@ mod test {
         assert_eq!(transfer_frame_primary_header.set_spacecraft_identifier(0x400), Err(TransferFramePrimaryHeaderError::InvalidSpacecraftIdentifier));
         assert_eq!(transfer_frame_primary_header.set_virtual_channel_identifier(64), Err(TransferFramePrimaryHeaderError::InvalidVirtualChannelIdentifier));
         assert_eq!(transfer_frame_primary_header.set_frame_length(0x400), Err(TransferFramePrimaryHeaderError::InvalidFrameLength));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let mut transfer_frame_primary_header = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+
+        transfer_frame_primary_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
     }
 }

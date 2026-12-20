@@ -9,6 +9,13 @@ pub struct AsyncNotifyIndication {
     pub notification_type: NotificationType,
 }
 
+impl AsyncNotifyIndication {
+    /// CCSDS 732.1-B-3 - 3.12.3.4 Async_Notify.indication
+    pub fn new(global_virtual_channel_identifier: GlobalVirtualChannelIdentifier, notification_type: NotificationType) -> Self {
+        Self { global_virtual_channel_identifier, notification_type }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use ccsds_cop1_rs::service::asynchronous_notification::NotificationType;
@@ -18,7 +25,7 @@ mod test {
 
     #[test]
     fn holds_parameters() {
-        let async_notify_indication = AsyncNotifyIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), notification_type: NotificationType::Suspend };
+        let async_notify_indication = AsyncNotifyIndication::new(global_virtual_channel_identifier(1, 2), NotificationType::Suspend);
 
         assert_eq!(async_notify_indication.global_virtual_channel_identifier, global_virtual_channel_identifier(1, 2));
         assert_eq!(async_notify_indication.notification_type, NotificationType::Suspend);

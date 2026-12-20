@@ -6,7 +6,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.3 Cell Descriptor
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CellDescriptor<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> CellDescriptor<'a> {
@@ -17,6 +17,11 @@ impl<'a> CellDescriptor<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.3 Cell Descriptor
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.3 Cell Descriptor
@@ -49,8 +54,12 @@ impl<'a> CellDescriptor<'a> {
 
     /// CCSDS 735.1-B-1 - 5.1.5.3 Cell Descriptor
     pub fn meta_ams_endpoint_name(&self) -> MetaAmsEndpointName<'a> {
-        MetaAmsEndpointName {
-            buffer: &self.buffer[UNIT_NUMBER_LENGTH..],
+        let meta_ams_endpoint_name_start = UNIT_NUMBER_LENGTH;
+        let meta_ams_endpoint_name_end = self.buffer.len();
+
+        match MetaAmsEndpointName::new(&self.buffer[meta_ams_endpoint_name_start..meta_ams_endpoint_name_end]) {
+            Ok(meta_ams_endpoint_name) => meta_ams_endpoint_name,
+            Err(_) => unreachable!(),
         }
     }
 
@@ -93,5 +102,12 @@ mod test {
         assert_eq!(CellDescriptor::new(&[0]).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(CellDescriptor::new(&[0, 1, b'a']).err(), Some(SupplementaryDataError::MissingNullCharacter));
         assert_eq!(CellDescriptor::encode(1, b"abc", &mut [0u8; 5]), Err(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = *b"\x00\x01m\0";
+
+        assert_eq!(CellDescriptor::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

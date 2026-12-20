@@ -1,15 +1,6 @@
-pub mod test_request;
-pub mod test_indication;
+pub mod primitive;
 pub mod test_service_provider;
-
-use core::convert::Infallible;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TestServiceProviderError<SenderError = Infallible, UserError = Infallible> {
-    UnmanagedServiceAccessPointAddress,
-    SenderError(SenderError),
-    UserError(UserError),
-}
+pub mod test_service_user;
 
 /// CCSDS 855.0-M-1 - 3.1 Service Parameters
 pub trait TestServiceParameters {

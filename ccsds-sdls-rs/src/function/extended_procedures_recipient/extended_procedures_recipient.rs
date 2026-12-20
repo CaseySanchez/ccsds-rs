@@ -517,7 +517,12 @@ where
             },
             SecurityMonitoringAndControlProcedure::SelfTest => SelfTestReply { self_test_result: self.self_test.self_test() }.encode(reply_data_field),
             SecurityMonitoringAndControlProcedure::ResetAlarmFlag => {
-                FrameSecurityReportMut { buffer: frame_security_report }.set_alarm_flag(false);
+                let mut frame_security_report = match FrameSecurityReportMut::new(frame_security_report) {
+                    Ok(frame_security_report) => frame_security_report,
+                    Err(_) => unreachable!(),
+                };
+
+                frame_security_report.set_alarm_flag(false);
 
                 return Ok(None);
             },

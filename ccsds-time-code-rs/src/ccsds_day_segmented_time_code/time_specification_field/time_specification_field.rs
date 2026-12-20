@@ -12,9 +12,9 @@ pub use crate::ccsds_day_segmented_time_code::time_specification_field::TimeSpec
 
 /// CCSDS 301.0-B-4 - 3.3.1 T-Field
 pub struct TimeSpecificationField<'a> {
-    pub buffer: &'a [u8],
-    pub length_of_day_segment: LengthOfDaySegment,
-    pub length_of_submillisecond_segment: LengthOfSubmillisecondSegment,
+    buffer: &'a [u8],
+    length_of_day_segment: LengthOfDaySegment,
+    length_of_submillisecond_segment: LengthOfSubmillisecondSegment,
 }
 
 impl<'a> TimeSpecificationField<'a> {
@@ -41,6 +41,11 @@ impl<'a> TimeSpecificationField<'a> {
             length_of_day_segment,
             length_of_submillisecond_segment,
         })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.1 T-Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 301.0-B-4 - Annex A Range of Segment Counters for Segmented Time Codes
@@ -170,5 +175,17 @@ mod test {
         assert_eq!(TimeSpecificationField::new(&[0; 7], LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::Absent).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidLength));
         assert_eq!(TimeSpecificationField::new(&[0x00, 0x00, 0x05, 0x26, 0x5F, 0xE8], LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::Absent).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidMillisecondOfDay));
         assert_eq!(TimeSpecificationField::new(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE8], LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::SixteenBit).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidSubmillisecondOfMillisecond));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 6];
+
+        let octets = match TimeSpecificationField::new(&buffer, LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::Absent) {
+            Ok(time_specification_field) => time_specification_field.buffer(),
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

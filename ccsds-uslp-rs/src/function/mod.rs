@@ -115,7 +115,7 @@ impl PacketLengthField for SpacePacketAndEncapsulationPacket {
             PACKET_VERSION_NUMBER_ENCAPSULATION_PACKET => match PacketHeader::new(packet_header) {
                 Ok(packet_header) => match packet_header.packet_length() {
                     Some(packet_length) => usize::try_from(packet_length).ok(),
-                    None => Some(packet_header.buffer.len()),
+                    None => Some(packet_header.buffer().len()),
                 },
                 Err(_) => None,
             },
@@ -424,7 +424,6 @@ pub enum TransferFrameDataFieldConstructionError {
     InvalidIdlePattern,
     InvalidPacketVersionNumber,
     InvalidPacketLength,
-    InvalidServiceDataUnitLength,
     PacketHeaderError(PacketHeaderError),
 }
 
@@ -824,7 +823,7 @@ impl<'c> AccessServiceDataUnitConstruction<'c> {
 
 /// CCSDS 732.1-B-3 - 4.2.3 MAPA_SDU Generation Function
 pub struct AccessServiceDataUnitConstructionIterator<'f, 'c, 's> {
-    access_service_data_unit_construction: &'f AccessServiceDataUnitConstruction<'c>,
+    access_service_data_unit_construction: AccessServiceDataUnitConstruction<'c>,
     buffer: &'f mut [u8],
     service_data_unit: &'s [u8],
     service_data_unit_offset: usize,
@@ -832,7 +831,7 @@ pub struct AccessServiceDataUnitConstructionIterator<'f, 'c, 's> {
 
 impl<'f, 'c, 's> AccessServiceDataUnitConstructionIterator<'f, 'c, 's> {
     /// CCSDS 732.1-B-3 - 4.2.3 MAPA_SDU Generation Function
-    pub(crate) fn new(access_service_data_unit_construction: &'f AccessServiceDataUnitConstruction<'c>, buffer: &'f mut [u8], service_data_unit: &'s [u8]) -> Self {
+    pub(crate) fn new(access_service_data_unit_construction: AccessServiceDataUnitConstruction<'c>, buffer: &'f mut [u8], service_data_unit: &'s [u8]) -> Self {
         Self { access_service_data_unit_construction, buffer, service_data_unit, service_data_unit_offset: 0 }
     }
 
@@ -879,7 +878,7 @@ impl<'c, 'b, Length: PacketLengthField> PacketExtraction<'c, 'b, Length> {
     }
 
     /// CCSDS 732.1-B-3 - 4.3.2 MAP Packet Extraction Function
-    pub(crate) fn extract<'f, 'p>(&'f mut self, transfer_frame_data_field: &'p [u8], loss_flag: bool) -> Result<PacketExtractionIterator<'f, 'c, 'b, 'p, Length>, TransferFrameDataFieldExtractionError> {
+    pub(crate) fn extract<'p>(&self, transfer_frame_data_field: &'p [u8], loss_flag: bool) -> Result<PacketExtractionProgress<'p>, TransferFrameDataFieldExtractionError> {
         let transfer_frame_data_field = match TransferFrameDataField::new(transfer_frame_data_field) {
             Ok(transfer_frame_data_field) => transfer_frame_data_field,
             Err(transfer_frame_data_field_error) => return Err(TransferFrameDataFieldExtractionError::TransferFrameDataFieldError(transfer_frame_data_field_error)),
@@ -893,8 +892,8 @@ impl<'c, 'b, Length: PacketLengthField> PacketExtraction<'c, 'b, Length> {
         let transfer_frame_data_zone_construction_rules = transfer_frame_data_field_header.transfer_frame_data_zone_construction_rules();
         let transfer_frame_data_field_header_length = transfer_frame_data_zone_construction_rules.transfer_frame_data_field_header_length();
         let transfer_frame_data_zone_start = transfer_frame_data_field_header_length;
-        let transfer_frame_data_zone_end = transfer_frame_data_field.buffer.len();
-        let transfer_frame_data_zone = &transfer_frame_data_field.buffer[transfer_frame_data_zone_start..transfer_frame_data_zone_end];
+        let transfer_frame_data_zone_end = transfer_frame_data_field.buffer().len();
+        let transfer_frame_data_zone = &transfer_frame_data_field.buffer()[transfer_frame_data_zone_start..transfer_frame_data_zone_end];
 
         let first_header_pointer = match transfer_frame_data_zone_construction_rules {
             TransferFrameDataZoneConstructionRules::PacketsSpanningMultipleFrames => match transfer_frame_data_field_header.first_header_or_last_valid_octet_pointer() {
@@ -915,7 +914,7 @@ impl<'c, 'b, Length: PacketLengthField> PacketExtraction<'c, 'b, Length> {
             _ => return Err(TransferFrameDataFieldExtractionError::InvalidTransferFrameDataZoneConstructionRules),
         };
 
-        Ok(PacketExtractionIterator { packet_extraction: self, transfer_frame_data_zone, transfer_frame_data_zone_construction_rules, first_header_pointer, loss_flag, offset: 0, continued: false })
+        Ok(PacketExtractionProgress { transfer_frame_data_zone, transfer_frame_data_zone_construction_rules, first_header_pointer, loss_flag, offset: 0, continued: false })
     }
 
     /// CCSDS 732.1-B-3 - 4.3.2.2 MAP Packet Extraction Function for a Fixed-Length TFDZ
@@ -1050,7 +1049,7 @@ impl<'c, 'b, Length: PacketLengthField> PacketExtraction<'c, 'b, Length> {
     }
 
     /// CCSDS 732.1-B-3 - 4.3.2.2 MAP Packet Extraction Function for a Fixed-Length TFDZ
-    fn reassembled(&mut self, complete: bool) -> PacketExtractionOutput<'_> {
+    fn reassembled<'p>(&mut self, complete: bool) -> ExtractedPacket<'p> {
         let packet_start = 0usize;
         let packet_end = self.length;
 
@@ -1059,13 +1058,159 @@ impl<'c, 'b, Length: PacketLengthField> PacketExtraction<'c, 'b, Length> {
         let packet_version_number = Self::packet_version_number(self.buffer[packet_start]);
         let packet_quality_indicator = if complete { PacketQualityIndicator::Complete } else { PacketQualityIndicator::Partial };
 
-        PacketExtractionOutput { packet: &self.buffer[packet_start..packet_end], packet_version_number, packet_quality_indicator }
+        ExtractedPacket { packet_location: PacketLocation::Buffer { packet_end }, packet_version_number, packet_quality_indicator }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.2.5 MAP Packet Extraction Function
+    pub(crate) fn packet<'a>(&'a self, extracted_packet: ExtractedPacket<'a>) -> PacketExtractionOutput<'a> {
+        let packet = match extracted_packet.packet_location {
+            PacketLocation::TransferFrameDataZone(packet) => packet,
+            PacketLocation::Buffer { packet_end } => {
+                let packet_start = 0usize;
+
+                &self.buffer[packet_start..packet_end]
+            },
+        };
+
+        PacketExtractionOutput { packet, packet_version_number: extracted_packet.packet_version_number, packet_quality_indicator: extracted_packet.packet_quality_indicator }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.2 MAP Packet Extraction Function
+    pub(crate) fn next_packet<'p>(&mut self, packet_extraction_progress: &mut PacketExtractionProgress<'p>) -> Option<Result<ExtractedPacket<'p>, TransferFrameDataFieldExtractionError>> {
+        let transfer_frame_data_zone_length = packet_extraction_progress.transfer_frame_data_zone.len();
+
+        if !packet_extraction_progress.continued {
+            match packet_extraction_progress.transfer_frame_data_zone_construction_rules {
+                TransferFrameDataZoneConstructionRules::PacketsSpanningMultipleFrames => {
+                    let continuation_start = 0usize;
+                    let continuation_end = packet_extraction_progress.first_header_pointer.unwrap_or(transfer_frame_data_zone_length);
+
+                    packet_extraction_progress.continued = true;
+                    packet_extraction_progress.offset = continuation_end;
+
+                    if self.length > 0 {
+                        let complete = if packet_extraction_progress.loss_flag {
+                            false
+                        } else {
+                            match self.append_packet(&packet_extraction_progress.transfer_frame_data_zone[continuation_start..continuation_end]) {
+                                Ok(complete) => complete,
+                                Err(transfer_frame_data_field_extraction_error) => {
+                                    self.length = 0;
+
+                                    return Some(Err(transfer_frame_data_field_extraction_error));
+                                },
+                            }
+                        };
+
+                        if !complete && packet_extraction_progress.first_header_pointer.is_none() && !packet_extraction_progress.loss_flag {
+                            return None;
+                        }
+
+                        if self.deliverable(complete) {
+                            return Some(Ok(self.reassembled(complete)));
+                        }
+
+                        self.length = 0;
+                    }
+                },
+                TransferFrameDataZoneConstructionRules::StartingSegment | TransferFrameDataZoneConstructionRules::NoSegmentation => {
+                    if self.length > 0 {
+                        if self.deliverable(false) {
+                            return Some(Ok(self.reassembled(false)));
+                        }
+
+                        self.length = 0;
+                    }
+
+                    packet_extraction_progress.continued = true;
+
+                    if packet_extraction_progress.transfer_frame_data_zone_construction_rules == TransferFrameDataZoneConstructionRules::StartingSegment {
+                        packet_extraction_progress.offset = transfer_frame_data_zone_length;
+
+                        if let Err(transfer_frame_data_field_extraction_error) = self.append(packet_extraction_progress.transfer_frame_data_zone) {
+                            return Some(Err(transfer_frame_data_field_extraction_error));
+                        }
+
+                        return None;
+                    }
+                },
+                TransferFrameDataZoneConstructionRules::ContinuingSegment | TransferFrameDataZoneConstructionRules::LastSegment => {
+                    packet_extraction_progress.continued = true;
+                    packet_extraction_progress.offset = transfer_frame_data_zone_length;
+
+                    if self.length == 0 {
+                        return None;
+                    }
+
+                    if packet_extraction_progress.loss_flag {
+                        if self.deliverable(false) {
+                            return Some(Ok(self.reassembled(false)));
+                        }
+
+                        self.length = 0;
+
+                        return None;
+                    }
+
+                    if let Err(transfer_frame_data_field_extraction_error) = self.append(packet_extraction_progress.transfer_frame_data_zone) {
+                        return Some(Err(transfer_frame_data_field_extraction_error));
+                    }
+
+                    if packet_extraction_progress.transfer_frame_data_zone_construction_rules == TransferFrameDataZoneConstructionRules::ContinuingSegment {
+                        return None;
+                    }
+
+                    return Some(Ok(self.reassembled(true)));
+                },
+                _ => unreachable!(),
+            }
+        }
+
+        while packet_extraction_progress.offset < transfer_frame_data_zone_length {
+            let packet_start = packet_extraction_progress.offset;
+            let remaining = &packet_extraction_progress.transfer_frame_data_zone[packet_start..transfer_frame_data_zone_length];
+
+            let (required_length, complete) = match self.required_length(remaining) {
+                Ok(required_length) => required_length,
+                Err(transfer_frame_data_field_extraction_error) => {
+                    packet_extraction_progress.offset = transfer_frame_data_zone_length;
+
+                    return Some(Err(transfer_frame_data_field_extraction_error));
+                },
+            };
+
+            if !complete || required_length > remaining.len() {
+                packet_extraction_progress.offset = transfer_frame_data_zone_length;
+
+                if packet_extraction_progress.transfer_frame_data_zone_construction_rules != TransferFrameDataZoneConstructionRules::PacketsSpanningMultipleFrames {
+                    return Some(Err(TransferFrameDataFieldExtractionError::InvalidPacketLength));
+                }
+
+                if let Err(transfer_frame_data_field_extraction_error) = self.append(remaining) {
+                    return Some(Err(transfer_frame_data_field_extraction_error));
+                }
+
+                return None;
+            }
+
+            let packet_end = packet_start + required_length;
+            let packet = &packet_extraction_progress.transfer_frame_data_zone[packet_start..packet_end];
+
+            packet_extraction_progress.offset = packet_end;
+
+            if !self.idle_packet(packet) {
+                let packet_version_number = Self::packet_version_number(packet_extraction_progress.transfer_frame_data_zone[packet_start]);
+
+                return Some(Ok(ExtractedPacket { packet_location: PacketLocation::TransferFrameDataZone(packet), packet_version_number, packet_quality_indicator: PacketQualityIndicator::Complete }));
+            }
+        }
+
+        None
     }
 }
 
 /// CCSDS 732.1-B-3 - 4.3.2 MAP Packet Extraction Function
-pub struct PacketExtractionIterator<'f, 'c, 'b, 'p, Length> {
-    packet_extraction: &'f mut PacketExtraction<'c, 'b, Length>,
+pub struct PacketExtractionProgress<'p> {
     transfer_frame_data_zone: &'p [u8],
     transfer_frame_data_zone_construction_rules: TransferFrameDataZoneConstructionRules,
     first_header_pointer: Option<usize>,
@@ -1074,139 +1219,23 @@ pub struct PacketExtractionIterator<'f, 'c, 'b, 'p, Length> {
     continued: bool,
 }
 
-impl<Length: PacketLengthField> PacketExtractionIterator<'_, '_, '_, '_, Length> {
-    /// CCSDS 732.1-B-3 - 4.3.2 MAP Packet Extraction Function
-    pub fn next_packet(&mut self) -> Option<Result<PacketExtractionOutput<'_>, TransferFrameDataFieldExtractionError>> {
-        let transfer_frame_data_zone_length = self.transfer_frame_data_zone.len();
+/// CCSDS 732.1-B-3 - 4.3.2 MAP Packet Extraction Function
+enum PacketLocation<'p> {
+    TransferFrameDataZone(&'p [u8]),
+    Buffer { packet_end: usize },
+}
 
-        if !self.continued {
-            match self.transfer_frame_data_zone_construction_rules {
-                TransferFrameDataZoneConstructionRules::PacketsSpanningMultipleFrames => {
-                    let continuation_start = 0usize;
-                    let continuation_end = self.first_header_pointer.unwrap_or(transfer_frame_data_zone_length);
+/// CCSDS 732.1-B-3 - 4.3.2.5 MAP Packet Extraction Function
+pub(crate) struct ExtractedPacket<'p> {
+    packet_location: PacketLocation<'p>,
+    packet_version_number: u8,
+    packet_quality_indicator: PacketQualityIndicator,
+}
 
-                    self.continued = true;
-                    self.offset = continuation_end;
-
-                    if self.packet_extraction.length > 0 {
-                        let complete = if self.loss_flag {
-                            false
-                        } else {
-                            match self.packet_extraction.append_packet(&self.transfer_frame_data_zone[continuation_start..continuation_end]) {
-                                Ok(complete) => complete,
-                                Err(transfer_frame_data_field_extraction_error) => {
-                                    self.packet_extraction.length = 0;
-
-                                    return Some(Err(transfer_frame_data_field_extraction_error));
-                                },
-                            }
-                        };
-
-                        if !complete && self.first_header_pointer.is_none() && !self.loss_flag {
-                            return None;
-                        }
-
-                        if self.packet_extraction.deliverable(complete) {
-                            return Some(Ok(self.packet_extraction.reassembled(complete)));
-                        }
-
-                        self.packet_extraction.length = 0;
-                    }
-                },
-                TransferFrameDataZoneConstructionRules::StartingSegment | TransferFrameDataZoneConstructionRules::NoSegmentation => {
-                    if self.packet_extraction.length > 0 {
-                        if self.packet_extraction.deliverable(false) {
-                            return Some(Ok(self.packet_extraction.reassembled(false)));
-                        }
-
-                        self.packet_extraction.length = 0;
-                    }
-
-                    self.continued = true;
-
-                    if self.transfer_frame_data_zone_construction_rules == TransferFrameDataZoneConstructionRules::StartingSegment {
-                        self.offset = transfer_frame_data_zone_length;
-
-                        if let Err(transfer_frame_data_field_extraction_error) = self.packet_extraction.append(self.transfer_frame_data_zone) {
-                            return Some(Err(transfer_frame_data_field_extraction_error));
-                        }
-
-                        return None;
-                    }
-                },
-                TransferFrameDataZoneConstructionRules::ContinuingSegment | TransferFrameDataZoneConstructionRules::LastSegment => {
-                    self.continued = true;
-                    self.offset = transfer_frame_data_zone_length;
-
-                    if self.packet_extraction.length == 0 {
-                        return None;
-                    }
-
-                    if self.loss_flag {
-                        if self.packet_extraction.deliverable(false) {
-                            return Some(Ok(self.packet_extraction.reassembled(false)));
-                        }
-
-                        self.packet_extraction.length = 0;
-
-                        return None;
-                    }
-
-                    if let Err(transfer_frame_data_field_extraction_error) = self.packet_extraction.append(self.transfer_frame_data_zone) {
-                        return Some(Err(transfer_frame_data_field_extraction_error));
-                    }
-
-                    if self.transfer_frame_data_zone_construction_rules == TransferFrameDataZoneConstructionRules::ContinuingSegment {
-                        return None;
-                    }
-
-                    return Some(Ok(self.packet_extraction.reassembled(true)));
-                },
-                _ => unreachable!(),
-            }
-        }
-
-        while self.offset < transfer_frame_data_zone_length {
-            let packet_start = self.offset;
-            let remaining = &self.transfer_frame_data_zone[packet_start..transfer_frame_data_zone_length];
-
-            let (required_length, complete) = match self.packet_extraction.required_length(remaining) {
-                Ok(required_length) => required_length,
-                Err(transfer_frame_data_field_extraction_error) => {
-                    self.offset = transfer_frame_data_zone_length;
-
-                    return Some(Err(transfer_frame_data_field_extraction_error));
-                },
-            };
-
-            if !complete || required_length > remaining.len() {
-                self.offset = transfer_frame_data_zone_length;
-
-                if self.transfer_frame_data_zone_construction_rules != TransferFrameDataZoneConstructionRules::PacketsSpanningMultipleFrames {
-                    return Some(Err(TransferFrameDataFieldExtractionError::InvalidPacketLength));
-                }
-
-                if let Err(transfer_frame_data_field_extraction_error) = self.packet_extraction.append(remaining) {
-                    return Some(Err(transfer_frame_data_field_extraction_error));
-                }
-
-                return None;
-            }
-
-            let packet_end = packet_start + required_length;
-            let packet = &self.transfer_frame_data_zone[packet_start..packet_end];
-
-            self.offset = packet_end;
-
-            if !self.packet_extraction.idle_packet(packet) {
-                let packet_version_number = PacketExtraction::<Length>::packet_version_number(self.transfer_frame_data_zone[packet_start]);
-
-                return Some(Ok(PacketExtractionOutput { packet, packet_version_number, packet_quality_indicator: PacketQualityIndicator::Complete }));
-            }
-        }
-
-        None
-    }
+/// CCSDS 732.1-B-3 - 4.3.3 MAPA_SDU Extraction Function
+pub(crate) enum ReassembledServiceDataUnit<'a> {
+    TransferFrameDataZone(&'a [u8]),
+    Buffer { service_data_unit_end: usize },
 }
 
 /// CCSDS 732.1-B-3 - 4.3.3 MAPA_SDU Extraction Function
@@ -1227,6 +1256,15 @@ impl<'b> AccessServiceDataUnitExtraction<'b> {
 
     /// CCSDS 732.1-B-3 - 4.3.3 MAPA_SDU Extraction Function
     pub fn extract<'a>(&'a mut self, transfer_frame_data_field: &'a [u8], loss_flag: bool) -> Result<Option<&'a [u8]>, TransferFrameDataFieldExtractionError> {
+        match self.reassemble(transfer_frame_data_field, loss_flag) {
+            Ok(Some(reassembled_service_data_unit)) => Ok(Some(self.service_data_unit(reassembled_service_data_unit))),
+            Ok(None) => Ok(None),
+            Err(transfer_frame_data_field_extraction_error) => Err(transfer_frame_data_field_extraction_error),
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.3 MAPA_SDU Extraction Function
+    pub(crate) fn reassemble<'a>(&mut self, transfer_frame_data_field: &'a [u8], loss_flag: bool) -> Result<Option<ReassembledServiceDataUnit<'a>>, TransferFrameDataFieldExtractionError> {
         let transfer_frame_data_field = match TransferFrameDataField::new(transfer_frame_data_field) {
             Ok(transfer_frame_data_field) => transfer_frame_data_field,
             Err(transfer_frame_data_field_error) => return Err(TransferFrameDataFieldExtractionError::TransferFrameDataFieldError(transfer_frame_data_field_error)),
@@ -1239,8 +1277,8 @@ impl<'b> AccessServiceDataUnitExtraction<'b> {
 
         let transfer_frame_data_zone_construction_rules = transfer_frame_data_field_header.transfer_frame_data_zone_construction_rules();
         let transfer_frame_data_zone_start = transfer_frame_data_zone_construction_rules.transfer_frame_data_field_header_length();
-        let transfer_frame_data_zone_end = transfer_frame_data_field.buffer.len();
-        let transfer_frame_data_zone = &transfer_frame_data_field.buffer[transfer_frame_data_zone_start..transfer_frame_data_zone_end];
+        let transfer_frame_data_zone_end = transfer_frame_data_field.buffer().len();
+        let transfer_frame_data_zone = &transfer_frame_data_field.buffer()[transfer_frame_data_zone_start..transfer_frame_data_zone_end];
 
         if loss_flag {
             self.length = 0;
@@ -1254,6 +1292,7 @@ impl<'b> AccessServiceDataUnitExtraction<'b> {
                 };
 
                 let portion_start = 0usize;
+
                 let portion_end = match last_valid_octet_pointer {
                     LAST_VALID_OCTET_POINTER_NOT_COMPLETED => transfer_frame_data_zone.len(),
                     last_valid_octet_pointer => usize::from(last_valid_octet_pointer) + 1,
@@ -1308,7 +1347,7 @@ impl<'b> AccessServiceDataUnitExtraction<'b> {
             TransferFrameDataZoneConstructionRules::NoSegmentation => {
                 self.length = 0;
 
-                Ok(Some(transfer_frame_data_zone))
+                Ok(Some(ReassembledServiceDataUnit::TransferFrameDataZone(transfer_frame_data_zone)))
             },
             _ => Err(TransferFrameDataFieldExtractionError::InvalidTransferFrameDataZoneConstructionRules),
         }
@@ -1334,24 +1373,29 @@ impl<'b> AccessServiceDataUnitExtraction<'b> {
     }
 
     /// CCSDS 732.1-B-3 - 4.3.3 MAPA_SDU Extraction Function
-    fn reassembled(&mut self) -> &[u8] {
-        let service_data_unit_start = 0usize;
+    fn reassembled<'a>(&mut self) -> ReassembledServiceDataUnit<'a> {
         let service_data_unit_end = self.length;
 
         self.length = 0;
 
-        &self.buffer[service_data_unit_start..service_data_unit_end]
+        ReassembledServiceDataUnit::Buffer { service_data_unit_end }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.3 MAPA_SDU Extraction Function
+    pub(crate) fn service_data_unit<'a>(&'a self, reassembled_service_data_unit: ReassembledServiceDataUnit<'a>) -> &'a [u8] {
+        match reassembled_service_data_unit {
+            ReassembledServiceDataUnit::TransferFrameDataZone(service_data_unit) => service_data_unit,
+            ReassembledServiceDataUnit::Buffer { service_data_unit_end } => {
+                let service_data_unit_start = 0usize;
+
+                &self.buffer[service_data_unit_start..service_data_unit_end]
+            },
+        }
     }
 }
 
 #[cfg(test)]
 pub(crate) mod test {
-    use core::future::Future;
-    use core::pin::pin;
-    use core::task::Context;
-    use core::task::Poll;
-    use core::task::Waker;
-
     use ccsds_cop1_rs::function::Timer;
     use ccsds_cop1_rs::function::frame_acceptance_and_reporting_mechanism::frame_acceptance_and_reporting_mechanism::FrameAcceptanceAndReportingMechanism;
     use ccsds_cop1_rs::function::frame_operation_procedure::State;
@@ -1376,15 +1420,15 @@ pub(crate) mod test {
     use crate::function::SpacePacketAndEncapsulationPacket;
     use crate::function::TransferFrameDataFieldConstructionError;
     use crate::function::TransferFrameDataFieldExtractionError;
-    use crate::function::next_virtual_channel_frame_count;
     use crate::function::managed_parameters::SpaceDataLinkSecurityManagedParameters;
     use crate::function::managed_parameters::TransferFrameType;
     use crate::function::managed_parameters::test::IDLE_PATTERN;
     use crate::function::managed_parameters::test::PACKET_TRANSFER;
     use crate::function::managed_parameters::test::SPACECRAFT_IDENTIFIER;
+    use crate::function::next_virtual_channel_frame_count;
+    use crate::function::virtual_channel_generation_function::virtual_channel_generation_function::UslpFrameOperationProcedure;
     use crate::service::GlobalMultiplexerAccessPointIdentifier;
     use crate::service::GlobalVirtualChannelIdentifier;
-    use crate::function::virtual_channel_generation_function::virtual_channel_generation_function::UslpFrameOperationProcedure;
     use crate::service::PacketQualityIndicator;
     use crate::service::communications_operation_procedures_management_service::RequestIdentifier;
     use crate::service::communications_operation_procedures_management_service::UslpCommunicationsOperationProcedureParameters;
@@ -1458,17 +1502,6 @@ pub(crate) mod test {
         match crate::protocol_data_unit::uslp_transfer_frame::frame_error_control_field::frame_error_control_field_mut::FrameErrorControlFieldMut::new(frame_error_control_field) {
             Ok(mut frame_error_control_field) => frame_error_control_field.frame_error_control_field_encoding_procedure(encoded_transfer_frame),
             Err(frame_error_control_field_error) => panic!("{frame_error_control_field_error:?}"),
-        }
-    }
-
-    pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
-        let mut future = pin!(future);
-        let mut context = Context::from_waker(Waker::noop());
-
-        loop {
-            if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-                return output;
-            }
         }
     }
 
@@ -1668,6 +1701,7 @@ pub(crate) mod test {
             Ok(access_service_data_unit_construction) => access_service_data_unit_construction,
             Err(transfer_frame_data_field_construction_error) => panic!("{transfer_frame_data_field_construction_error:?}"),
         };
+
         let mut buffer = [0u8; 6];
 
         assert_eq!(fixed.transfer_frame_data_field_length(), 6);
@@ -1713,23 +1747,23 @@ pub(crate) mod test {
         let second = space_packet::<8>(0x22);
 
         match packet_extraction.extract(&[0x00, 0x00, 0x00, 0x08, 0x01, 0xC0, 0x00, 0x00, 0x00, 0x11, 0x08, 0x01, 0xC0], false) {
-            Ok(mut iterator) => {
-                assert_eq!(iterator.next_packet(), complete(&first));
-                assert_eq!(iterator.next_packet(), None);
+            Ok(mut packet_extraction_progress) => {
+                assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), complete(&first));
+                assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None);
             },
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
 
         match packet_extraction.extract(&[0x00, 0x00, 0x05, 0x00, 0x00, 0x01, 0x22, 0x22, 0xE1, 0x05, 0x00, 0x00, 0x00], false) {
-            Ok(mut iterator) => {
-                assert_eq!(iterator.next_packet(), complete(&second));
-                assert_eq!(iterator.next_packet(), None);
+            Ok(mut packet_extraction_progress) => {
+                assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), complete(&second));
+                assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None);
             },
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
 
         match packet_extraction.extract(&[0x00, 0xFF, 0xFF, 0xE0, 0xE0], false) {
-            Ok(mut iterator) => assert_eq!(iterator.next_packet(), None),
+            Ok(mut packet_extraction_progress) => assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None),
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
 
@@ -1744,25 +1778,25 @@ pub(crate) mod test {
         let second = space_packet::<8>(0x22);
 
         match packet_extraction.extract(&[0x00, 0x00, 0x02, 0xE0, 0xE0, 0x08, 0x01, 0xC0], false) {
-            Ok(mut iterator) => assert_eq!(iterator.next_packet(), None),
+            Ok(mut packet_extraction_progress) => assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None),
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
 
         match packet_extraction.extract(&[0x00, 0x00, 0x05, 0x00, 0x00, 0x01, 0x22, 0x22, 0xE0, 0xE0], false) {
-            Ok(mut iterator) => {
-                assert_eq!(iterator.next_packet(), complete(&second));
-                assert_eq!(iterator.next_packet(), None);
+            Ok(mut packet_extraction_progress) => {
+                assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), complete(&second));
+                assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None);
             },
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
 
         match packet_extraction.extract(&[0x00, 0x00, 0x00, 0x08, 0x01, 0xC0], false) {
-            Ok(mut iterator) => assert_eq!(iterator.next_packet(), None),
+            Ok(mut packet_extraction_progress) => assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None),
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
 
         match packet_extraction.extract(&[0x00, 0x00, 0x00, 0xE0, 0xE0], true) {
-            Ok(mut iterator) => assert_eq!(iterator.next_packet(), None),
+            Ok(mut packet_extraction_progress) => assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None),
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
     }
@@ -1784,30 +1818,30 @@ pub(crate) mod test {
 
         for (transfer_frame_data_field, expected) in [(&[0x80, 0x08, 0x01, 0xC0, 0x00][..], None), (&[0xA0, 0x00, 0x02, 0x33, 0x33][..], None), (&[0xC0, 0x33][..], complete(&packet))] {
             match packet_extraction.extract(transfer_frame_data_field, false) {
-                Ok(mut iterator) => {
-                    assert_eq!(iterator.next_packet(), expected);
-                    assert_eq!(iterator.next_packet(), None);
+                Ok(mut packet_extraction_progress) => {
+                    assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), expected);
+                    assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None);
                 },
                 Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
             }
         }
 
         match packet_extraction.extract(&blocked_transfer_frame_data_field, false) {
-            Ok(mut iterator) => {
-                assert_eq!(iterator.next_packet(), complete(&blocked));
-                assert_eq!(iterator.next_packet(), complete(&blocked));
-                assert_eq!(iterator.next_packet(), None);
+            Ok(mut packet_extraction_progress) => {
+                assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), complete(&blocked));
+                assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), complete(&blocked));
+                assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None);
             },
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
 
         match packet_extraction.extract(&[0xC0, 0x33], false) {
-            Ok(mut iterator) => assert_eq!(iterator.next_packet(), None),
+            Ok(mut packet_extraction_progress) => assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), None),
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
 
         match packet_extraction.extract(&[0xE0, 0x08, 0x01], false) {
-            Ok(mut iterator) => assert_eq!(iterator.next_packet(), Some(Err(TransferFrameDataFieldExtractionError::InvalidPacketLength))),
+            Ok(mut packet_extraction_progress) => assert_eq!(packet_extraction.next_packet(&mut packet_extraction_progress).map(|extracted_packet| extracted_packet.map(|extracted_packet| packet_extraction.packet(extracted_packet))), Some(Err(TransferFrameDataFieldExtractionError::InvalidPacketLength))),
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),
         }
     }
@@ -1815,6 +1849,7 @@ pub(crate) mod test {
     #[test]
     fn extracts_access_service_data_units() {
         let mut buffer = [0u8; 8];
+
         let mut access_service_data_unit_extraction = match AccessServiceDataUnitExtraction::new(&mut buffer) {
             Ok(access_service_data_unit_extraction) => access_service_data_unit_extraction,
             Err(transfer_frame_data_field_extraction_error) => panic!("{transfer_frame_data_field_extraction_error:?}"),

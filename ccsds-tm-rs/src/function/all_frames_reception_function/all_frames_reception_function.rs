@@ -68,6 +68,7 @@ mod test {
             Ok(all_frames_reception_function) => all_frames_reception_function,
             Err(all_frames_reception_function_error) => panic!("invalid all frames reception function: {:?}", all_frames_reception_function_error),
         };
+
         let mut transfer_frame = [0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x83, 0xF1];
 
         assert!(all_frames_reception_function.presence_of_frame_error_control());
@@ -86,6 +87,7 @@ mod test {
             Ok(all_frames_reception_function) => all_frames_reception_function,
             Err(all_frames_reception_function_error) => panic!("invalid all frames reception function: {:?}", all_frames_reception_function_error),
         };
+
         let mut transfer_frame = [0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
         assert!(!all_frames_reception_function.presence_of_frame_error_control());

@@ -7,7 +7,7 @@ pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_hea
 
 /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
 pub struct MasterChannelIdentifierMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> MasterChannelIdentifierMut<'a> {
@@ -18,6 +18,16 @@ impl<'a> MasterChannelIdentifierMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
@@ -77,6 +87,7 @@ impl<'a> MasterChannelIdentifierMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::MASTER_CHANNEL_IDENTIFIER_LENGTH;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::MasterChannelIdentifierError;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::master_channel_identifier_mut::MasterChannelIdentifierMut;
 
@@ -109,5 +120,22 @@ mod test {
         assert_eq!(master_channel_identifier.set_transfer_frame_version_number(0b100), Err(MasterChannelIdentifierError::InvalidTransferFrameVersionNumber));
         assert_eq!(master_channel_identifier.set_spacecraft_identifier(0x400), Err(MasterChannelIdentifierError::InvalidSpacecraftIdentifier));
         assert!(matches!(MasterChannelIdentifierMut::new(&mut [0u8; 3]), Err(MasterChannelIdentifierError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; MASTER_CHANNEL_IDENTIFIER_LENGTH];
+
+        let mut master_channel_identifier = match MasterChannelIdentifierMut::new(&mut buffer) {
+            Ok(master_channel_identifier) => master_channel_identifier,
+            Err(master_channel_identifier_error) => panic!("invalid master channel identifier: {:?}", master_channel_identifier_error),
+        };
+
+        assert_eq!(master_channel_identifier.buffer(), &[0u8; MASTER_CHANNEL_IDENTIFIER_LENGTH]);
+
+        master_channel_identifier.buffer_mut().fill(0xFF);
+
+        assert_eq!(master_channel_identifier.buffer(), &[0xFF; MASTER_CHANNEL_IDENTIFIER_LENGTH]);
+        assert_eq!(buffer, [0xFF; MASTER_CHANNEL_IDENTIFIER_LENGTH]);
     }
 }

@@ -1,17 +1,11 @@
-pub mod time_request;
-pub mod time_indication;
-pub mod event_request;
-pub mod event_indication;
+pub mod primitive;
+pub mod event_subscriptions;
 pub mod synchronization_service_provider;
-
-use core::convert::Infallible;
+pub mod synchronization_service_user;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SynchronizationServiceProviderError<SenderError = Infallible, UserError = Infallible> {
-    UnmanagedServiceAccessPointAddress,
+pub enum EventSubscriptionsError {
     EventSubscriptionPoolFull,
-    SenderError(SenderError),
-    UserError(UserError),
 }
 
 /// CCSDS 853.0-M-1 - 3.1 Service Parameters

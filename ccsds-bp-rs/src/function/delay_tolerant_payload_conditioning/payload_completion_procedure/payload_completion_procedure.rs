@@ -39,11 +39,14 @@ impl PayloadCompletionProcedure {
             Some(outbound_index) => outbound_index,
             None => return Err(DelayTolerantPayloadConditioningProcedureError::OutboundDataProtocolDataUnitPoolFull),
         };
+
         let outbound = &mut state.outbound_data_protocol_data_units[outbound_index];
+
         let payload_sequence_number = match transmission_profile.retransmission_limit {
             0 => 0,
             _ => payload_aggregator.payload_counter,
         };
+
         let header = DelayTolerantPayloadConditioningProtocolDataUnitHeader::new(ProtocolDataUnitType::Data, transmission_profile.profile_identifier, payload_sequence_number);
         let payload = &payload_aggregator.payload_buffer[..payload_aggregator.payload_length];
         let encoded = Self::encode(&header, payload, outbound.buffer);

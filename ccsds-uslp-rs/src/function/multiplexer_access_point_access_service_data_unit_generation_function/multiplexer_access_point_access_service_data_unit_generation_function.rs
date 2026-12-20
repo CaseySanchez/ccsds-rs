@@ -67,7 +67,7 @@ impl<'c, 'b> MultiplexerAccessPointAccessServiceDataUnitGenerationFunction<'c, '
             return Err(MultiplexerAccessPointAccessServiceDataUnitGenerationFunctionError::InvalidServiceDataUnitLength);
         }
 
-        Ok(AccessServiceDataUnitConstructionIterator::new(&self.access_service_data_unit_construction, self.buffer, multiplexer_access_point_access_service_data_unit))
+        Ok(AccessServiceDataUnitConstructionIterator::new(self.access_service_data_unit_construction, self.buffer, multiplexer_access_point_access_service_data_unit))
     }
 }
 
@@ -75,8 +75,8 @@ impl<'c, 'b> MultiplexerAccessPointAccessServiceDataUnitGenerationFunction<'c, '
 mod test {
     use crate::function::managed_parameters::TransferFrameType;
     use crate::function::managed_parameters::test::SPACECRAFT_IDENTIFIER;
-    use crate::function::managed_parameters::test::master_channel;
     use crate::function::managed_parameters::test::fixed_length_multiplexer_access_point_channels;
+    use crate::function::managed_parameters::test::master_channel;
     use crate::function::managed_parameters::test::physical_channel;
     use crate::function::managed_parameters::test::virtual_channel;
     use crate::function::multiplexer_access_point_access_service_data_unit_generation_function::MultiplexerAccessPointAccessServiceDataUnitGenerationFunctionError;

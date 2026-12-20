@@ -20,6 +20,16 @@ impl BundleExpirationProcedure {
             Err(_) => false,
         })
     }
+
+    /// RFC 5050 - 5.5 Bundle Expiration
+    pub fn next_expiration<Neighbor>(&self, state: &BundleProtocolAgentState<'_, Neighbor>) -> Option<u64> {
+        (0..state.stored_bundles.len())
+            .filter_map(|index| match decode_slot(state.stored_bundles, index) {
+                Ok(bundle) => bundle.primary_bundle_block.creation_timestamp.time.saturating_add(bundle.primary_bundle_block.lifetime).checked_add(1),
+                Err(_) => None,
+            })
+            .min()
+    }
 }
 
 #[cfg(test)]
@@ -37,5 +47,17 @@ mod test {
 
         assert_eq!(BundleExpirationProcedure::new().expire(&state, time(1100)), None);
         assert_eq!(BundleExpirationProcedure::new().expire(&state, time(1101)), Some(index));
+    }
+
+    #[test]
+    fn reports_the_earliest_expiration() {
+        agent_state!(state, 2);
+
+        assert_eq!(BundleExpirationProcedure::new().next_expiration(&state), None);
+
+        TestBundle::new(0, b"data").store(&mut state, BundleState::new(None, 0)).unwrap();
+
+        assert_eq!(BundleExpirationProcedure::new().next_expiration(&state), Some(1101));
+        assert_eq!(BundleExpirationProcedure::new().expire(&state, time(1101)), Some(0));
     }
 }

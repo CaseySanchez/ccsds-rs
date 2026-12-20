@@ -1,18 +1,18 @@
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::VIRTUAL_CHANNEL_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::MASTER_CHANNEL_IDENTIFIER_LENGTH;
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
-use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::VIRTUAL_CHANNEL_IDENTIFIER_MAXIMUM;
 
 pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::OperationalControlFieldFlag;
 pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
 pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::master_channel_identifier::MasterChannelIdentifier;
-pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::transfer_frame_data_field_status::TransferFrameDataFieldStatus;
 pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::master_channel_identifier_mut::MasterChannelIdentifierMut;
+pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::transfer_frame_data_field_status::TransferFrameDataFieldStatus;
 pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::transfer_frame_data_field_status_mut::TransferFrameDataFieldStatusMut;
 
 /// CCSDS 132.0-B-3 - 4.1.2 Transfer Frame Primary Header
 pub struct TransferFramePrimaryHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TransferFramePrimaryHeaderMut<'a> {
@@ -23,6 +23,16 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2 Transfer Frame Primary Header
@@ -43,7 +53,10 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         let master_channel_identifier_start = 0usize;
         let master_channel_identifier_end = master_channel_identifier_start + MASTER_CHANNEL_IDENTIFIER_LENGTH;
 
-        MasterChannelIdentifier { buffer: &self.buffer[master_channel_identifier_start..master_channel_identifier_end] }
+        match MasterChannelIdentifier::new(&self.buffer[master_channel_identifier_start..master_channel_identifier_end]) {
+            Ok(master_channel_identifier) => master_channel_identifier,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2.3 Virtual Channel Identifier
@@ -90,7 +103,10 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         let transfer_frame_data_field_status_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH - TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
         let transfer_frame_data_field_status_end = transfer_frame_data_field_status_start + TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
 
-        TransferFrameDataFieldStatus { buffer: &self.buffer[transfer_frame_data_field_status_start..transfer_frame_data_field_status_end] }
+        match TransferFrameDataFieldStatus::new(&self.buffer[transfer_frame_data_field_status_start..transfer_frame_data_field_status_end]) {
+            Ok(transfer_frame_data_field_status) => transfer_frame_data_field_status,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
@@ -98,7 +114,10 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         let master_channel_identifier_start = 0usize;
         let master_channel_identifier_end = master_channel_identifier_start + MASTER_CHANNEL_IDENTIFIER_LENGTH;
 
-        MasterChannelIdentifierMut { buffer: &mut self.buffer[master_channel_identifier_start..master_channel_identifier_end] }
+        match MasterChannelIdentifierMut::new(&mut self.buffer[master_channel_identifier_start..master_channel_identifier_end]) {
+            Ok(master_channel_identifier) => master_channel_identifier,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2.3 Virtual Channel Identifier
@@ -136,13 +155,17 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         let transfer_frame_data_field_status_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH - TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
         let transfer_frame_data_field_status_end = transfer_frame_data_field_status_start + TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
 
-        TransferFrameDataFieldStatusMut { buffer: &mut self.buffer[transfer_frame_data_field_status_start..transfer_frame_data_field_status_end] }
+        match TransferFrameDataFieldStatusMut::new(&mut self.buffer[transfer_frame_data_field_status_start..transfer_frame_data_field_status_end]) {
+            Ok(transfer_frame_data_field_status) => transfer_frame_data_field_status,
+            Err(_) => unreachable!(),
+        }
     }
 }
 
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::OperationalControlFieldFlag;
+    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::SynchronizationFlag;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header_mut::TransferFramePrimaryHeaderMut;
@@ -183,5 +206,22 @@ mod test {
 
         assert_eq!(transfer_frame_primary_header.set_virtual_channel_identifier(8), Err(TransferFramePrimaryHeaderError::InvalidVirtualChannelIdentifier));
         assert!(matches!(TransferFramePrimaryHeaderMut::new(&mut [0u8; 5]), Err(TransferFramePrimaryHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let mut transfer_frame_primary_header = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+
+        transfer_frame_primary_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
     }
 }

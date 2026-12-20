@@ -2,7 +2,7 @@ pub use crate::protocol_data_unit::space_packet::packet_data_field::packet_secon
 
 /// CCSDS 133.0-B-2 - 4.1.4.2.2 Time Code Field
 pub struct TimeCodeFieldMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TimeCodeFieldMut<'a> {
@@ -14,12 +14,22 @@ impl<'a> TimeCodeFieldMut<'a> {
 
         Ok(Self { buffer })
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.2 Time Code Field
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.2 Time Code Field
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
 mod test {
-    use crate::protocol_data_unit::space_packet::packet_data_field::packet_secondary_header::time_code_field::time_code_field_mut::TimeCodeFieldMut;
     use crate::protocol_data_unit::space_packet::packet_data_field::packet_secondary_header::time_code_field::time_code_field_mut::TimeCodeFieldError;
+    use crate::protocol_data_unit::space_packet::packet_data_field::packet_secondary_header::time_code_field::time_code_field_mut::TimeCodeFieldMut;
 
     #[test]
     fn accepts_integral_number_of_octets() {
@@ -33,5 +43,22 @@ mod test {
         let mut buffer: [u8; 0] = [];
 
         assert_eq!(TimeCodeFieldMut::new(&mut buffer).err(), Some(TimeCodeFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0x11, 0x22];
+
+        let mut time_code_field = match TimeCodeFieldMut::new(&mut buffer) {
+            Ok(time_code_field) => time_code_field,
+            Err(time_code_field_error) => panic!("invalid time code field: {:?}", time_code_field_error),
+        };
+
+        assert_eq!(time_code_field.buffer(), &[0x11, 0x22]);
+
+        time_code_field.buffer_mut().copy_from_slice(&[0x33, 0x44]);
+
+        assert_eq!(time_code_field.buffer(), &[0x33, 0x44]);
+        assert_eq!(buffer, [0x33, 0x44]);
     }
 }

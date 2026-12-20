@@ -19,7 +19,9 @@ impl<'a> DataItemBlock<'a> {
             Ok(decoded) => decoded,
             Err(error) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::SelfDelimitingNumericValueError(error)),
         };
+
         let application_data_item_start = application_data_item_length_length;
+
         let application_data_item_end = match usize::try_from(application_data_item_length.value) {
             Ok(length) => match application_data_item_start.checked_add(length) {
                 Some(application_data_item_end) => application_data_item_end,
@@ -50,6 +52,7 @@ impl<'a> DataItemBlock<'a> {
             Ok(length) => length,
             Err(error) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::SelfDelimitingNumericValueError(error)),
         };
+
         let application_data_item_start = application_data_item_length_length;
         let application_data_item_end = application_data_item_start + self.application_data_item.len();
 

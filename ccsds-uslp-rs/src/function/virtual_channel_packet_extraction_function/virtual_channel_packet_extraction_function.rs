@@ -1,7 +1,9 @@
+use crate::function::ExtractedPacket;
+use crate::function::PacketExtractionOutput;
 pub use crate::function::virtual_channel_packet_extraction_function::VirtualChannelPacketExtractionFunctionError;
 
 use crate::function::PacketExtraction;
-use crate::function::PacketExtractionIterator;
+use crate::function::PacketExtractionProgress;
 use crate::function::PacketLengthField;
 use crate::function::managed_parameters::MasterChannelManagedParameters;
 use crate::function::managed_parameters::PhysicalChannelManagedParameters;
@@ -39,11 +41,34 @@ impl<'c, 'b, Length: PacketLengthField> VirtualChannelPacketExtractionFunction<'
     }
 
     /// CCSDS 732.1-B-3 - 4.3.6 VC Packet Extraction Function
-    pub fn extract<'f, 'p>(&'f mut self, transfer_frame_data_field: &'p [u8], loss_flag: bool) -> Result<PacketExtractionIterator<'f, 'c, 'b, 'p, Length>, VirtualChannelPacketExtractionFunctionError> {
+    pub fn extract<'p>(&self, transfer_frame_data_field: &'p [u8], loss_flag: bool) -> Result<PacketExtractionProgress<'p>, VirtualChannelPacketExtractionFunctionError> {
         match self.packet_extraction.extract(transfer_frame_data_field, loss_flag) {
-            Ok(packet_extraction_iterator) => Ok(packet_extraction_iterator),
+            Ok(packet_extraction_progress) => Ok(packet_extraction_progress),
             Err(transfer_frame_data_field_extraction_error) => Err(VirtualChannelPacketExtractionFunctionError::TransferFrameDataFieldExtractionError(transfer_frame_data_field_extraction_error)),
         }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.6 VC Packet Extraction Function
+    pub fn poll<'a, 'p: 'a>(&'a mut self, packet_extraction_progress: &mut PacketExtractionProgress<'p>) -> Option<Result<PacketExtractionOutput<'a>, VirtualChannelPacketExtractionFunctionError>> {
+        match self.next_packet(packet_extraction_progress) {
+            Some(Ok(extracted_packet)) => Some(Ok(self.packet(extracted_packet))),
+            Some(Err(virtual_channel_packet_extraction_function_error)) => Some(Err(virtual_channel_packet_extraction_function_error)),
+            None => None,
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.6 VC Packet Extraction Function
+    pub(crate) fn next_packet<'p>(&mut self, packet_extraction_progress: &mut PacketExtractionProgress<'p>) -> Option<Result<ExtractedPacket<'p>, VirtualChannelPacketExtractionFunctionError>> {
+        match self.packet_extraction.next_packet(packet_extraction_progress) {
+            Some(Ok(extracted_packet)) => Some(Ok(extracted_packet)),
+            Some(Err(transfer_frame_data_field_extraction_error)) => Some(Err(VirtualChannelPacketExtractionFunctionError::TransferFrameDataFieldExtractionError(transfer_frame_data_field_extraction_error))),
+            None => None,
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.6 VC Packet Extraction Function
+    pub(crate) fn packet<'a>(&'a self, extracted_packet: ExtractedPacket<'a>) -> PacketExtractionOutput<'a> {
+        self.packet_extraction.packet(extracted_packet)
     }
 }
 
@@ -72,20 +97,22 @@ mod test {
         assert!(matches!(VirtualChannelPacketExtractionFunction::new(&physical_channel, &master_channel, &virtual_channel(TransferFrameType::FixedLength, 1, multiplexer_access_point_channels()), SpacePacketAndEncapsulationPacket, &mut buffer), Err(VirtualChannelPacketExtractionFunctionError::ManagedParametersError(_)) | Err(VirtualChannelPacketExtractionFunctionError::UnmanagedVirtualChannel)));
 
         let virtual_channel = virtual_channel(TransferFrameType::FixedLength, 1, virtual_channel_packets());
+
         let mut virtual_channel_packet_extraction_function = match VirtualChannelPacketExtractionFunction::new(&physical_channel, &master_channel, &virtual_channel, SpacePacketAndEncapsulationPacket, &mut buffer) {
             Ok(virtual_channel_packet_extraction_function) => virtual_channel_packet_extraction_function,
             Err(virtual_channel_packet_extraction_function_error) => panic!("invalid virtual channel packet extraction function: {:?}", virtual_channel_packet_extraction_function_error),
         };
+
         let transfer_frame_data_field = [0x00, 0x00, 0x00, 0x08, 0x01, 0xC0, 0x00, 0x00, 0x01, 0x11, 0x11, 0xE1, 0x03, 0x00];
 
         assert!(virtual_channel_packet_extraction_function.matches(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1)));
 
-        let mut packet_extraction_iterator = match virtual_channel_packet_extraction_function.extract(&transfer_frame_data_field, false) {
-            Ok(packet_extraction_iterator) => packet_extraction_iterator,
+        let mut packet_extraction_progress = match virtual_channel_packet_extraction_function.extract(&transfer_frame_data_field, false) {
+            Ok(packet_extraction_progress) => packet_extraction_progress,
             Err(virtual_channel_packet_extraction_function_error) => panic!("invalid transfer frame data field: {:?}", virtual_channel_packet_extraction_function_error),
         };
 
-        assert_eq!(packet_extraction_iterator.next_packet(), Some(Ok(PacketExtractionOutput { packet: &[0x08, 0x01, 0xC0, 0x00, 0x00, 0x01, 0x11, 0x11], packet_version_number: 0, packet_quality_indicator: PacketQualityIndicator::Complete })));
-        assert_eq!(packet_extraction_iterator.next_packet(), None);
+        assert_eq!(virtual_channel_packet_extraction_function.poll(&mut packet_extraction_progress), Some(Ok(PacketExtractionOutput { packet: &[0x08, 0x01, 0xC0, 0x00, 0x00, 0x01, 0x11, 0x11], packet_version_number: 0, packet_quality_indicator: PacketQualityIndicator::Complete })));
+        assert_eq!(virtual_channel_packet_extraction_function.poll(&mut packet_extraction_progress), None);
     }
 }

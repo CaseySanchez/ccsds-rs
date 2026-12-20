@@ -13,10 +13,12 @@ impl<'a> EndpointIdentifierReferences<'a> {
     /// RFC 5050 - 4.5.2 Canonical Bundle Block Format
     pub fn decode(buffer: &'a [u8]) -> Result<(Self, usize), EndpointIdentifierError> {
         let endpoint_identifier_reference_count_start = 0;
+
         let (endpoint_identifier_reference_count, endpoint_identifier_reference_count_length) = match SelfDelimitingNumericValue::decode(&buffer[endpoint_identifier_reference_count_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(EndpointIdentifierError::SelfDelimitingNumericValueError(error)),
         };
+
         let endpoint_identifier_reference_count_end = endpoint_identifier_reference_count_start + endpoint_identifier_reference_count_length;
 
         let endpoint_identifier_references_start = endpoint_identifier_reference_count_end;
@@ -71,6 +73,7 @@ impl<'a> EndpointIdentifierReferences<'a> {
         }
 
         let endpoint_identifier_reference_count_start = 0;
+
         let mut endpoint_identifier_references_end = match SelfDelimitingNumericValue::new(self.endpoint_identifier_reference_count()).encode(&mut buffer[endpoint_identifier_reference_count_start..]) {
             Ok(endpoint_identifier_reference_count_length) => endpoint_identifier_reference_count_start + endpoint_identifier_reference_count_length,
             Err(error) => return Err(EndpointIdentifierError::SelfDelimitingNumericValueError(error)),

@@ -1,12 +1,22 @@
 /// CCSDS 732.1-B-3 - 3.2.4 Virtual Channel Access Service Data Unit
 pub struct VirtualChannelAccessServiceDataUnitMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> VirtualChannelAccessServiceDataUnitMut<'a> {
     /// CCSDS 732.1-B-3 - 3.2.4 Virtual Channel Access Service Data Unit
     pub fn new(buffer: &'a mut [u8]) -> Self {
         Self { buffer }
+    }
+
+    /// CCSDS 732.1-B-3 - 3.2.4 Virtual Channel Access Service Data Unit
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.1-B-3 - 3.2.4 Virtual Channel Access Service Data Unit
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 }
 
@@ -22,5 +32,19 @@ mod test {
         virtual_channel_access_service_data_unit.buffer.copy_from_slice(&[0xBE, 0xEF]);
 
         assert_eq!(virtual_channel_access_service_data_unit.buffer, &[0xBE, 0xEF]);
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 2];
+
+        let mut virtual_channel_access_service_data_unit = VirtualChannelAccessServiceDataUnitMut::new(&mut buffer);
+
+        assert_eq!(virtual_channel_access_service_data_unit.buffer(), &[0u8; 2]);
+
+        virtual_channel_access_service_data_unit.buffer_mut().fill(0xFF);
+
+        assert_eq!(virtual_channel_access_service_data_unit.buffer(), &[0xFF; 2]);
+        assert_eq!(buffer, [0xFF; 2]);
     }
 }

@@ -1,21 +1,23 @@
-use core::convert::Infallible;
-
 use ccsds_cop1_rs::service::CommunicationsOperationProcedureParameters;
-use ccsds_io_rs::receiver::Receiver;
 
 use crate::function::FrameDataUnitIndication;
 use crate::function::PacketLengthField;
 use crate::function::ProcessSecurity;
 use crate::function::all_frames_reception_function::all_frames_reception_function::AllFramesReceptionFunction;
+use crate::function::all_frames_reception_function::all_frames_reception_function::ReceivedTransferFrames;
 use crate::function::master_channel_demultiplexing_function::master_channel_demultiplexing_function::MasterChannelDemultiplexingFunction;
 use crate::function::master_channel_demultiplexing_function::master_channel_demultiplexing_function::MasterChannelDemultiplexingRoute;
 use crate::function::multiplexer_access_point_demultiplexing_function::multiplexer_access_point_demultiplexing_function::MultiplexerAccessPointDemultiplexingFunction;
 use crate::function::multiplexer_access_point_demultiplexing_function::multiplexer_access_point_demultiplexing_function::ServiceAccessPoint as MultiplexerAccessPointServiceAccessPoint;
+use crate::function::multiplexer_access_point_packet_extraction_function::multiplexer_access_point_packet_extraction_function::ExtractedPacket;
 use crate::function::multiplexer_access_point_packet_extraction_function::multiplexer_access_point_packet_extraction_function::MultiplexerAccessPointPacketExtractionFunction;
+use crate::function::multiplexer_access_point_packet_extraction_function::multiplexer_access_point_packet_extraction_function::MultiplexerAccessPointPackets;
 use crate::function::multiplexer_access_point_reception_function::multiplexer_access_point_reception_function::MultiplexerAccessPointReceptionFunction;
+use crate::function::multiplexer_access_point_reception_function::multiplexer_access_point_reception_function::ServiceDataUnitLocation;
 use crate::function::virtual_channel_demultiplexing_function::virtual_channel_demultiplexing_function::VirtualChannelDemultiplexingFunction;
 use crate::function::virtual_channel_demultiplexing_function::virtual_channel_demultiplexing_function::VirtualChannelDemultiplexingRoute;
 use crate::function::virtual_channel_packet_extraction_function::virtual_channel_packet_extraction_function::VirtualChannelPacketExtractionFunction;
+use crate::function::virtual_channel_packet_extraction_function::virtual_channel_packet_extraction_function::VirtualChannelPackets;
 use crate::function::virtual_channel_reception_function::virtual_channel_reception_function::ServiceAccessPoint as VirtualChannelServiceAccessPoint;
 use crate::function::virtual_channel_reception_function::virtual_channel_reception_function::VirtualChannelReceptionFunction;
 use crate::protocol_data_unit::tc_transfer_frame::tc_transfer_frame::TcTransferFrame;
@@ -23,12 +25,11 @@ use crate::service::GlobalVirtualChannelIdentifier;
 use crate::service::master_channel_frame_service::master_channel_frame_indication::MasterChannelFrameIndication;
 use crate::service::virtual_channel_access_service::virtual_channel_access_indication::VirtualChannelAccessIndication;
 use crate::service::virtual_channel_frame_service::virtual_channel_frame_indication::VirtualChannelFrameIndication;
-use crate::service_data_unit::virtual_channel_access_service_data_unit::virtual_channel_access_service_data_unit::VirtualChannelAccessServiceDataUnit;
 
+pub use crate::service::receiving_end::Indication;
 pub use crate::service::receiving_end::ReceivingEndError;
-pub use crate::service::receiving_end::ServiceUser;
 
-type ProviderError<Security, UserError, ReceiverError> = ReceivingEndError<<Security as ProcessSecurity>::Error, UserError, ReceiverError>;
+type ProviderError<Security> = ReceivingEndError<<Security as ProcessSecurity>::Error>;
 
 /// CCSDS 232.0-B-4 - 4.4 Protocol Procedures at the Receiving End
 pub struct ReceivingEnd<'p, 'c, 'b, FarmParameters, Security, Length>
@@ -76,7 +77,7 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 4.4.5.4 FARM-1 Procedure
-    pub fn buffer_release_signal<UserError, ReceiverError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier) -> Result<(), ProviderError<Security, UserError, ReceiverError>> {
+    pub fn buffer_release_signal(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier) -> Result<(), ProviderError<Security>> {
         match self.virtual_channel_reception_functions.iter_mut().find(|virtual_channel_reception_function| virtual_channel_reception_function.matches(global_virtual_channel_identifier)) {
             Some(virtual_channel_reception_function) => {
                 virtual_channel_reception_function.buffer_release_signal();
@@ -88,7 +89,7 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
-    pub fn communications_link_control_word<UserError, ReceiverError>(&self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, status_field: u8, no_radio_frequency_available_flag: bool, no_bit_lock_flag: bool, communications_link_control_word: &mut [u8]) -> Result<(), ProviderError<Security, UserError, ReceiverError>> {
+    pub fn communications_link_control_word(&self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, status_field: u8, no_radio_frequency_available_flag: bool, no_bit_lock_flag: bool, communications_link_control_word: &mut [u8]) -> Result<(), ProviderError<Security>> {
         let virtual_channel_reception_function = match self.virtual_channel_reception_functions.iter().find(|virtual_channel_reception_function| virtual_channel_reception_function.matches(global_virtual_channel_identifier)) {
             Some(virtual_channel_reception_function) => virtual_channel_reception_function,
             None => return Err(ReceivingEndError::UnmanagedServiceAccessPoint),
@@ -101,9 +102,9 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 3.6.3.4 VCA.indication
-    fn virtual_channel_access_indication<'a>(frame_data_unit_indication: &FrameDataUnitIndication<'a>) -> VirtualChannelAccessIndication<'a> {
+    fn virtual_channel_access_indication<'a>(frame_data_unit_indication: &FrameDataUnitIndication<'a>) -> VirtualChannelAccessIndication<&'a [u8]> {
         VirtualChannelAccessIndication {
-            virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(frame_data_unit_indication.user_data),
+            virtual_channel_access_service_data_unit: frame_data_unit_indication.user_data,
             global_virtual_channel_identifier: frame_data_unit_indication.global_virtual_channel_identifier,
             service_type: Some(frame_data_unit_indication.service_type),
             verification_status_code: None,
@@ -111,296 +112,228 @@ where
     }
 
     /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
-    pub async fn receive<User, UserError>(&mut self, data: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, Infallible>>
-    where
-        User: ServiceUser<UserError>,
-    {
-        self.transfer_frames(data, user).await
-    }
+    pub fn receive<'e>(&'e mut self, data: &'e mut [u8]) -> ReceivingEndIndications<'e, 'p, 'c, 'b, FarmParameters, Security, Length> {
+        let transfer_frames = self.all_frames_reception_function.receive(data);
 
-    /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
-    pub async fn receive_from<LowerLayer, User, UserError>(&mut self, receiver: &mut LowerLayer, buffer: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, LowerLayer::Error>>
-    where
-        LowerLayer: Receiver,
-        User: ServiceUser<UserError>,
-    {
-        let data_length = match receiver.receive(buffer).await {
-            Ok(data_length) => data_length,
-            Err(receiver_error) => return Err(ReceivingEndError::ReceiverError(receiver_error)),
-        };
-
-        let data_start = 0usize;
-        let data_end = data_length;
-
-        let data = match buffer.get_mut(data_start..data_end) {
-            Some(data) => data,
-            None => return Err(ReceivingEndError::InvalidReceivedLength),
-        };
-
-        self.transfer_frames(data, user).await
-    }
-
-    /// CCSDS 232.0-B-4 - 4.4.9 All Frames Reception Function
-    async fn transfer_frames<User, UserError, ReceiverError>(&mut self, data: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
-    where
-        User: ServiceUser<UserError>,
-    {
-        let all_frames_reception_function = self.all_frames_reception_function;
-        let presence_of_frame_error_control = all_frames_reception_function.presence_of_frame_error_control();
-        let mut result = Ok(());
-
-        for transfer_frame in all_frames_reception_function.receive(data) {
-            let transfer_frame = match transfer_frame {
-                Ok(transfer_frame) => transfer_frame,
-                Err(_) => continue,
-            };
-
-            let global_virtual_channel_identifier = {
-                let tc_transfer_frame = match TcTransferFrame::new(transfer_frame, presence_of_frame_error_control) {
-                    Ok(tc_transfer_frame) => tc_transfer_frame,
-                    Err(_) => continue,
-                };
-
-                match self.master_channel_demultiplexing_function.demultiplex(&tc_transfer_frame) {
-                    MasterChannelDemultiplexingRoute::MasterChannelFrameService(master_channel_identifier) => {
-                        if let Err(user_error) = user.send(&MasterChannelFrameIndication { frame: tc_transfer_frame, master_channel_identifier }).await {
-                            first_error(&mut result, ReceivingEndError::UserError(user_error));
-                        }
-
-                        continue;
-                    },
-                    MasterChannelDemultiplexingRoute::VirtualChannelDemultiplexing(_) => match self.virtual_channel_demultiplexing_functions.iter().find_map(|virtual_channel_demultiplexing_function| virtual_channel_demultiplexing_function.demultiplex(&tc_transfer_frame)) {
-                        Some(VirtualChannelDemultiplexingRoute::VirtualChannelFrameService(global_virtual_channel_identifier)) => {
-                            if let Err(user_error) = user.send(&VirtualChannelFrameIndication { frame: tc_transfer_frame, global_virtual_channel_identifier }).await {
-                                first_error(&mut result, ReceivingEndError::UserError(user_error));
-                            }
-
-                            continue;
-                        },
-                        Some(VirtualChannelDemultiplexingRoute::VirtualChannelReception(global_virtual_channel_identifier)) => global_virtual_channel_identifier,
-                        None => continue,
-                    },
-                }
-            };
-
-            if let Err(receiving_end_error) = self.virtual_channel_reception(&global_virtual_channel_identifier, transfer_frame, user).await {
-                first_error(&mut result, receiving_end_error);
-            }
-        }
-
-        result
-    }
-
-    /// CCSDS 232.0-B-4 - 4.4.5 Virtual Channel Reception Function
-    async fn virtual_channel_reception<User, UserError, ReceiverError>(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, transfer_frame: &mut [u8], user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
-    where
-        User: ServiceUser<UserError>,
-    {
-        let virtual_channel_reception_function = match self.virtual_channel_reception_functions.iter_mut().find(|virtual_channel_reception_function| virtual_channel_reception_function.matches(global_virtual_channel_identifier)) {
-            Some(virtual_channel_reception_function) => virtual_channel_reception_function,
-            None => return Ok(()),
-        };
-
-        let (service_access_point, frame_data_unit_indication) = match virtual_channel_reception_function.receive(transfer_frame) {
-            Ok(Some(frame_data_unit)) => frame_data_unit,
-            Ok(None) => return Ok(()),
-            Err(virtual_channel_reception_function_error) => return Err(ReceivingEndError::VirtualChannelReceptionFunctionError(virtual_channel_reception_function_error)),
-        };
-
-        match service_access_point {
-            VirtualChannelServiceAccessPoint::MultiplexerAccessPointDemultiplexingFunction => self.multiplexer_access_point_demultiplexing(&frame_data_unit_indication, user).await,
-            VirtualChannelServiceAccessPoint::VirtualChannelPacketExtractionFunction => {
-                let virtual_channel_packet_extraction_function = match self.virtual_channel_packet_extraction_functions.iter().find(|virtual_channel_packet_extraction_function| virtual_channel_packet_extraction_function.matches(&frame_data_unit_indication.global_virtual_channel_identifier)) {
-                    Some(virtual_channel_packet_extraction_function) => virtual_channel_packet_extraction_function,
-                    None => return Ok(()),
-                };
-
-                let virtual_channel_packets = match virtual_channel_packet_extraction_function.extract(&frame_data_unit_indication) {
-                    Ok(virtual_channel_packets) => virtual_channel_packets,
-                    Err(virtual_channel_packet_extraction_function_error) => return Err(ReceivingEndError::VirtualChannelPacketExtractionFunctionError(virtual_channel_packet_extraction_function_error)),
-                };
-
-                for virtual_channel_packet_indication in virtual_channel_packets {
-                    if let Err(user_error) = user.send(&virtual_channel_packet_indication).await {
-                        return Err(ReceivingEndError::UserError(user_error));
-                    }
-                }
-
-                Ok(())
-            },
-            VirtualChannelServiceAccessPoint::VirtualChannelAccessServiceUser => match user.send(&Self::virtual_channel_access_indication(&frame_data_unit_indication)).await {
-                Ok(()) => Ok(()),
-                Err(user_error) => Err(ReceivingEndError::UserError(user_error)),
-            },
-        }
-    }
-
-    /// CCSDS 232.0-B-4 - 4.4.3 MAP Demultiplexing Function
-    async fn multiplexer_access_point_demultiplexing<User, UserError, ReceiverError>(&mut self, frame_data_unit_indication: &FrameDataUnitIndication<'_>, user: &mut User) -> Result<(), ProviderError<Security, UserError, ReceiverError>>
-    where
-        User: ServiceUser<UserError>,
-    {
-        let multiplexer_access_point_demultiplexing_function = match self.multiplexer_access_point_demultiplexing_functions.iter().find(|multiplexer_access_point_demultiplexing_function| multiplexer_access_point_demultiplexing_function.matches(&frame_data_unit_indication.global_virtual_channel_identifier)) {
-            Some(multiplexer_access_point_demultiplexing_function) => multiplexer_access_point_demultiplexing_function,
-            None => return Ok(()),
-        };
-
-        match multiplexer_access_point_demultiplexing_function.demultiplex(frame_data_unit_indication) {
-            Some(MultiplexerAccessPointServiceAccessPoint::MultiplexerAccessPointPacketExtractionFunction(global_multiplexer_access_point_identifier)) => {
-                let multiplexer_access_point_packet_extraction_function = match self.multiplexer_access_point_packet_extraction_functions.iter_mut().find(|multiplexer_access_point_packet_extraction_function| multiplexer_access_point_packet_extraction_function.matches(&global_multiplexer_access_point_identifier)) {
-                    Some(multiplexer_access_point_packet_extraction_function) => multiplexer_access_point_packet_extraction_function,
-                    None => return Ok(()),
-                };
-
-                let multiplexer_access_point_packets = match multiplexer_access_point_packet_extraction_function.extract(frame_data_unit_indication) {
-                    Ok(multiplexer_access_point_packets) => multiplexer_access_point_packets,
-                    Err(multiplexer_access_point_packet_extraction_function_error) => return Err(ReceivingEndError::MultiplexerAccessPointPacketExtractionFunctionError(multiplexer_access_point_packet_extraction_function_error)),
-                };
-
-                for multiplexer_access_point_packet_indication in multiplexer_access_point_packets {
-                    if let Err(user_error) = user.send(&multiplexer_access_point_packet_indication).await {
-                        return Err(ReceivingEndError::UserError(user_error));
-                    }
-                }
-
-                Ok(())
-            },
-            Some(MultiplexerAccessPointServiceAccessPoint::MultiplexerAccessPointReceptionFunction(global_multiplexer_access_point_identifier)) => {
-                let multiplexer_access_point_reception_function = match self.multiplexer_access_point_reception_functions.iter_mut().find(|multiplexer_access_point_reception_function| multiplexer_access_point_reception_function.matches(&global_multiplexer_access_point_identifier)) {
-                    Some(multiplexer_access_point_reception_function) => multiplexer_access_point_reception_function,
-                    None => return Ok(()),
-                };
-
-                match multiplexer_access_point_reception_function.receive(frame_data_unit_indication) {
-                    Ok(Some(multiplexer_access_point_access_indication)) => match user.send(&multiplexer_access_point_access_indication).await {
-                        Ok(()) => Ok(()),
-                        Err(user_error) => Err(ReceivingEndError::UserError(user_error)),
-                    },
-                    Ok(None) => Ok(()),
-                    Err(multiplexer_access_point_reception_function_error) => Err(ReceivingEndError::MultiplexerAccessPointReceptionFunctionError(multiplexer_access_point_reception_function_error)),
-                }
-            },
-            None => Ok(()),
-        }
+        ReceivingEndIndications { receiving_end: self, transfer_frames, packets: None }
     }
 }
 
 /// CCSDS 232.0-B-4 - 4.4 Protocol Procedures at the Receiving End
-fn first_error<Error>(result: &mut Result<(), Error>, error: Error) {
-    if result.is_ok() {
-        *result = Err(error);
+enum PendingPackets<'e> {
+    MultiplexerAccessPointPackets { index: usize, multiplexer_access_point_packets: MultiplexerAccessPointPackets<'e> },
+    VirtualChannelPackets { index: usize, virtual_channel_packets: VirtualChannelPackets<'e> },
+}
+
+/// CCSDS 232.0-B-4 - 4.4 Protocol Procedures at the Receiving End
+enum ReceivedServiceDataUnit<'e> {
+    Indication(Indication<'e>),
+    MultiplexerAccessPointPacket { index: usize, extracted_packet: ExtractedPacket<'e> },
+    MultiplexerAccessPointServiceDataUnit { index: usize, service_data_unit_location: ServiceDataUnitLocation<'e>, frame_data_unit_indication: FrameDataUnitIndication<'e> },
+}
+
+/// CCSDS 232.0-B-4 - 4.4 Protocol Procedures at the Receiving End
+pub struct ReceivingEndIndications<'e, 'p, 'c, 'b, FarmParameters, Security, Length>
+where
+    FarmParameters: CommunicationsOperationProcedureParameters<GlobalVirtualChannelIdentifier = GlobalVirtualChannelIdentifier>,
+{
+    receiving_end: &'e mut ReceivingEnd<'p, 'c, 'b, FarmParameters, Security, Length>,
+    transfer_frames: ReceivedTransferFrames<'c, 'e>,
+    packets: Option<PendingPackets<'e>>,
+}
+
+impl<'e, 'p, 'c, 'b, FarmParameters, Security, Length> ReceivingEndIndications<'e, 'p, 'c, 'b, FarmParameters, Security, Length>
+where
+    FarmParameters: CommunicationsOperationProcedureParameters<GlobalVirtualChannelIdentifier = GlobalVirtualChannelIdentifier>,
+    Security: ProcessSecurity,
+    Length: PacketLengthField,
+{
+    /// CCSDS 232.0-B-4 - 4.4 Protocol Procedures at the Receiving End
+    pub fn poll(&mut self) -> Result<Option<Indication<'_>>, ProviderError<Security>> {
+        let received_service_data_unit = loop {
+            if let Some(received_service_data_unit) = self.next_packet() {
+                break received_service_data_unit;
+            }
+
+            let transfer_frame = match self.transfer_frames.next() {
+                Some(Ok(transfer_frame)) => transfer_frame,
+                Some(Err(_)) => continue,
+                None => return Ok(None),
+            };
+
+            match self.transfer_frame(transfer_frame) {
+                Ok(Some(received_service_data_unit)) => break received_service_data_unit,
+                Ok(None) => {},
+                Err(receiving_end_error) => return Err(receiving_end_error),
+            }
+        };
+
+        match received_service_data_unit {
+            ReceivedServiceDataUnit::Indication(indication) => Ok(Some(indication)),
+            ReceivedServiceDataUnit::MultiplexerAccessPointPacket { index, extracted_packet } => Ok(Some(Indication::MultiplexerAccessPointPacketIndication(self.receiving_end.multiplexer_access_point_packet_extraction_functions[index].indication(extracted_packet)))),
+            ReceivedServiceDataUnit::MultiplexerAccessPointServiceDataUnit { index, service_data_unit_location, frame_data_unit_indication } => Ok(Some(Indication::MultiplexerAccessPointAccessIndication(self.receiving_end.multiplexer_access_point_reception_functions[index].indication(service_data_unit_location, &frame_data_unit_indication)))),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.4.1 MAP Packet Extraction Function
+    fn next_packet(&mut self) -> Option<ReceivedServiceDataUnit<'e>> {
+        let received_service_data_unit = match &mut self.packets {
+            Some(PendingPackets::MultiplexerAccessPointPackets { index, multiplexer_access_point_packets }) => self.receiving_end.multiplexer_access_point_packet_extraction_functions[*index].next_packet(multiplexer_access_point_packets).map(|extracted_packet| ReceivedServiceDataUnit::MultiplexerAccessPointPacket { index: *index, extracted_packet }),
+            Some(PendingPackets::VirtualChannelPackets { index, virtual_channel_packets }) => self.receiving_end.virtual_channel_packet_extraction_functions[*index].poll(virtual_channel_packets).map(|virtual_channel_packet_indication| ReceivedServiceDataUnit::Indication(Indication::VirtualChannelPacketIndication(virtual_channel_packet_indication))),
+            None => None,
+        };
+
+        if received_service_data_unit.is_none() {
+            self.packets = None;
+        }
+
+        received_service_data_unit
+    }
+
+    /// CCSDS 232.0-B-4 - 4.4.8 Master Channel Demultiplexing Function
+    fn transfer_frame(&mut self, transfer_frame: &'e mut [u8]) -> Result<Option<ReceivedServiceDataUnit<'e>>, ProviderError<Security>> {
+        let (master_channel_demultiplexing_route, virtual_channel_demultiplexing_route) = {
+            let tc_transfer_frame = match TcTransferFrame::new(transfer_frame, self.receiving_end.all_frames_reception_function.presence_of_frame_error_control()) {
+                Ok(tc_transfer_frame) => tc_transfer_frame,
+                Err(_) => return Ok(None),
+            };
+
+            (self.receiving_end.master_channel_demultiplexing_function.demultiplex(&tc_transfer_frame), self.receiving_end.virtual_channel_demultiplexing_functions.iter().find_map(|virtual_channel_demultiplexing_function| virtual_channel_demultiplexing_function.demultiplex(&tc_transfer_frame)))
+        };
+
+        match (master_channel_demultiplexing_route, virtual_channel_demultiplexing_route) {
+            (MasterChannelDemultiplexingRoute::MasterChannelFrameService(master_channel_identifier), _) => Ok(Some(ReceivedServiceDataUnit::Indication(Indication::MasterChannelFrameIndication(MasterChannelFrameIndication { frame: transfer_frame, master_channel_identifier })))),
+            (MasterChannelDemultiplexingRoute::VirtualChannelDemultiplexing(_), Some(VirtualChannelDemultiplexingRoute::VirtualChannelFrameService(global_virtual_channel_identifier))) => Ok(Some(ReceivedServiceDataUnit::Indication(Indication::VirtualChannelFrameIndication(VirtualChannelFrameIndication { frame: transfer_frame, global_virtual_channel_identifier })))),
+            (MasterChannelDemultiplexingRoute::VirtualChannelDemultiplexing(_), Some(VirtualChannelDemultiplexingRoute::VirtualChannelReception(global_virtual_channel_identifier))) => self.virtual_channel_reception(&global_virtual_channel_identifier, transfer_frame),
+            (MasterChannelDemultiplexingRoute::VirtualChannelDemultiplexing(_), None) => Ok(None),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.4.5 Virtual Channel Reception Function
+    fn virtual_channel_reception(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier, transfer_frame: &'e mut [u8]) -> Result<Option<ReceivedServiceDataUnit<'e>>, ProviderError<Security>> {
+        let virtual_channel_reception_function = match self.receiving_end.virtual_channel_reception_functions.iter_mut().find(|virtual_channel_reception_function| virtual_channel_reception_function.matches(global_virtual_channel_identifier)) {
+            Some(virtual_channel_reception_function) => virtual_channel_reception_function,
+            None => return Ok(None),
+        };
+
+        let (service_access_point, frame_data_unit_indication) = match virtual_channel_reception_function.receive(transfer_frame) {
+            Ok(Some(frame_data_unit)) => frame_data_unit,
+            Ok(None) => return Ok(None),
+            Err(virtual_channel_reception_function_error) => return Err(ReceivingEndError::VirtualChannelReceptionFunctionError(virtual_channel_reception_function_error)),
+        };
+
+        match service_access_point {
+            VirtualChannelServiceAccessPoint::MultiplexerAccessPointDemultiplexingFunction => self.multiplexer_access_point_demultiplexing(frame_data_unit_indication),
+            VirtualChannelServiceAccessPoint::VirtualChannelPacketExtractionFunction => {
+                let index = match self.receiving_end.virtual_channel_packet_extraction_functions.iter().position(|virtual_channel_packet_extraction_function| virtual_channel_packet_extraction_function.matches(&frame_data_unit_indication.global_virtual_channel_identifier)) {
+                    Some(index) => index,
+                    None => return Ok(None),
+                };
+
+                match self.receiving_end.virtual_channel_packet_extraction_functions[index].extract(&frame_data_unit_indication) {
+                    Ok(virtual_channel_packets) => {
+                        self.packets = Some(PendingPackets::VirtualChannelPackets { index, virtual_channel_packets });
+
+                        Ok(None)
+                    },
+                    Err(virtual_channel_packet_extraction_function_error) => Err(ReceivingEndError::VirtualChannelPacketExtractionFunctionError(virtual_channel_packet_extraction_function_error)),
+                }
+            },
+            VirtualChannelServiceAccessPoint::VirtualChannelAccessServiceUser => Ok(Some(ReceivedServiceDataUnit::Indication(Indication::VirtualChannelAccessIndication(ReceivingEnd::<'p, 'c, 'b, FarmParameters, Security, Length>::virtual_channel_access_indication(&frame_data_unit_indication))))),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.4.3 MAP Demultiplexing Function
+    fn multiplexer_access_point_demultiplexing(&mut self, frame_data_unit_indication: FrameDataUnitIndication<'e>) -> Result<Option<ReceivedServiceDataUnit<'e>>, ProviderError<Security>> {
+        let multiplexer_access_point_demultiplexing_function = match self.receiving_end.multiplexer_access_point_demultiplexing_functions.iter().find(|multiplexer_access_point_demultiplexing_function| multiplexer_access_point_demultiplexing_function.matches(&frame_data_unit_indication.global_virtual_channel_identifier)) {
+            Some(multiplexer_access_point_demultiplexing_function) => multiplexer_access_point_demultiplexing_function,
+            None => return Ok(None),
+        };
+
+        match multiplexer_access_point_demultiplexing_function.demultiplex(&frame_data_unit_indication) {
+            Some(MultiplexerAccessPointServiceAccessPoint::MultiplexerAccessPointPacketExtractionFunction(global_multiplexer_access_point_identifier)) => {
+                let index = match self.receiving_end.multiplexer_access_point_packet_extraction_functions.iter().position(|multiplexer_access_point_packet_extraction_function| multiplexer_access_point_packet_extraction_function.matches(&global_multiplexer_access_point_identifier)) {
+                    Some(index) => index,
+                    None => return Ok(None),
+                };
+
+                match self.receiving_end.multiplexer_access_point_packet_extraction_functions[index].extract(&frame_data_unit_indication) {
+                    Ok(multiplexer_access_point_packets) => {
+                        self.packets = Some(PendingPackets::MultiplexerAccessPointPackets { index, multiplexer_access_point_packets });
+
+                        Ok(None)
+                    },
+                    Err(multiplexer_access_point_packet_extraction_function_error) => Err(ReceivingEndError::MultiplexerAccessPointPacketExtractionFunctionError(multiplexer_access_point_packet_extraction_function_error)),
+                }
+            },
+            Some(MultiplexerAccessPointServiceAccessPoint::MultiplexerAccessPointReceptionFunction(global_multiplexer_access_point_identifier)) => {
+                let index = match self.receiving_end.multiplexer_access_point_reception_functions.iter().position(|multiplexer_access_point_reception_function| multiplexer_access_point_reception_function.matches(&global_multiplexer_access_point_identifier)) {
+                    Some(index) => index,
+                    None => return Ok(None),
+                };
+
+                match self.receiving_end.multiplexer_access_point_reception_functions[index].reassemble(&frame_data_unit_indication) {
+                    Ok(Some(service_data_unit_location)) => Ok(Some(ReceivedServiceDataUnit::MultiplexerAccessPointServiceDataUnit { index, service_data_unit_location, frame_data_unit_indication })),
+                    Ok(None) => Ok(None),
+                    Err(multiplexer_access_point_reception_function_error) => Err(ReceivingEndError::MultiplexerAccessPointReceptionFunctionError(multiplexer_access_point_reception_function_error)),
+                }
+            },
+            None => Ok(None),
+        }
     }
 }
 
 #[cfg(test)]
 mod test {
-    use ccsds_io_rs::receiver::Receiver;
-    use ccsds_io_rs::sender::Sender;
 
     use crate::function::managed_parameters::test::SPACECRAFT_IDENTIFIER;
-    use crate::function::test::block_on;
     use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH;
     use crate::protocol_data_unit::communications_link_control_word::communications_link_control_word::CommunicationsLinkControlWord;
     use crate::service::MasterChannelIdentifier;
     use crate::service::ServiceType;
+    use crate::service::receiving_end::Indication;
     use crate::service::receiving_end::ReceivingEndError;
-    use crate::service::test::FailingUser;
-    use crate::service::test::Indication;
+    use crate::service::test::Loopback;
+    use crate::service::test::NotificationRecorder;
     use crate::service::test::Recorder;
     use crate::service::test::SERVICE_DATA_UNIT_IDENTIFIER;
+    use crate::service::test::TestParameters;
     use crate::service::test::expect;
+    use crate::service::test::fixture;
     use crate::service::test::global_virtual_channel_identifier;
-    use crate::service::test::loopback_fixture;
+    use crate::service::test::receive;
+    use crate::service::test::transfer;
     use crate::service::virtual_channel_access_service::virtual_channel_access_request::VirtualChannelAccessRequest;
-    use crate::service_data_unit::virtual_channel_access_service_data_unit::virtual_channel_access_service_data_unit::VirtualChannelAccessServiceDataUnit;
-
-    const RECEIVER_LENGTH: usize = 64;
-
-    struct TestReceiver {
-        data: [u8; RECEIVER_LENGTH],
-        length: usize,
-        reported_length: usize,
-        failing: bool,
-    }
-
-    impl TestReceiver {
-        fn new(received: &[u8]) -> Self {
-            let mut data = [0u8; RECEIVER_LENGTH];
-            let data_start = 0usize;
-            let data_end = received.len();
-
-            data[data_start..data_end].copy_from_slice(received);
-
-            Self { data, length: received.len(), reported_length: received.len(), failing: false }
-        }
-
-        fn copy(&mut self, buffer: &mut [u8]) -> Result<usize, ()> {
-            if self.failing {
-                return Err(());
-            }
-
-            let data_start = 0usize;
-            let data_end = self.length;
-
-            buffer[data_start..data_end].copy_from_slice(&self.data[data_start..data_end]);
-
-            Ok(self.reported_length)
-        }
-    }
-
-    impl Receiver for TestReceiver {
-        type Error = ();
-
-        async fn receive(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
-            self.copy(buffer)
-        }
-    }
 
     #[test]
-    fn receives_from_lower_layer() {
+    fn receives_transfer_frames() {
         let master_channel_frame_service_access_points: [MasterChannelIdentifier; 0] = [];
 
-        loopback_fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
+        fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
 
         let data = [1u8, 2, 3];
-        let virtual_channel_access_request = VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&data), global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 3), service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER, service_type: ServiceType::Expedited };
+        let virtual_channel_access_request: VirtualChannelAccessRequest<_, TestParameters> = VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: &data, global_virtual_channel_identifier: global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 3), service_data_unit_identifier: SERVICE_DATA_UNIT_IDENTIFIER, service_type: ServiceType::Expedited };
+        let mut channel_coding = Loopback::new();
+        let mut notification_recorder = NotificationRecorder::new();
 
-        assert_eq!(block_on(sending_end.send(&virtual_channel_access_request)), Ok(()));
+        assert_eq!(transfer(&mut expect(sending_end.virtual_channel_access_request(&virtual_channel_access_request).map_err(|_| ())), &mut channel_coding, &mut notification_recorder), Ok(()));
 
-        let mut receiver = TestReceiver::new(sending_end.channel_coding.received());
-        let mut buffer = [0u8; RECEIVER_LENGTH];
-        let mut recorder = Recorder::new();
+        let mut receiving_end_indications = receiving_end.receive(channel_coding.received());
 
-        let result = block_on(receiving_end.receive_from(&mut receiver, &mut buffer, &mut recorder));
+        match receiving_end_indications.poll() {
+            Ok(Some(Indication::VirtualChannelAccessIndication(virtual_channel_access_indication))) => assert_eq!(virtual_channel_access_indication.virtual_channel_access_service_data_unit, &data),
+            Ok(_) => panic!("missing virtual channel access indication"),
+            Err(receiving_end_error) => panic!("{receiving_end_error:?}"),
+        }
 
-        assert_eq!(result, Ok(()));
-        assert!(recorder.find(Indication::VirtualChannelAccess).next().is_some_and(|record| record.data() == data));
-
-        receiver.reported_length = RECEIVER_LENGTH + 1;
-
-        let result = block_on(receiving_end.receive_from(&mut receiver, &mut buffer, &mut recorder));
-
-        assert_eq!(result, Err(ReceivingEndError::InvalidReceivedLength));
-
-        receiver.failing = true;
-
-        let result = block_on(receiving_end.receive_from(&mut receiver, &mut buffer, &mut recorder));
-
-        assert_eq!(result, Err(ReceivingEndError::ReceiverError(())));
-
-        let mut failing_user = FailingUser;
-        let received = sending_end.channel_coding.received();
-
-        let result = block_on(receiving_end.receive(received, &mut failing_user));
-
-        assert_eq!(result, Err(ReceivingEndError::UserError(())));
+        assert!(matches!(receiving_end_indications.poll(), Ok(None)));
     }
 
     #[test]
     fn discards_invalid_transfer_frames() {
         let master_channel_frame_service_access_points: [MasterChannelIdentifier; 0] = [];
 
-        loopback_fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
+        fixture!(_sending_end, receiving_end, &master_channel_frame_service_access_points);
 
         let mut corrupted = crate::function::test::transfer_frame::<12>(SPACECRAFT_IDENTIFIER, 3, true);
         let mut unmanaged = crate::function::test::transfer_frame::<12>(SPACECRAFT_IDENTIFIER, 9, true);
@@ -409,26 +342,24 @@ mod test {
 
         corrupted[corrupted_index] ^= 0xFF;
 
-        assert_eq!(block_on(receiving_end.receive(&mut corrupted, &mut recorder)), Ok(()));
-        assert_eq!(block_on(receiving_end.receive(&mut unmanaged, &mut recorder)), Ok(()));
+        assert_eq!(receive(&mut receiving_end.receive(&mut corrupted), &mut recorder), Ok(()));
+        assert_eq!(receive(&mut receiving_end.receive(&mut unmanaged), &mut recorder), Ok(()));
         assert_eq!(recorder.count, 0);
-        assert_eq!(sending_end.channel_coding.count, 0);
     }
 
     #[test]
     fn reports_communications_link_control_words() {
         let master_channel_frame_service_access_points: [MasterChannelIdentifier; 0] = [];
 
-        loopback_fixture!(sending_end, receiving_end, &master_channel_frame_service_access_points);
+        fixture!(_sending_end, receiving_end, &master_channel_frame_service_access_points);
 
         let mut buffer = [0u8; COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH];
 
-        assert_eq!(receiving_end.communications_link_control_word::<(), ()>(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1), 0, false, true, &mut buffer), Ok(()));
+        assert_eq!(receiving_end.communications_link_control_word(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1), 0, false, true, &mut buffer), Ok(()));
         assert_eq!(expect(CommunicationsLinkControlWord::new(&buffer)).virtual_channel_identification(), 1);
         assert!(expect(CommunicationsLinkControlWord::new(&buffer)).no_bit_lock_flag());
-        assert_eq!(receiving_end.communications_link_control_word::<(), ()>(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4), 0, false, false, &mut buffer), Err(ReceivingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(receiving_end.buffer_release_signal::<(), ()>(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1)), Ok(()));
-        assert_eq!(receiving_end.buffer_release_signal::<(), ()>(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4)), Err(ReceivingEndError::UnmanagedServiceAccessPoint));
-        assert_eq!(sending_end.channel_coding.count, 0);
+        assert_eq!(receiving_end.communications_link_control_word(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4), 0, false, false, &mut buffer), Err(ReceivingEndError::UnmanagedServiceAccessPoint));
+        assert_eq!(receiving_end.buffer_release_signal(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 1)), Ok(()));
+        assert_eq!(receiving_end.buffer_release_signal(&global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 4)), Err(ReceivingEndError::UnmanagedServiceAccessPoint));
     }
 }

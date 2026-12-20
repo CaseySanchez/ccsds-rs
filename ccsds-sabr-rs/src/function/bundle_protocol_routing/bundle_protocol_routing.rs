@@ -64,6 +64,7 @@ impl<'a> BundleProtocolRouting<'a> {
             Some(bundle_payload_block) => bundle_payload_block.block_type_specific_data.len(),
             None => 0,
         };
+
         let header_length = bundle_length.saturating_sub(payload_length);
 
         estimated_volume_consumption(header_length as u64, payload_length as u64)
@@ -72,6 +73,7 @@ impl<'a> BundleProtocolRouting<'a> {
     /// CCSDS 734.3-B-1 - 3.2 Contact Graph Routing
     pub fn routing_bundle(bundle: &Bundle<'_>, extended_class_of_service: Option<&ExtendedClassOfServiceBlock>) -> Result<RoutingBundle, BundleProtocolRoutingError> {
         let primary_bundle_block = &bundle.primary_bundle_block;
+
         let destination_node = match primary_bundle_block.destination_endpoint_identifier() {
             Ok(endpoint_identifier) => match InterplanetaryNetworkEndpointIdentifier::from_endpoint_identifier(&endpoint_identifier) {
                 Ok(interplanetary_network_endpoint_identifier) => interplanetary_network_endpoint_identifier.node_number,
@@ -79,10 +81,12 @@ impl<'a> BundleProtocolRouting<'a> {
             },
             Err(_) => return Err(BundleProtocolRoutingError::InvalidDestination),
         };
+
         let priority = match Self::priority(bundle, extended_class_of_service) {
             Ok(priority) => priority,
             Err(error) => return Err(error),
         };
+
         let flags = &primary_bundle_block.bundle_processing_control_flags;
 
         Ok(RoutingBundle {
@@ -169,6 +173,7 @@ mod test {
     use ccsds_bp_rs::protocol_data_unit::bundle_processing_control_flags::Priority;
     use ccsds_bp_rs::protocol_data_unit::bundle_processing_control_flags::bundle_processing_control_flags::BundleProcessingControlFlags;
     use ccsds_bp_rs::protocol_data_unit::canonical_bundle_block::canonical_bundle_block::CanonicalBundleBlock;
+    use ccsds_bp_rs::protocol_data_unit::endpoint_identifier::dictionary::Dictionary;
     use ccsds_bp_rs::protocol_data_unit::endpoint_identifier::dictionary_mut::DictionaryMut;
     use ccsds_bp_rs::protocol_data_unit::endpoint_identifier::endpoint_identifier::EndpointIdentifier;
     use ccsds_bp_rs::protocol_data_unit::extended_class_of_service_block::extended_class_of_service_block::ExtendedClassOfServiceBlock;
@@ -199,7 +204,7 @@ mod test {
 
         flags.set_priority(priority).unwrap();
 
-        let primary_bundle_block = PrimaryBundleBlock::new(flags, destination, source, source, source, CreationTimestamp::new(0, 0), 5000, dictionary.dictionary(), None, None);
+        let primary_bundle_block = PrimaryBundleBlock::new(flags, destination, source, source, source, CreationTimestamp::new(0, 0), 5000, Dictionary::new(dictionary.buffer()), None, None);
         let mut payload_flags = BlockProcessingControlFlags::default();
 
         payload_flags.set_last_block(true);
@@ -277,6 +282,7 @@ mod test {
             reason_code: StatusReportReasonCode::NoKnownRouteToDestinationFromHere,
             declare_failure: false,
         };
+
         let mut buffer = [0u8; 256];
         let length = encode(Priority::Normal, (b"ipn", b"9.1"), &mut buffer);
         let (bundle, _) = Bundle::decode(&buffer[..length]).unwrap();

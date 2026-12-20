@@ -4,7 +4,7 @@ pub use crate::service_data_unit::operational_control_field_service_data_unit::O
 
 /// CCSDS 132.0-B-3 - 3.2.5 Operational Control Field Service Data Unit (OCF_SDU)
 pub struct OperationalControlFieldServiceDataUnit<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> OperationalControlFieldServiceDataUnit<'a> {
@@ -16,10 +16,16 @@ impl<'a> OperationalControlFieldServiceDataUnit<'a> {
 
         Ok(Self { buffer })
     }
+
+    /// CCSDS 132.0-B-3 - 3.2.5 Operational Control Field Service Data Unit (OCF_SDU)
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::service_data_unit::operational_control_field_service_data_unit::OPERATIONAL_CONTROL_FIELD_SERVICE_DATA_UNIT_LENGTH;
     use crate::service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnitError;
     use crate::service_data_unit::operational_control_field_service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnit;
 
@@ -32,5 +38,17 @@ mod test {
     fn rejects_invalid_length() {
         assert!(matches!(OperationalControlFieldServiceDataUnit::new(&[0u8; 3]), Err(OperationalControlFieldServiceDataUnitError::InvalidLength)));
         assert!(matches!(OperationalControlFieldServiceDataUnit::new(&[0u8; 5]), Err(OperationalControlFieldServiceDataUnitError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; OPERATIONAL_CONTROL_FIELD_SERVICE_DATA_UNIT_LENGTH];
+
+        let octets = match OperationalControlFieldServiceDataUnit::new(&buffer) {
+            Ok(operational_control_field_service_data_unit) => operational_control_field_service_data_unit.buffer(),
+            Err(operational_control_field_service_data_unit_error) => panic!("invalid operational control field service data unit: {:?}", operational_control_field_service_data_unit_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

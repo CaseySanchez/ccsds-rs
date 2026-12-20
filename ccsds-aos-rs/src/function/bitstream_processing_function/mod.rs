@@ -4,5 +4,4 @@ pub mod bitstream_processing_function;
 pub enum BitstreamProcessingFunctionError {
     InvalidBitstreamProtocolDataUnitLength,
     InvalidIdlePattern,
-    InvalidNumberOfBits,
 }

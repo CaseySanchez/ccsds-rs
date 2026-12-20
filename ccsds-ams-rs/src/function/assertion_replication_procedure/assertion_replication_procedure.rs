@@ -39,6 +39,7 @@ impl AssertionReplicationProcedure {
             unit_number: envelope_header.unit_number(),
             role_number: envelope_header.source_identifier_number(),
         };
+
         let bit = neighbor_bit(neighbor_index);
 
         let is_member = match remote_ams_gateway_state.petition_index(&subscription_specification) {

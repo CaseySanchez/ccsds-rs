@@ -9,7 +9,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.7 Delivery Vector
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeliveryVector<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> DeliveryVector<'a> {
@@ -20,6 +20,11 @@ impl<'a> DeliveryVector<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.7 Delivery Vector
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.7 Delivery Vector
@@ -178,5 +183,12 @@ mod test {
         assert_eq!(DeliveryVector::encode(16, &[], &mut [0u8; 1]), Err(SupplementaryDataError::InvalidDeliveryVectorNumber));
         assert_eq!(DeliveryVector::encode(1, &[DeliveryPointName::decode(b"a=b").unwrap(); 16], &mut [0u8; 128]), Err(SupplementaryDataError::InvalidNumberOfEntries));
         assert_eq!(DeliveryVector::encode(1, &[DeliveryPointName::decode(b"a=b").unwrap()], &mut [0u8; 4]), Err(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0x10u8];
+
+        assert_eq!(DeliveryVector::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

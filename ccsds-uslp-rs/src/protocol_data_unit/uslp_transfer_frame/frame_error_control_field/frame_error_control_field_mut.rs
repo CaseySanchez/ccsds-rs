@@ -6,7 +6,7 @@ pub use crate::protocol_data_unit::uslp_transfer_frame::frame_error_control_fiel
 
 /// CCSDS 732.1-B-3 - 4.1.6 Frame Error Control Field
 pub struct FrameErrorControlFieldMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> FrameErrorControlFieldMut<'a> {
@@ -17,6 +17,16 @@ impl<'a> FrameErrorControlFieldMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.6 Frame Error Control Field
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.6 Frame Error Control Field
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.1-B-3 - 4.1.6 Frame Error Control Field
@@ -62,6 +72,7 @@ impl<'a> FrameErrorControlFieldMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::uslp_transfer_frame::frame_error_control_field::FRAME_ERROR_CONTROL_FIELD_LENGTH;
     use crate::protocol_data_unit::uslp_transfer_frame::frame_error_control_field::frame_error_control_field_mut::FrameErrorControlFieldMut;
 
     #[test]
@@ -95,5 +106,22 @@ mod test {
         frame_error_control_field.frame_error_control_field_encoding_procedure(&[]);
 
         assert_eq!(frame_error_control_field.frame_error_control_field(), 0xFFFF);
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; FRAME_ERROR_CONTROL_FIELD_LENGTH];
+
+        let mut frame_error_control_field = match FrameErrorControlFieldMut::new(&mut buffer) {
+            Ok(frame_error_control_field) => frame_error_control_field,
+            Err(frame_error_control_field_error) => panic!("invalid frame error control field: {:?}", frame_error_control_field_error),
+        };
+
+        assert_eq!(frame_error_control_field.buffer(), &[0u8; FRAME_ERROR_CONTROL_FIELD_LENGTH]);
+
+        frame_error_control_field.buffer_mut().fill(0xFF);
+
+        assert_eq!(frame_error_control_field.buffer(), &[0xFF; FRAME_ERROR_CONTROL_FIELD_LENGTH]);
+        assert_eq!(buffer, [0xFF; FRAME_ERROR_CONTROL_FIELD_LENGTH]);
     }
 }

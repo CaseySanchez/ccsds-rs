@@ -15,16 +15,20 @@ impl<'a> TopicBlock<'a> {
     /// CCSDS 734.2-B-1 - E4.4 Topic Block
     pub fn decode(buffer: &'a [u8]) -> Result<(Self, usize), DelayTolerantPayloadConditioningProtocolDataUnitError> {
         let topic_identifier_start = 0;
+
         let (topic_identifier, topic_identifier_length) = match SelfDelimitingNumericValue::decode(&buffer[topic_identifier_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::SelfDelimitingNumericValueError(error)),
         };
+
         let topic_identifier_end = topic_identifier_start + topic_identifier_length;
         let payload_record_count_start = topic_identifier_end;
+
         let (payload_record_count, payload_record_count_length) = match SelfDelimitingNumericValue::decode(&buffer[payload_record_count_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::SelfDelimitingNumericValueError(error)),
         };
+
         let payload_record_count_end = payload_record_count_start + payload_record_count_length;
         let topic_block_body_start = payload_record_count_end;
         let mut topic_block_body_end = topic_block_body_start;
@@ -53,12 +57,15 @@ impl<'a> TopicBlock<'a> {
     /// CCSDS 734.2-B-1 - E4.4 Topic Block
     pub fn encode_header(topic_identifier: u64, payload_record_count: u64, buffer: &mut [u8]) -> Result<usize, DelayTolerantPayloadConditioningProtocolDataUnitError> {
         let topic_identifier_start = 0;
+
         let topic_identifier_length = match SelfDelimitingNumericValue::new(topic_identifier).encode(&mut buffer[topic_identifier_start..]) {
             Ok(length) => length,
             Err(_) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::InvalidLength),
         };
+
         let topic_identifier_end = topic_identifier_start + topic_identifier_length;
         let payload_record_count_start = topic_identifier_end;
+
         let payload_record_count_length = match SelfDelimitingNumericValue::new(payload_record_count).encode(&mut buffer[payload_record_count_start..]) {
             Ok(length) => length,
             Err(_) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::InvalidLength),

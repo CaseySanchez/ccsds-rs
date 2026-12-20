@@ -85,10 +85,10 @@ fn decode_number(digits: &[u8]) -> Result<u64, EndpointIdentifierError> {
             return Err(EndpointIdentifierError::InvalidSchemeSpecificPart);
         }
 
-        let digit_value = u64::from(digit - b'0');
+        let digit_value = digit - b'0';
 
         number = match number.checked_mul(10) {
-            Some(shifted_number) => match shifted_number.checked_add(digit_value) {
+            Some(shifted_number) => match shifted_number.checked_add(u64::from(digit_value)) {
                 Some(accumulated_number) => accumulated_number,
                 None => return Err(EndpointIdentifierError::InvalidSchemeSpecificPart),
             },

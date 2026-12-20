@@ -38,15 +38,18 @@ impl<'a> Segment<'a> {
     /// RFC 5326 - 3 Segment Structure
     pub fn decode(buffer: &'a [u8]) -> Result<(Self, usize), SegmentError> {
         let segment_header_start = 0;
+
         let (segment_header, trailer_extension_count, segment_header_length) = match SegmentHeader::decode(&buffer[segment_header_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(SegmentError::SegmentHeaderError(error)),
         };
+
         let segment_header_end = segment_header_start + segment_header_length;
 
         let segment_content_start = segment_header_end;
         let segment_content_buffer = &buffer[segment_content_start..];
         let segment_type_code = segment_header.segment_type_code;
+
         let (segment_content, segment_content_length) = if segment_type_code.is_data_segment() {
             match DataSegment::decode(segment_type_code.is_checkpoint(), segment_content_buffer) {
                 Ok((data_segment, data_segment_length)) => (SegmentContent::DataSegment(data_segment), data_segment_length),
@@ -70,13 +73,16 @@ impl<'a> Segment<'a> {
                 Err(error) => return Err(SegmentError::ReportAcknowledgmentSegmentError(error)),
             }
         };
+
         let segment_content_end = segment_content_start + segment_content_length;
 
         let trailer_extensions_start = segment_content_end;
+
         let (trailer_extensions, trailer_extensions_length) = match Extensions::decode(trailer_extension_count, &buffer[trailer_extensions_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(SegmentError::ExtensionError(error)),
         };
+
         let trailer_extensions_end = trailer_extensions_start + trailer_extensions_length;
 
         Ok((Self::new(segment_header, segment_content, trailer_extensions), trailer_extensions_end))
@@ -129,14 +135,17 @@ impl<'a> Segment<'a> {
         }
 
         let segment_header_start = 0;
+
         let segment_header_length = match self.segment_header.encode(self.trailer_extensions.extension_count(), &mut buffer[segment_header_start..]) {
             Ok(segment_header_length) => segment_header_length,
             Err(error) => return Err(SegmentError::SegmentHeaderError(error)),
         };
+
         let segment_header_end = segment_header_start + segment_header_length;
 
         let segment_content_start = segment_header_end;
         let segment_content_buffer = &mut buffer[segment_content_start..];
+
         let segment_content_length = match self.segment_content {
             SegmentContent::DataSegment(data_segment) => match data_segment.encode(segment_content_buffer) {
                 Ok(data_segment_length) => data_segment_length,
@@ -156,13 +165,16 @@ impl<'a> Segment<'a> {
             },
             SegmentContent::CancelAcknowledgmentSegment => 0,
         };
+
         let segment_content_end = segment_content_start + segment_content_length;
 
         let trailer_extensions_start = segment_content_end;
+
         let trailer_extensions_length = match self.trailer_extensions.encode(&mut buffer[trailer_extensions_start..]) {
             Ok(trailer_extensions_length) => trailer_extensions_length,
             Err(error) => return Err(SegmentError::ExtensionError(error)),
         };
+
         let trailer_extensions_end = trailer_extensions_start + trailer_extensions_length;
 
         Ok(trailer_extensions_end)

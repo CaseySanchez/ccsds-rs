@@ -1,13 +1,13 @@
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BITSTREAM_DATA_POINTER_MAXIMUM;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
-use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::RESERVED_SPARE_RESERVED;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::RESERVED_SPARE_MAXIMUM;
+use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::RESERVED_SPARE_RESERVED;
 
 pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BitstreamProtocolDataUnitHeaderError;
 
 /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
 pub struct BitstreamProtocolDataUnitHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> BitstreamProtocolDataUnitHeaderMut<'a> {
@@ -18,6 +18,16 @@ impl<'a> BitstreamProtocolDataUnitHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
@@ -77,6 +87,7 @@ impl<'a> BitstreamProtocolDataUnitHeaderMut<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BITSTREAM_DATA_POINTER_NO_IDLE_DATA;
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BitstreamProtocolDataUnitHeaderError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::bitstream_protocol_data_unit_header_mut::BitstreamProtocolDataUnitHeaderMut;
 
@@ -112,5 +123,22 @@ mod test {
         assert_eq!(bitstream_protocol_data_unit_header.set_reserved_spare(0b01), Ok(()));
         assert_eq!(bitstream_protocol_data_unit_header.validate(), Err(BitstreamProtocolDataUnitHeaderError::InvalidReservedSpare));
         assert!(matches!(BitstreamProtocolDataUnitHeaderMut::new(&mut [0u8; 1]), Err(BitstreamProtocolDataUnitHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let mut bitstream_protocol_data_unit_header = match BitstreamProtocolDataUnitHeaderMut::new(&mut buffer) {
+            Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header,
+            Err(bitstream_protocol_data_unit_header_error) => panic!("invalid bitstream protocol data unit header: {:?}", bitstream_protocol_data_unit_header_error),
+        };
+
+        assert_eq!(bitstream_protocol_data_unit_header.buffer(), &[0u8; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+
+        bitstream_protocol_data_unit_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(bitstream_protocol_data_unit_header.buffer(), &[0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
     }
 }

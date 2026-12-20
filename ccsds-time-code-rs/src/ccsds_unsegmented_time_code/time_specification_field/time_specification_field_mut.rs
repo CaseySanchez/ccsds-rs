@@ -7,8 +7,8 @@ pub use crate::ccsds_unsegmented_time_code::time_specification_field::TimeSpecif
 
 /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
 pub struct TimeSpecificationFieldMut<'a> {
-    pub buffer: &'a mut [u8],
-    pub basic_time_unit_length: usize,
+    buffer: &'a mut [u8],
+    basic_time_unit_length: usize,
 }
 
 impl<'a> TimeSpecificationFieldMut<'a> {
@@ -27,6 +27,16 @@ impl<'a> TimeSpecificationFieldMut<'a> {
         }
 
         Ok(Self { buffer, basic_time_unit_length })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
@@ -63,6 +73,7 @@ impl<'a> TimeSpecificationFieldMut<'a> {
     pub fn fractional_time_unit_length(&self) -> usize {
         self.buffer.len() - self.basic_time_unit_length
     }
+
     /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
     pub fn set_basic_time_unit(&mut self, basic_time_unit: u64) -> Result<(), TimeSpecificationFieldError> {
         let basic_time_unit_bits = 8 * self.basic_time_unit_length as u32;
@@ -144,5 +155,22 @@ mod test {
             Ok(mut time_specification_field) => assert_eq!(time_specification_field.set_fractional_time_unit(1), Err(TimeSpecificationFieldError::InvalidFractionalTimeUnit)),
             Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
         }
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 6];
+
+        let mut time_specification_field = match TimeSpecificationFieldMut::new(&mut buffer, 4, 2) {
+            Ok(time_specification_field) => time_specification_field,
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        assert_eq!(time_specification_field.buffer(), &[0u8; 6]);
+
+        time_specification_field.buffer_mut().fill(0xFF);
+
+        assert_eq!(time_specification_field.buffer(), &[0xFF; 6]);
+        assert_eq!(buffer, [0xFF; 6]);
     }
 }

@@ -13,9 +13,9 @@ use crate::service::asynchronous_message_service::ROLE_NUMBER_REMOTE_AMS;
 /// CCSDS 735.1-B-1 - 4.3.8 Receive
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reception<'b> {
-    MessageIndication(MessageIndication<'b>),
-    QueryIndication(QueryIndication<'b>),
-    ReplyIndication(ReplyIndication<'b>),
+    MessageIndication(MessageIndication<&'b [u8]>),
+    QueryIndication(QueryIndication<&'b [u8]>),
+    ReplyIndication(ReplyIndication<&'b [u8]>),
 }
 
 /// CCSDS 735.1-B-1 - 4.3.8 Receive

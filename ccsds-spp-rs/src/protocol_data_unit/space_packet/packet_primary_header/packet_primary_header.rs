@@ -11,7 +11,7 @@ pub use crate::protocol_data_unit::space_packet::packet_primary_header::packet_s
 
 /// CCSDS 133.0-B-2 - 4.1.3 Packet Primary Header
 pub struct PacketPrimaryHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> PacketPrimaryHeader<'a> {
@@ -22,6 +22,11 @@ impl<'a> PacketPrimaryHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3 Packet Primary Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 133.0-B-2 - 4.1.3 Packet Primary Header
@@ -51,7 +56,10 @@ impl<'a> PacketPrimaryHeader<'a> {
         let packet_identification_start = 0usize;
         let packet_identification_end = packet_identification_start + PACKET_IDENTIFICATION_LENGTH;
 
-        PacketIdentification { buffer: &self.buffer[packet_identification_start..packet_identification_end] }
+        match PacketIdentification::new(&self.buffer[packet_identification_start..packet_identification_end]) {
+            Ok(packet_identification) => packet_identification,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
@@ -59,7 +67,10 @@ impl<'a> PacketPrimaryHeader<'a> {
         let packet_sequence_control_start = PACKET_IDENTIFICATION_LENGTH;
         let packet_sequence_control_end = packet_sequence_control_start + PACKET_SEQUENCE_CONTROL_LENGTH;
 
-        PacketSequenceControl { buffer: &self.buffer[packet_sequence_control_start..packet_sequence_control_end] }
+        match PacketSequenceControl::new(&self.buffer[packet_sequence_control_start..packet_sequence_control_end]) {
+            Ok(packet_sequence_control) => packet_sequence_control,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 133.0-B-2 - 4.1.3.5 Packet Data Length
@@ -77,11 +88,10 @@ impl<'a> PacketPrimaryHeader<'a> {
 mod test {
     use crate::protocol_data_unit::space_packet::packet_primary_header::PacketPrimaryHeaderError;
     use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PacketIdentificationError;
-    use crate::protocol_data_unit::space_packet::packet_primary_header::packet_primary_header::PacketPrimaryHeader;
-    use crate::protocol_data_unit::space_packet::packet_primary_header::packet_primary_header::PacketVersionNumber;
-
     use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PacketType;
     use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::SecondaryHeaderFlag;
+    use crate::protocol_data_unit::space_packet::packet_primary_header::packet_primary_header::PacketPrimaryHeader;
+    use crate::protocol_data_unit::space_packet::packet_primary_header::packet_primary_header::PacketVersionNumber;
     use crate::protocol_data_unit::space_packet::packet_primary_header::packet_sequence_control::SequenceFlags;
 
     fn packet_primary_header(buffer: &[u8]) -> PacketPrimaryHeader<'_> {
@@ -147,5 +157,17 @@ mod test {
                 Err(_) => panic!("invalid primary header length"),
             }
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0x15, 0xA5, 0x6A, 0x5C, 0x12, 0x34];
+
+        let octets = match PacketPrimaryHeader::new(&buffer) {
+            Ok(packet_primary_header) => packet_primary_header.buffer(),
+            Err(packet_primary_header_error) => panic!("invalid packet primary header: {:?}", packet_primary_header_error),
+        };
+
+        assert_eq!(octets, &[0x15, 0xA5, 0x6A, 0x5C, 0x12, 0x34]);
     }
 }

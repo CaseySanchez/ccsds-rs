@@ -7,13 +7,13 @@ pub use crate::service::asynchronous_message_service::register_request::Register
 use core::time::Duration;
 
 use crate::function::MetaAmsIndication;
+use crate::function::MetaAmsSource;
 use crate::function::copy_supplementary_data;
 use crate::function::encode_invitation_assertion_structure;
-use crate::function::store_meta_ams_protocol_data_unit;
-use crate::function::transmit_to_cell;
 use crate::function::encode_module_status_list;
-use crate::function::management_information_base::RegistrarManagementInformationBase;
+use crate::function::forward_meta_ams_protocol_data_unit;
 use crate::function::management_information_base::ModuleManagementInformationBase;
+use crate::function::management_information_base::RegistrarManagementInformationBase;
 use crate::function::meta_ams_module_state::RegistrationState;
 use crate::function::meta_ams_module_state::meta_ams_module_state::MetaAmsModuleState;
 use crate::function::meta_ams_source;
@@ -24,13 +24,13 @@ use crate::function::note_subscription;
 use crate::function::noted_assertion;
 use crate::function::noted_module_from_contact_summary;
 use crate::function::own_module_identifier;
-use crate::function::forward_meta_ams_protocol_data_unit;
-use crate::function::MetaAmsSource;
 use crate::function::registrar_header;
 use crate::function::registrar_state::RegisteredModule;
 use crate::function::registrar_state::RegistrarStatus;
 use crate::function::registrar_state::registrar_state::RegistrarState;
+use crate::function::store_meta_ams_protocol_data_unit;
 use crate::function::transmit_meta_ams_protocol_data_unit;
+use crate::function::transmit_to_cell;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::ModuleIdentifier;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::DELIVERY_VECTOR_NUMBER_MAXIMUM;
@@ -132,6 +132,14 @@ impl<'c> ModuleRegistrationProcedure<'c> {
         match meta_ams_module_state.registration_state {
             RegistrationState::Registering { deadline, .. } if deadline <= now => self.abandon(meta_ams_module_state, FaultExpression::RegistrationTimedOut, outbox),
             _ => Ok(()),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.5.5.6 Module Registration
+    pub fn next_expiration<Address>(&self, meta_ams_module_state: &MetaAmsModuleState<'_, Address>) -> Option<Duration> {
+        match meta_ams_module_state.registration_state {
+            RegistrationState::Registering { deadline, .. } => Some(deadline),
+            _ => None,
         }
     }
 
@@ -358,7 +366,8 @@ impl<'c> ModuleRegistrationProcedure<'c> {
         };
 
         let i_am_starting_header = registrar_header(MetaAmsProtocolDataUnitType::IAmStarting, registrar_state, u32::from(module_identifier));
-        let (message_start, message_end) = match store_meta_ams_protocol_data_unit(management_information_base, &self.meta_ams_configuration, &i_am_starting_header, now, |buffer| copy_supplementary_data(contact_summary.buffer, buffer), outbox) {
+
+        let (message_start, message_end) = match store_meta_ams_protocol_data_unit(management_information_base, &self.meta_ams_configuration, &i_am_starting_header, now, |buffer| copy_supplementary_data(contact_summary.buffer(), buffer), outbox) {
             Ok(range) => range,
             Err(meta_ams_procedure_error) => return Err(meta_ams_procedure_error),
         };
@@ -793,5 +802,20 @@ mod test {
 
         assert_eq!(procedure.forward::<u32, ()>(&registrar_state, &from_member.message(), &mut outbox), Ok(()));
         assert_eq!(transmission_count(&outbox), 0);
+    }
+
+    #[test]
+    fn reports_registration_deadline() {
+        let procedure = ModuleRegistrationProcedure::new(TEST_META_AMS_CONFIGURATION);
+        let mut module_pools = ModulePools::new();
+        let (_module_state, mut meta_ams_module_state) = module_pools.states(1, None);
+
+        meta_ams_module_state.registration_state = RegistrationState::Registering { query_number: 1, deadline: Duration::from_secs(9) };
+
+        assert_eq!(procedure.next_expiration(&meta_ams_module_state), Some(Duration::from_secs(9)));
+
+        meta_ams_module_state.registration_state = RegistrationState::Registered;
+
+        assert_eq!(procedure.next_expiration(&meta_ams_module_state), None);
     }
 }

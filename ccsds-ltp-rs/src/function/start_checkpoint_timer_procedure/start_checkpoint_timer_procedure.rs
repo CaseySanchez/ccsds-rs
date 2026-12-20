@@ -81,7 +81,6 @@ mod test {
     use crate::function::EngineIndication;
     use crate::function::start_checkpoint_timer_procedure::start_checkpoint_timer_procedure::StartCheckpointTimerProcedure;
     use crate::function::start_transmission_procedure::start_transmission_procedure::StartTransmissionProcedure;
-    use crate::function::test::client_service_data;
     use crate::function::test::CLIENT_SERVICE_IDENTIFIER;
     use crate::function::test::INITIAL_SERIAL_NUMBER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
@@ -89,6 +88,7 @@ mod test {
     use crate::function::test::ROUND_TRIP;
     use crate::function::test::TestManagementInformationBase;
     use crate::function::test::TestRandomNumberGenerator;
+    use crate::function::test::client_service_data;
     use crate::function::test::test_engine_state;
     use crate::function::transmission_request_procedure::transmission_request_procedure::TransmissionRequestProcedure;
     use crate::protocol_data_unit::segment::cancel_segment::ReasonCode;

@@ -3,8 +3,8 @@ pub use crate::function::master_channel_reception_function::MasterChannelRecepti
 
 use crate::function::managed_parameters::MasterChannelManagedParameters;
 use crate::function::managed_parameters::PhysicalChannelManagedParameters;
-use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::TRANSFER_FRAME_VERSION_NUMBER_VERSION_1;
 use crate::protocol_data_unit::tm_transfer_frame::tm_transfer_frame::TmTransferFrame;
+use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::TRANSFER_FRAME_VERSION_NUMBER_VERSION_1;
 use crate::service::MasterChannelIdentifier;
 
 /// CCSDS 132.0-B-3 - 4.3.5 Master Channel Reception Function
@@ -49,28 +49,28 @@ impl<'c> MasterChannelReceptionFunction<'c> {
             Err(tm_transfer_frame_error) => return Err(MasterChannelReceptionFunctionError::TmTransferFrameError(tm_transfer_frame_error)),
         };
 
-        if MasterChannelIdentifier::from_transfer_frame_primary_header(&tm_transfer_frame.transfer_frame_primary_header) != self.master_channel_identifier {
+        if MasterChannelIdentifier::from_transfer_frame_primary_header(&tm_transfer_frame.transfer_frame_primary_header()) != self.master_channel_identifier {
             return Err(MasterChannelReceptionFunctionError::InvalidMasterChannelIdentifier);
         }
 
         let frame_secondary_header_service_data_unit = match self.master_channel.master_channel_frame_secondary_header_length {
-            Some(master_channel_frame_secondary_header_length) => match tm_transfer_frame.transfer_frame_secondary_header {
-                Some(transfer_frame_secondary_header) if transfer_frame_secondary_header.buffer.len() == master_channel_frame_secondary_header_length => Some(transfer_frame_secondary_header.buffer),
+            Some(master_channel_frame_secondary_header_length) => match tm_transfer_frame.transfer_frame_secondary_header() {
+                Some(transfer_frame_secondary_header) if transfer_frame_secondary_header.buffer().len() == master_channel_frame_secondary_header_length => Some(transfer_frame_secondary_header.buffer()),
                 _ => return Err(MasterChannelReceptionFunctionError::InvalidTransferFrameSecondaryHeader),
             },
             None => None,
         };
 
         let operational_control_field_service_data_unit = if self.master_channel.presence_of_master_channel_operational_control_field {
-            match tm_transfer_frame.operational_control_field {
-                Some(operational_control_field) => Some(operational_control_field.buffer),
+            match tm_transfer_frame.operational_control_field() {
+                Some(operational_control_field) => Some(operational_control_field.buffer()),
                 None => return Err(MasterChannelReceptionFunctionError::InvalidOperationalControlField),
             }
         } else {
             None
         };
 
-        let master_channel_frame_count = tm_transfer_frame.transfer_frame_primary_header.master_channel_frame_count();
+        let master_channel_frame_count = tm_transfer_frame.transfer_frame_primary_header().master_channel_frame_count();
 
         let loss_flag = match self.master_channel_frame_count {
             Some(previous_master_channel_frame_count) => master_channel_frame_count != previous_master_channel_frame_count.wrapping_add(1),
@@ -106,6 +106,7 @@ mod test {
             Ok(master_channel_reception_function) => master_channel_reception_function,
             Err(master_channel_reception_function_error) => panic!("invalid master channel reception function: {:?}", master_channel_reception_function_error),
         };
+
         let mut transfer_frame = [0x00, 0x13, 0x05, 0x00, 0x98, 0x00, 0x01, 0xAB, 0xA0, 0xA0, 0xA0, 0xA0, 0x01, 0x02, 0x03, 0x04, 0x00, 0x00];
 
         assert!(master_channel_reception_function.matches(&master_channel_identifier(1)));
@@ -141,6 +142,7 @@ mod test {
             Ok(master_channel_reception_function) => master_channel_reception_function,
             Err(master_channel_reception_function_error) => panic!("invalid master channel reception function: {:?}", master_channel_reception_function_error),
         };
+
         let transfer_frame = [0x00, 0x12, 0x00, 0x00, 0x18, 0x00, 0xA0, 0xA0, 0xA0, 0xA0, 0xA0, 0xA0, 0xA0, 0xA0, 0x00, 0x00];
 
         assert_eq!(master_channel_reception_function.receive(&transfer_frame), Ok(MasterChannelReceptionOutput { master_channel_identifier: master_channel_identifier(1), frame_secondary_header_service_data_unit: None, operational_control_field_service_data_unit: None, loss_flag: false }));

@@ -6,7 +6,7 @@ pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field:
 
 /// CCSDS 232.0-B-4 - 4.1.3 Transfer Frame Data Field
 pub struct TransferFrameDataField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFrameDataField<'a> {
@@ -19,11 +19,16 @@ impl<'a> TransferFrameDataField<'a> {
         Ok(Self { buffer })
     }
 
+    /// CCSDS 232.0-B-4 - 4.1.3 Transfer Frame Data Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
+
     /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
     pub fn frame_data_unit(&self, presence_of_segment_header: bool) -> Result<FrameDataUnit<'a>, TransferFrameDataFieldError> {
         match FrameDataUnit::new(self.buffer, presence_of_segment_header) {
             Ok(frame_data_unit) => Ok(frame_data_unit),
-            Err(frame_data_unit_error) => Err(TransferFrameDataFieldError::FrameDataUnitError(frame_data_unit_error)),
+            Err(_) => Err(TransferFrameDataFieldError::InvalidLength),
         }
     }
 
@@ -55,7 +60,7 @@ mod test {
         assert_eq!(transfer_frame_data_field.control_command(), Ok(ControlCommand::SetReceiverFrameSequenceNumber(0x10)));
 
         match transfer_frame_data_field.frame_data_unit(true) {
-            Ok(frame_data_unit) => assert_eq!(frame_data_unit.user_data, &[0b0000_0000, 0x10]),
+            Ok(frame_data_unit) => assert_eq!(frame_data_unit.user_data(), &[0b0000_0000, 0x10]),
             Err(_) => panic!("invalid frame data unit"),
         }
     }
@@ -72,5 +77,17 @@ mod test {
             Ok(transfer_frame_data_field) => assert_eq!(transfer_frame_data_field.control_command(), Err(TransferFrameDataFieldError::ControlCommandError(ControlCommandError::ReservedControlCommand))),
             Err(_) => panic!("invalid transfer frame data field"),
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 2];
+
+        let octets = match TransferFrameDataField::new(&buffer) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field.buffer(),
+            Err(transfer_frame_data_field_error) => panic!("invalid transfer frame data field: {:?}", transfer_frame_data_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

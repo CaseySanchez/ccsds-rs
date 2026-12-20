@@ -51,6 +51,7 @@ impl ReceptionOfCustodySignalsProcedure {
                 match decode_slot(state.stored_bundles, *subject_index) {
                     Ok(subject) if custody_accepted => {
                         let payload_length = subject.bundle_payload_block().map(|bundle_payload_block| bundle_payload_block.block_type_specific_data.len() as u64);
+
                         let fragment_length = match subject.primary_bundle_block.fragment_offset {
                             Some(_) => payload_length,
                             None => None,
@@ -111,6 +112,7 @@ mod test {
             custody_transfer_succeeded: false,
             reason_code: CustodySignalReasonCode::DepletedStorage,
         };
+
         let custody_signal = generate_administrative_record(&TestManagementInformationBase::new(1), &mut state, subject, administrative_record_request, time(5)).unwrap().unwrap();
 
         state.bundle_state_mut(custody_signal).unwrap().retention_constraints.dispatch_pending = false;
@@ -134,6 +136,7 @@ mod test {
             custody_transfer_succeeded: true,
             reason_code: CustodySignalReasonCode::NoAdditionalInformation,
         };
+
         let custody_signal = generate_administrative_record(&TestManagementInformationBase::new(1), &mut state, subject, administrative_record_request, time(5)).unwrap().unwrap();
 
         assert_eq!(ReceptionOfCustodySignalsProcedure::new().receive(&mut state, custody_signal).unwrap().index, None);

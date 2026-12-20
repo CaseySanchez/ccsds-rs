@@ -15,7 +15,7 @@ pub use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_h
 
 /// CCSDS 732.1-B-3 - 4.1.2 Transfer Frame Primary Header
 pub struct TransferFramePrimaryHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TransferFramePrimaryHeaderMut<'a> {
@@ -26,6 +26,16 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.1-B-3 - 4.1.2 Transfer Frame Primary Header
@@ -311,12 +321,14 @@ mod test {
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::EndOfFramePrimaryHeaderFlag;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::ProtocolControlCommandFlag;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::SourceOrDestinationIdentifier;
+    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH_MINIMUM;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header_mut::TransferFramePrimaryHeaderMut;
 
     #[test]
     fn encodes_fields() {
         let mut buffer = [0u8; 9];
+
         let mut transfer_frame_primary_header = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
             Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
             Err(error) => panic!("{error:?}"),
@@ -355,6 +367,7 @@ mod test {
     #[test]
     fn rejects_invalid_values() {
         let mut buffer = [0u8; 8];
+
         let mut transfer_frame_primary_header = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
             Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
             Err(error) => panic!("{error:?}"),
@@ -367,5 +380,22 @@ mod test {
         assert_eq!(transfer_frame_primary_header.set_virtual_channel_frame_count(0x100), Err(TransferFramePrimaryHeaderError::InvalidVirtualChannelFrameCount));
         assert_eq!(transfer_frame_primary_header.set_virtual_channel_frame_count(0xFF), Ok(()));
         assert!(matches!(TransferFramePrimaryHeaderMut::new(&mut [0u8; 6]), Err(TransferFramePrimaryHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH_MINIMUM];
+
+        let mut transfer_frame_primary_header = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH_MINIMUM]);
+
+        transfer_frame_primary_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH_MINIMUM]);
+        assert_eq!(buffer, [0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH_MINIMUM]);
     }
 }

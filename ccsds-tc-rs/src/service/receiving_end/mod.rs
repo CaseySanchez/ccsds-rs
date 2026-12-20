@@ -1,8 +1,9 @@
 pub mod receiving_end;
 
-use core::convert::Infallible;
+#[cfg(feature = "async")]
+pub mod async_receiving_end;
 
-use ccsds_io_rs::sender::Sender;
+use core::convert::Infallible;
 
 use crate::function::multiplexer_access_point_packet_extraction_function::MultiplexerAccessPointPacketExtractionFunctionError;
 use crate::function::multiplexer_access_point_reception_function::MultiplexerAccessPointReceptionFunctionError;
@@ -16,34 +17,28 @@ use crate::service::virtual_channel_frame_service::virtual_channel_frame_indicat
 use crate::service::virtual_channel_packet_service::virtual_channel_packet_indication::VirtualChannelPacketIndication;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReceivingEndError<ProcessSecurityError = Infallible, UserError = Infallible, ReceiverError = Infallible> {
+pub enum ReceivingEndError<ProcessSecurityError = Infallible> {
     UnmanagedServiceAccessPoint,
-    InvalidReceivedLength,
     VirtualChannelReceptionFunctionError(VirtualChannelReceptionFunctionError<ProcessSecurityError>),
     MultiplexerAccessPointPacketExtractionFunctionError(MultiplexerAccessPointPacketExtractionFunctionError),
     MultiplexerAccessPointReceptionFunctionError(MultiplexerAccessPointReceptionFunctionError),
     VirtualChannelPacketExtractionFunctionError(VirtualChannelPacketExtractionFunctionError),
-    ReceiverError(ReceiverError),
+}
+
+#[cfg(feature = "async")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AsyncReceivingEndError<ProcessSecurityError = Infallible, LowerError = Infallible, UserError = Infallible> {
+    ReceivingEndError(ReceivingEndError<ProcessSecurityError>),
+    LowerError(LowerError),
     UserError(UserError),
 }
 
 /// CCSDS 232.0-B-4 - 3.1 Overview
-pub trait ServiceUser<UserError>:
-    for<'x> Sender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
-    + for<'x> Sender<VirtualChannelPacketIndication<'x>, Error = UserError>
-    + for<'x> Sender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
-    + for<'x> Sender<VirtualChannelAccessIndication<'x>, Error = UserError>
-    + for<'x> Sender<VirtualChannelFrameIndication<'x>, Error = UserError>
-    + for<'x> Sender<MasterChannelFrameIndication<'x>, Error = UserError>
-{
-}
-
-impl<User, UserError> ServiceUser<UserError> for User where
-    User: for<'x> Sender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
-        + for<'x> Sender<VirtualChannelPacketIndication<'x>, Error = UserError>
-        + for<'x> Sender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
-        + for<'x> Sender<VirtualChannelAccessIndication<'x>, Error = UserError>
-        + for<'x> Sender<VirtualChannelFrameIndication<'x>, Error = UserError>
-        + for<'x> Sender<MasterChannelFrameIndication<'x>, Error = UserError>
-{
+pub enum Indication<'a> {
+    MultiplexerAccessPointPacketIndication(MultiplexerAccessPointPacketIndication<&'a [u8]>),
+    VirtualChannelPacketIndication(VirtualChannelPacketIndication<&'a [u8]>),
+    MultiplexerAccessPointAccessIndication(MultiplexerAccessPointAccessIndication<&'a [u8]>),
+    VirtualChannelAccessIndication(VirtualChannelAccessIndication<&'a [u8]>),
+    VirtualChannelFrameIndication(VirtualChannelFrameIndication<&'a [u8]>),
+    MasterChannelFrameIndication(MasterChannelFrameIndication<&'a [u8]>),
 }

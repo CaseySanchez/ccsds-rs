@@ -7,7 +7,7 @@ use crate::protocol_data_unit::application_ams_message::application_ams_message_
 /// CCSDS 735.1-B-1 - 5.2.1 General
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApplicationAmsMessage<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> ApplicationAmsMessage<'a> {
@@ -18,6 +18,11 @@ impl<'a> ApplicationAmsMessage<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.2.1 General
@@ -58,14 +63,18 @@ impl<'a> ApplicationAmsMessage<'a> {
     }
 
     /// CCSDS 735.1-B-1 - 5.2.1 General
-    pub fn application_ams_message_header(&self) -> ApplicationAmsMessageHeader<'_> {
-        ApplicationAmsMessageHeader {
-            buffer: &self.buffer[..APPLICATION_AMS_MESSAGE_HEADER_LENGTH],
+    pub fn application_ams_message_header(&self) -> ApplicationAmsMessageHeader<'a> {
+        let application_ams_message_header_start = 0;
+        let application_ams_message_header_end = APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
+
+        match ApplicationAmsMessageHeader::new(&self.buffer[application_ams_message_header_start..application_ams_message_header_end]) {
+            Ok(application_ams_message_header) => application_ams_message_header,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.2.1 General
-    pub fn application_data(&self) -> Result<&[u8], ApplicationAmsMessageError> {
+    pub fn application_data(&self) -> Result<&'a [u8], ApplicationAmsMessageError> {
         let application_data_start = APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
         let application_data_end = application_data_start + usize::from(self.application_ams_message_header().application_data_length());
 
@@ -136,8 +145,9 @@ impl<'a> ApplicationAmsMessage<'a> {
 mod test {
     use crate::protocol_data_unit::application_ams_message::ApplicationAmsMessageError;
     use crate::protocol_data_unit::application_ams_message::application_ams_message::ApplicationAmsMessage;
-    use crate::protocol_data_unit::application_ams_message::application_ams_message_mut::ApplicationAmsMessageMut;
+    use crate::protocol_data_unit::application_ams_message::application_ams_message_header::APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
     use crate::protocol_data_unit::application_ams_message::application_ams_message_header::ApplicationAmsMessageHeaderError;
+    use crate::protocol_data_unit::application_ams_message::application_ams_message_mut::ApplicationAmsMessageMut;
 
     const MESSAGE: [u8; 21] = [0b0000_0001, 0, 0b1000_0000, 1, 0, 2, 3, 0, 0, 0, 0, 4, 0, 5, 0, 3, 0xAA, 0xBB, 0xCC, 0, 0];
 
@@ -209,5 +219,12 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert_eq!(ApplicationAmsMessage::new(&MESSAGE[..15]).err(), Some(ApplicationAmsMessageError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; APPLICATION_AMS_MESSAGE_HEADER_LENGTH];
+
+        assert_eq!(ApplicationAmsMessage::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

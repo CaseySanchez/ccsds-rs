@@ -30,8 +30,8 @@ impl<'c> MasterChannelMultiplexingFunction<'c> {
             return Err(MasterChannelMultiplexingFunctionError::TcTransferFrameError(tc_transfer_frame_error));
         }
 
-        let transfer_frame_version_number = tc_transfer_frame.transfer_frame_primary_header.transfer_frame_version_number();
-        let spacecraft_identifier = tc_transfer_frame.transfer_frame_primary_header.spacecraft_identifier();
+        let transfer_frame_version_number = tc_transfer_frame.transfer_frame_primary_header().transfer_frame_version_number();
+        let spacecraft_identifier = tc_transfer_frame.transfer_frame_primary_header().spacecraft_identifier();
 
         if transfer_frame_version_number != self.physical_channel.transfer_frame_version_number || !self.physical_channel.valid_spacecraft_identifiers.contains(&spacecraft_identifier) {
             return Err(MasterChannelMultiplexingFunctionError::UnmanagedServiceAccessPoint);

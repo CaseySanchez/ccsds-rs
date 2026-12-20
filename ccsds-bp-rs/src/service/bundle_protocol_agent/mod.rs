@@ -1,9 +1,25 @@
+#[cfg(feature = "async")]
 use core::convert::Infallible;
 
 use crate::function::ProcedureError;
 use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
+use crate::service::bundle_protocol_service::bundle_delivery_indication::BundleDeliveryIndication;
+#[cfg(feature = "async")]
+use crate::service::bundle_protocol_service::cancel_request::CancelRequest;
+#[cfg(feature = "async")]
+use crate::service::bundle_protocol_service::change_registration_state_request::ChangeRegistrationStateRequest;
+#[cfg(feature = "async")]
+use crate::service::bundle_protocol_service::deregister_request::DeregisterRequest;
+#[cfg(feature = "async")]
+use crate::service::bundle_protocol_service::poll_request::PollRequest;
+#[cfg(feature = "async")]
+use crate::service::bundle_protocol_service::register_request::RegisterRequest;
+#[cfg(feature = "async")]
+use crate::service::bundle_protocol_service::send_request::SendRequest;
 
 pub mod bundle_protocol_agent;
+#[cfg(feature = "async")]
+pub mod async_bundle_protocol_agent;
 
 /// CCSDS 734.2-B-1 - 3.4 Use of Time in Section 6.1 of RFC 5050
 pub trait Clock {
@@ -19,8 +35,34 @@ pub struct ConvergenceLayerRequest<'a, Neighbor> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BundleProtocolAgentError<UserError = Infallible, ConvergenceLayerError = Infallible> {
+pub enum BundleProtocolAgentError {
     ProcedureError(ProcedureError),
+}
+
+/// RFC 5050 - 5 Bundle Processing
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BundleProtocolAgentOutput<'a, Neighbor> {
+    ConvergenceLayerRequest(ConvergenceLayerRequest<'a, Neighbor>),
+    BundleDeliveryIndication(BundleDeliveryIndication<'a, &'a [u8]>),
+}
+
+#[cfg(feature = "async")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AsyncBundleProtocolAgentError<LowerError = Infallible, UserError = Infallible, InputError = Infallible> {
+    BundleProtocolAgentError(BundleProtocolAgentError),
+    LowerError(LowerError),
     UserError(UserError),
-    ConvergenceLayerError(ConvergenceLayerError),
+    InputError(InputError),
+}
+
+/// RFC 5050 - 5 Bundle Processing
+#[cfg(feature = "async")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BundleProtocolAgentInput<'a, ApplicationDataUnit> {
+    RegisterRequest(RegisterRequest),
+    DeregisterRequest(DeregisterRequest),
+    ChangeRegistrationStateRequest(ChangeRegistrationStateRequest),
+    SendRequest(SendRequest<'a, ApplicationDataUnit>),
+    CancelRequest(CancelRequest),
+    PollRequest(PollRequest),
 }

@@ -72,10 +72,10 @@ pub(crate) fn transmission_profile_index(transmission_profiles: &[TransmissionPr
 #[cfg(test)]
 pub(crate) mod test {
     use crate::function::delay_tolerant_payload_conditioning::DelayTolerantPayloadConditioningProcedureError;
+    use crate::function::delay_tolerant_payload_conditioning::ElisionFunction;
     use crate::function::delay_tolerant_payload_conditioning::TransmissionProfile;
     use crate::function::delay_tolerant_payload_conditioning::delay_tolerant_payload_conditioning_state::ApplicationDataItemList;
     use crate::function::delay_tolerant_payload_conditioning::transmission_profile_index;
-    use crate::function::delay_tolerant_payload_conditioning::ElisionFunction;
     use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier::EndpointIdentifier;
     use crate::service::bundle_protocol_service::ClassOfService;
     use crate::service::bundle_protocol_service::DeliveryOptions;

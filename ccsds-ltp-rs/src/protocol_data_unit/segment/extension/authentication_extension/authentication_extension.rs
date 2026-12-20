@@ -30,6 +30,7 @@ impl<'a> AuthenticationExtension<'a> {
 
         let key_identifier_start = ciphersuite_end;
         let key_identifier_end = value.len();
+
         let key_identifier = if key_identifier_start == key_identifier_end {
             None
         } else {

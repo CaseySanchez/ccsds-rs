@@ -6,7 +6,7 @@ use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_
 
 /// CCSDS 355.1-B-1 - 5.3.2.2.1.2 Extended Procedures Tag
 pub struct ExtendedProceduresTag<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> ExtendedProceduresTag<'a> {
@@ -17,6 +17,11 @@ impl<'a> ExtendedProceduresTag<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 355.1-B-1 - 5.3.2.2.1.2 Extended Procedures Tag
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 355.1-B-1 - 5.3.2.2.2.1 Procedure Type Flag
@@ -64,6 +69,7 @@ impl<'a> ExtendedProceduresTag<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::extended_procedures_tag::EXTENDED_PROCEDURES_TAG_LENGTH;
     use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::extended_procedures_tag::ExtendedProceduresTagError;
     use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::extended_procedures_tag::KeyManagementProcedure;
     use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::extended_procedures_tag::ProcedureType;
@@ -103,5 +109,17 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert_eq!(ExtendedProceduresTag::new(&[]).err(), Some(ExtendedProceduresTagError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; EXTENDED_PROCEDURES_TAG_LENGTH];
+
+        let octets = match ExtendedProceduresTag::new(&buffer) {
+            Ok(extended_procedures_tag) => extended_procedures_tag.buffer(),
+            Err(extended_procedures_tag_error) => panic!("invalid extended procedures tag: {:?}", extended_procedures_tag_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

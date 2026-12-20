@@ -10,7 +10,7 @@ pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_hea
 
 /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
 pub struct TransferFrameDataFieldStatusMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TransferFrameDataFieldStatusMut<'a> {
@@ -21,6 +21,16 @@ impl<'a> TransferFrameDataFieldStatusMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
@@ -141,6 +151,7 @@ impl<'a> TransferFrameDataFieldStatusMut<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::SynchronizationFlag;
+    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::TransferFrameDataFieldStatusError;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::TransferFrameSecondaryHeaderFlag;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::transfer_frame_data_field_status_mut::TransferFrameDataFieldStatusMut;
@@ -181,5 +192,22 @@ mod test {
         assert_eq!(transfer_frame_data_field_status.set_segment_length_identifier(4), Err(TransferFrameDataFieldStatusError::InvalidSegmentLengthIdentifier));
         assert_eq!(transfer_frame_data_field_status.set_first_header_pointer(0x800), Err(TransferFrameDataFieldStatusError::InvalidFirstHeaderPointer));
         assert_eq!(transfer_frame_data_field_status.validate(), Err(TransferFrameDataFieldStatusError::InvalidSegmentLengthIdentifier));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH];
+
+        let mut transfer_frame_data_field_status = match TransferFrameDataFieldStatusMut::new(&mut buffer) {
+            Ok(transfer_frame_data_field_status) => transfer_frame_data_field_status,
+            Err(transfer_frame_data_field_status_error) => panic!("invalid transfer frame data field status: {:?}", transfer_frame_data_field_status_error),
+        };
+
+        assert_eq!(transfer_frame_data_field_status.buffer(), &[0u8; TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH]);
+
+        transfer_frame_data_field_status.buffer_mut().fill(0xFF);
+
+        assert_eq!(transfer_frame_data_field_status.buffer(), &[0xFF; TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH]);
+        assert_eq!(buffer, [0xFF; TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH]);
     }
 }

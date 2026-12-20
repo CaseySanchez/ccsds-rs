@@ -298,6 +298,7 @@ mod test {
     #[test]
     fn generates_transfer_frames_from_transfer_frame_data_fields() {
         let mut buffer = [0u8; 16];
+
         let mut virtual_channel_generation_function = match VirtualChannelGenerationFunction::new(physical_channel(16), master_channel(None, false), virtual_channel(None, false, None), NoSpaceDataLinkSecurity, &mut buffer) {
             Ok(virtual_channel_generation_function) => virtual_channel_generation_function,
             Err(_) => panic!("invalid virtual channel generation function"),
@@ -316,10 +317,12 @@ mod test {
     fn generates_transfer_frames_from_virtual_channel_access_service_data_units() {
         let mut buffer = [0u8; 16];
         let virtual_channel = VirtualChannelManagedParameters { data_field_content: DataFieldContent::VirtualChannelAccessServiceDataUnit, ..virtual_channel(None, false, None) };
+
         let mut virtual_channel_generation_function = match VirtualChannelGenerationFunction::new(physical_channel(16), master_channel(None, false), virtual_channel, NoSpaceDataLinkSecurity, &mut buffer) {
             Ok(virtual_channel_generation_function) => virtual_channel_generation_function,
             Err(_) => panic!("invalid virtual channel generation function"),
         };
+
         let virtual_channel_access_status_fields = VirtualChannelAccessStatusFields { packet_order_flag: 1, segment_length_identifier: 2, first_header_pointer: 0x345 };
 
         assert_eq!(generate(&mut virtual_channel_generation_function, VirtualChannelGenerationFunctionInput::VirtualChannelAccessServiceDataUnit { virtual_channel_access_service_data_unit: &[0xC0; 8], virtual_channel_access_status_fields }), &[0x00, 0x12, 0x00, 0x00, 0x73, 0x45, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0x00, 0x00]);
@@ -330,10 +333,12 @@ mod test {
     #[test]
     fn inserts_frame_secondary_header_and_operational_control_field() {
         let mut buffer = [0u8; 18];
+
         let mut virtual_channel_generation_function = match VirtualChannelGenerationFunction::new(physical_channel(18), master_channel(None, false), virtual_channel(Some(2), true, None), NoSpaceDataLinkSecurity, &mut buffer) {
             Ok(virtual_channel_generation_function) => virtual_channel_generation_function,
             Err(_) => panic!("invalid virtual channel generation function"),
         };
+
         let transfer_frame_data_field = VirtualChannelGenerationFunctionInput::TransferFrameDataField { transfer_frame_data_field: &[0xA0; 4], first_header_pointer: 0 };
 
         assert!(matches!(virtual_channel_generation_function.generate(transfer_frame_data_field), Err(VirtualChannelGenerationFunctionError::MissingFrameSecondaryHeaderServiceDataUnit)));
@@ -349,6 +354,7 @@ mod test {
     #[test]
     fn rejects_operational_control_field_without_virtual_channel_operational_control_field() {
         let mut buffer = [0u8; 16];
+
         let mut virtual_channel_generation_function = match VirtualChannelGenerationFunction::new(physical_channel(16), master_channel(None, false), virtual_channel(None, false, None), NoSpaceDataLinkSecurity, &mut buffer) {
             Ok(virtual_channel_generation_function) => virtual_channel_generation_function,
             Err(_) => panic!("invalid virtual channel generation function"),
@@ -362,6 +368,7 @@ mod test {
     fn applies_security() {
         let mut buffer = [0u8; 22];
         let space_data_link_security = SpaceDataLinkSecurityManagedParameters { length_of_space_data_link_security_header: 2, length_of_space_data_link_security_trailer: Some(8) };
+
         let mut virtual_channel_generation_function = match VirtualChannelGenerationFunction::new(physical_channel(22), master_channel(None, false), virtual_channel(None, false, Some(space_data_link_security)), TestSecurity, &mut buffer) {
             Ok(virtual_channel_generation_function) => virtual_channel_generation_function,
             Err(_) => panic!("invalid virtual channel generation function"),

@@ -6,7 +6,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.16 Module Status List
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleStatusList<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> ModuleStatusList<'a> {
@@ -17,6 +17,11 @@ impl<'a> ModuleStatusList<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.16 Module Status List
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.16 Module Status List
@@ -75,7 +80,10 @@ impl<'a> ModuleStatusList<'a> {
 
     /// CCSDS 735.1-B-1 - 5.1.5.16 Module Status List
     pub fn module_status_structures(&self) -> impl Iterator<Item = ModuleStatusStructure<'a>> {
-        let mut module_status_structures: &'a [u8] = &self.buffer[NUMBER_OF_MODULE_STATUS_STRUCTURES_LENGTH..];
+        let module_status_structures_start = NUMBER_OF_MODULE_STATUS_STRUCTURES_LENGTH;
+        let module_status_structures_end = self.buffer.len();
+
+        let mut module_status_structures: &'a [u8] = &self.buffer[module_status_structures_start..module_status_structures_end];
 
         core::iter::from_fn(move || {
             let module_status_structure_length = match ModuleStatusStructure::length(module_status_structures) {
@@ -87,7 +95,10 @@ impl<'a> ModuleStatusList<'a> {
                 Some((module_status_structure, remainder)) => {
                     module_status_structures = remainder;
 
-                    Some(ModuleStatusStructure { buffer: module_status_structure })
+                    match ModuleStatusStructure::new(module_status_structure) {
+                        Ok(module_status_structure) => Some(module_status_structure),
+                        Err(_) => unreachable!(),
+                    }
                 },
                 None => None,
             }
@@ -110,10 +121,10 @@ impl<'a> ModuleStatusList<'a> {
 
         for module_status_structure in module_status_structures {
             let module_status_structure_start = length;
-            let module_status_structure_end = module_status_structure_start + module_status_structure.buffer.len();
+            let module_status_structure_end = module_status_structure_start + module_status_structure.buffer().len();
 
             match buffer.get_mut(module_status_structure_start..module_status_structure_end) {
-                Some(field) => field.copy_from_slice(module_status_structure.buffer),
+                Some(field) => field.copy_from_slice(module_status_structure.buffer()),
                 None => return Err(SupplementaryDataError::InvalidLength),
             }
 
@@ -151,5 +162,12 @@ mod test {
         assert_eq!(ModuleStatusList::new(&[0, 0, 0, 1]).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(ModuleStatusList::new(&[0, 0, 0, 0, 0]).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(ModuleStatusList::encode(&[ModuleStatusStructure::new(MODULE_STATUS_STRUCTURE).unwrap()], &mut [0u8; 14]), Err(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; 4];
+
+        assert_eq!(ModuleStatusList::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

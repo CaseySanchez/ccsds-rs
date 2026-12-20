@@ -36,7 +36,7 @@ impl<'c> MultiplexerAccessPointPacketProcessingFunction<'c> {
     }
 
     /// CCSDS 232.0-B-4 - 4.3.1 MAP Packet Processing Function
-    pub fn process<'a, Parameters: TcSpaceDataLinkProtocolParameters>(&self, multiplexer_access_point_packet_request: &MultiplexerAccessPointPacketRequest<'a, Parameters>) -> Result<FrameDataUnitRequests<'a, Parameters>, MultiplexerAccessPointPacketProcessingFunctionError> {
+    pub fn process<'a, PacketBuffer: AsRef<[u8]>, Parameters: TcSpaceDataLinkProtocolParameters>(&self, multiplexer_access_point_packet_request: &'a MultiplexerAccessPointPacketRequest<PacketBuffer, Parameters>) -> Result<FrameDataUnitRequests<'a, Parameters>, MultiplexerAccessPointPacketProcessingFunctionError> {
         let global_multiplexer_access_point_identifier = GlobalMultiplexerAccessPointIdentifier {
             global_virtual_channel_identifier: multiplexer_access_point_packet_request.global_virtual_channel_identifier,
             multiplexer_access_point_identifier: multiplexer_access_point_packet_request.multiplexer_access_point_identifier,
@@ -50,7 +50,7 @@ impl<'c> MultiplexerAccessPointPacketProcessingFunction<'c> {
             return Err(MultiplexerAccessPointPacketProcessingFunctionError::InvalidPacketVersionNumber);
         }
 
-        let packet_length = multiplexer_access_point_packet_request.packet.buffer.len();
+        let packet_length = multiplexer_access_point_packet_request.packet.as_ref().len();
 
         if packet_length > self.packet_transfer.maximum_packet_length {
             return Err(MultiplexerAccessPointPacketProcessingFunctionError::InvalidPacketLength);
@@ -62,7 +62,7 @@ impl<'c> MultiplexerAccessPointPacketProcessingFunction<'c> {
             return Err(MultiplexerAccessPointPacketProcessingFunctionError::SegmentationProhibited);
         }
 
-        Ok(FrameDataUnitRequests::new(multiplexer_access_point_packet_request.packet.buffer, maximum_user_data_length, global_multiplexer_access_point_identifier, multiplexer_access_point_packet_request.service_type, multiplexer_access_point_packet_request.service_data_unit_identifier))
+        Ok(FrameDataUnitRequests::new(multiplexer_access_point_packet_request.packet.as_ref(), maximum_user_data_length, global_multiplexer_access_point_identifier, multiplexer_access_point_packet_request.service_type, multiplexer_access_point_packet_request.service_data_unit_identifier))
     }
 }
 
@@ -82,12 +82,11 @@ mod test {
     use crate::service::multiplexer_access_point_packet_service::multiplexer_access_point_packet_request::MultiplexerAccessPointPacketRequest;
     use crate::service::test::TestParameters;
     use crate::service::test::global_virtual_channel_identifier;
-    use crate::service_data_unit::packet::packet::Packet;
 
     const PACKETS: MultiplexerAccessPointDataFieldContent<'static> = MultiplexerAccessPointDataFieldContent::Packets { blocking: Blocking::Prohibited, packet_transfer: PACKET_TRANSFER };
 
-    fn request(packet: &[u8], multiplexer_access_point_identifier: u8, packet_version_number: u8) -> MultiplexerAccessPointPacketRequest<'_, TestParameters> {
-        match MultiplexerAccessPointPacketRequest::new(Packet::new(packet), global_virtual_channel_identifier(0x2A, 1), multiplexer_access_point_identifier, packet_version_number, 7, ServiceType::SequenceControlled) {
+    fn request(packet: &[u8], multiplexer_access_point_identifier: u8, packet_version_number: u8) -> MultiplexerAccessPointPacketRequest<&'_ [u8], TestParameters> {
+        match MultiplexerAccessPointPacketRequest::new(packet, global_virtual_channel_identifier(0x2A, 1), multiplexer_access_point_identifier, packet_version_number, 7, ServiceType::SequenceControlled) {
             Ok(request) => request,
             Err(service_error) => panic!("{:?}", service_error),
         }
@@ -123,7 +122,9 @@ mod test {
         let function = function(Segmentation::Prohibited);
         let packet = [0x11; 24];
 
-        let mut frame_data_unit_requests = match function.process(&request(&packet, 5, 0)) {
+        let multiplexer_access_point_packet_request = request(&packet, 5, 0);
+
+        let mut frame_data_unit_requests = match function.process(&multiplexer_access_point_packet_request) {
             Ok(frame_data_unit_requests) => frame_data_unit_requests,
             Err(error) => panic!("{:?}", error),
         };
@@ -146,7 +147,9 @@ mod test {
         let function = function(Segmentation::Permitted { maximum_multiplexer_access_point_service_data_unit_length: 64 });
         let packet = [0x22; 60];
 
-        let frame_data_unit_requests = match function.process(&request(&packet, 5, 0)) {
+        let multiplexer_access_point_packet_request = request(&packet, 5, 0);
+
+        let frame_data_unit_requests = match function.process(&multiplexer_access_point_packet_request) {
             Ok(frame_data_unit_requests) => frame_data_unit_requests,
             Err(error) => panic!("{:?}", error),
         };

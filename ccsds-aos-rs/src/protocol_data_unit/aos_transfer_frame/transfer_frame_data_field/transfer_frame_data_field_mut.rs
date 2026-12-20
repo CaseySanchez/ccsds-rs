@@ -1,12 +1,22 @@
 /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
 pub struct TransferFrameDataFieldMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TransferFrameDataFieldMut<'a> {
     /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
     pub fn new(buffer: &'a mut [u8]) -> Self {
         Self { buffer }
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 }
 
@@ -21,5 +31,19 @@ mod test {
         TransferFrameDataFieldMut::new(&mut buffer).buffer.copy_from_slice(&[0xAB, 0xCD]);
 
         assert_eq!(buffer, [0xAB, 0xCD]);
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 2];
+
+        let mut transfer_frame_data_field = TransferFrameDataFieldMut::new(&mut buffer);
+
+        assert_eq!(transfer_frame_data_field.buffer(), &[0u8; 2]);
+
+        transfer_frame_data_field.buffer_mut().fill(0xFF);
+
+        assert_eq!(transfer_frame_data_field.buffer(), &[0xFF; 2]);
+        assert_eq!(buffer, [0xFF; 2]);
     }
 }

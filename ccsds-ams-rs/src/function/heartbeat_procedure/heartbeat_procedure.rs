@@ -213,6 +213,70 @@ impl<'c> HeartbeatProcedure<'c> {
         Ok(HeartbeatOutcome::Sent)
     }
 
+    /// CCSDS 735.1-B-1 - 4.2.7.1.4 Heartbeats
+    pub fn next_module_expiration<ManagementInformationBase: ModuleManagementInformationBase>(&self, management_information_base: &ManagementInformationBase, meta_ams_module_state: &MetaAmsModuleState<'_, ManagementInformationBase::Address>) -> Option<Duration> {
+        if meta_ams_module_state.registration_state != RegistrationState::Registered {
+            return None;
+        }
+
+        let registrar_loss = match meta_ams_module_state.registrar_address {
+            Some(_) => meta_ams_module_state.heartbeat_received.checked_add(management_information_base.module_loss_imputation_interval()).and_then(|deadline| deadline.checked_add(Duration::from_nanos(1))),
+            None => None,
+        };
+        let heartbeat = meta_ams_module_state.heartbeat_sent.checked_add(management_information_base.module_heartbeat_interval());
+
+        registrar_loss.into_iter().chain(heartbeat).min()
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.7.1.2 Heartbeats
+    pub fn next_registrar_expiration<ManagementInformationBase: RegistrarManagementInformationBase>(&self, management_information_base: &ManagementInformationBase, registrar_state: &RegistrarState<'_, ManagementInformationBase::Address>) -> Option<Duration> {
+        if registrar_state.status != RegistrarStatus::Running {
+            return None;
+        }
+
+        let registrar_heartbeat_interval = management_information_base.registrar_heartbeat_interval();
+        let registrar_loss_imputation_interval = registrar_heartbeat_interval.saturating_mul(management_information_base.missing_heartbeat_limit());
+        let module_loss_imputation_interval = management_information_base.module_loss_imputation_interval();
+
+        let (configuration_server_loss, configuration_server_heartbeat) = match registrar_state.configuration_server_address {
+            Some(_) => (
+                registrar_state.configuration_server_heartbeat_received.checked_add(registrar_loss_imputation_interval).and_then(|deadline| deadline.checked_add(Duration::from_nanos(1))),
+                registrar_state.configuration_server_heartbeat_sent.checked_add(registrar_heartbeat_interval),
+            ),
+            None => (None, None),
+        };
+
+        let module_losses = registrar_state
+            .registered_modules
+            .iter()
+            .flatten()
+            .filter_map(|registered_module| registered_module.heartbeat_received.checked_add(module_loss_imputation_interval))
+            .filter_map(|deadline| deadline.checked_add(Duration::from_nanos(1)));
+        let module_heartbeat = registrar_state.module_heartbeat_sent.checked_add(management_information_base.module_heartbeat_interval());
+
+        configuration_server_loss.into_iter().chain(configuration_server_heartbeat).chain(module_losses).chain(module_heartbeat).min()
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.7.1.1 Heartbeats
+    pub fn next_configuration_server_expiration<ManagementInformationBase: ConfigurationServerManagementInformationBase>(&self, management_information_base: &ManagementInformationBase, configuration_server_state: &ConfigurationServerState<'_, ManagementInformationBase::Address>) -> Option<Duration> {
+        if configuration_server_state.status != ConfigurationServerStatus::Running {
+            return None;
+        }
+
+        let registrar_heartbeat_interval = management_information_base.registrar_heartbeat_interval();
+        let registrar_loss_imputation_interval = registrar_heartbeat_interval.saturating_mul(management_information_base.missing_heartbeat_limit());
+
+        let registrar_losses = configuration_server_state
+            .noted_registrars
+            .iter()
+            .flatten()
+            .filter_map(|noted_registrar| noted_registrar.heartbeat_received.checked_add(registrar_loss_imputation_interval))
+            .filter_map(|deadline| deadline.checked_add(Duration::from_nanos(1)));
+        let heartbeat = configuration_server_state.heartbeat_sent.checked_add(registrar_heartbeat_interval);
+
+        registrar_losses.chain(heartbeat).min()
+    }
+
     /// CCSDS 735.1-B-1 - 4.2.7.2 Heartbeats
     pub fn receive_module_heartbeat<Address>(&self, meta_ams_module_state: &mut MetaAmsModuleState<'_, Address>, now: Duration) {
         meta_ams_module_state.heartbeat_received = now;
@@ -261,11 +325,14 @@ mod test {
     use core::time::Duration;
 
     use crate::function::MetaAmsIndication;
+    use crate::function::configuration_server_state::ConfigurationServerStatus;
     use crate::function::configuration_server_state::NotedCellRegistrar;
     use crate::function::configuration_server_state::configuration_server_state::ConfigurationServerState;
     use crate::function::heartbeat_procedure::heartbeat_procedure::HeartbeatOutcome;
     use crate::function::heartbeat_procedure::heartbeat_procedure::HeartbeatProcedure;
+    use crate::function::meta_ams_module_state::RegistrationState;
     use crate::function::registrar_state::NotedRegistrar;
+    use crate::function::registrar_state::RegistrarStatus;
     use crate::function::test::ModulePools;
     use crate::function::test::TEST_META_AMS_CONFIGURATION;
     use crate::function::test::TestManagementInformationBase;
@@ -383,5 +450,77 @@ mod test {
         assert_eq!(procedure.beat_configuration_server(&TestManagementInformationBase, &mut configuration_server_state, Duration::from_secs(41), &mut outbox), Ok(HeartbeatOutcome::NotDue));
         assert_eq!(configuration_server_state.noted_registrars[0], None);
         assert_eq!(indications(&outbox).next(), Some(&MetaAmsIndication::RestartRegistrar { venture_number: VENTURE_NUMBER, unit_number: 0 }));
+    }
+
+    #[test]
+    fn reports_module_heartbeat_deadlines() {
+        let procedure = HeartbeatProcedure::new(TEST_META_AMS_CONFIGURATION);
+        let mut module_pools = ModulePools::new();
+        let (_module_state, mut meta_ams_module_state) = module_pools.states(1, Some(20));
+
+        meta_ams_module_state.heartbeat_received = Duration::from_secs(30);
+        meta_ams_module_state.heartbeat_sent = Duration::from_secs(5);
+
+        assert_eq!(procedure.next_module_expiration(&TestManagementInformationBase, &meta_ams_module_state), Some(Duration::from_secs(25)));
+
+        meta_ams_module_state.heartbeat_sent = Duration::from_secs(80);
+
+        assert_eq!(procedure.next_module_expiration(&TestManagementInformationBase, &meta_ams_module_state), Some(Duration::from_secs(90) + Duration::from_nanos(1)));
+
+        meta_ams_module_state.registrar_address = None;
+
+        assert_eq!(procedure.next_module_expiration(&TestManagementInformationBase, &meta_ams_module_state), Some(Duration::from_secs(100)));
+
+        meta_ams_module_state.registration_state = RegistrationState::Unregistered;
+
+        assert_eq!(procedure.next_module_expiration(&TestManagementInformationBase, &meta_ams_module_state), None);
+    }
+
+    #[test]
+    fn reports_registrar_heartbeat_deadlines() {
+        let procedure = HeartbeatProcedure::new(TEST_META_AMS_CONFIGURATION);
+        let mut registrar_pools = TestRegistrarPools::new();
+        let mut registrar_state = registrar_pools.registrar_state();
+
+        registrar_state.module_heartbeat_sent = Duration::from_secs(100);
+        registrar_state.configuration_server_heartbeat_sent = Duration::from_secs(100);
+        registrar_state.configuration_server_heartbeat_received = Duration::from_secs(100);
+
+        assert_eq!(procedure.next_registrar_expiration(&TestManagementInformationBase, &registrar_state), Some(Duration::from_secs(120)));
+
+        registrar_state.registered_modules[0] = registered_module(1);
+
+        assert_eq!(procedure.next_registrar_expiration(&TestManagementInformationBase, &registrar_state), Some(Duration::from_secs(60) + Duration::from_nanos(1)));
+
+        registrar_state.registered_modules[0] = None;
+        registrar_state.configuration_server_address = Some(10);
+        registrar_state.configuration_server_heartbeat_received = Duration::from_secs(80);
+
+        assert_eq!(procedure.next_registrar_expiration(&TestManagementInformationBase, &registrar_state), Some(Duration::from_secs(110)));
+
+        registrar_state.configuration_server_heartbeat_sent = Duration::from_secs(110);
+
+        assert_eq!(procedure.next_registrar_expiration(&TestManagementInformationBase, &registrar_state), Some(Duration::from_secs(110) + Duration::from_nanos(1)));
+
+        registrar_state.status = RegistrarStatus::Initializing;
+
+        assert_eq!(procedure.next_registrar_expiration(&TestManagementInformationBase, &registrar_state), None);
+    }
+
+    #[test]
+    fn reports_configuration_server_heartbeat_deadlines() {
+        let procedure = HeartbeatProcedure::new(TEST_META_AMS_CONFIGURATION);
+        let mut noted_registrars = [None, None];
+        let mut configuration_server_state = ConfigurationServerState::new(0, &mut noted_registrars, Duration::from_secs(50));
+
+        assert_eq!(procedure.next_configuration_server_expiration(&TestManagementInformationBase, &configuration_server_state), Some(Duration::from_secs(60)));
+
+        configuration_server_state.noted_registrars[1] = Some(NotedCellRegistrar { venture_number: VENTURE_NUMBER, unit_number: 1, meta_ams_endpoint_name: [0u8; 63], meta_ams_endpoint_name_length: 0, address: 21, heartbeat_received: Duration::from_secs(20) });
+
+        assert_eq!(procedure.next_configuration_server_expiration(&TestManagementInformationBase, &configuration_server_state), Some(Duration::from_secs(50) + Duration::from_nanos(1)));
+
+        configuration_server_state.status = ConfigurationServerStatus::Stopped;
+
+        assert_eq!(procedure.next_configuration_server_expiration(&TestManagementInformationBase, &configuration_server_state), None);
     }
 }

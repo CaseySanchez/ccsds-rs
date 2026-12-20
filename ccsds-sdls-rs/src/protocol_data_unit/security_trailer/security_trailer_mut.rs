@@ -5,7 +5,7 @@ use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MIN
 
 /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
 pub struct SecurityTrailerMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> SecurityTrailerMut<'a> {
@@ -16,6 +16,16 @@ impl<'a> SecurityTrailerMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
@@ -31,6 +41,7 @@ impl<'a> SecurityTrailerMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH;
     use crate::protocol_data_unit::security_trailer::SecurityTrailerError;
     use crate::protocol_data_unit::security_trailer::security_trailer_mut::SecurityTrailerMut;
 
@@ -50,5 +61,22 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert_eq!(SecurityTrailerMut::new(&mut [0u8; 4]).err(), Some(SecurityTrailerError::InvalidLength));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH];
+
+        let mut security_trailer = match SecurityTrailerMut::new(&mut buffer) {
+            Ok(security_trailer) => security_trailer,
+            Err(security_trailer_error) => panic!("invalid security trailer: {:?}", security_trailer_error),
+        };
+
+        assert_eq!(security_trailer.buffer(), &[0u8; MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH]);
+
+        security_trailer.buffer_mut().fill(0xFF);
+
+        assert_eq!(security_trailer.buffer(), &[0xFF; MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH]);
+        assert_eq!(buffer, [0xFF; MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH]);
     }
 }

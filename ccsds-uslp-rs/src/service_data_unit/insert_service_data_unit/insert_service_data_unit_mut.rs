@@ -4,7 +4,7 @@ pub use crate::service_data_unit::insert_service_data_unit::InsertServiceDataUni
 
 /// CCSDS 732.1-B-3 - 3.2.8 Insert Service Data Unit
 pub struct InsertServiceDataUnitMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> InsertServiceDataUnitMut<'a> {
@@ -16,10 +16,21 @@ impl<'a> InsertServiceDataUnitMut<'a> {
 
         Ok(Self { buffer })
     }
+
+    /// CCSDS 732.1-B-3 - 3.2.8 Insert Service Data Unit
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.1-B-3 - 3.2.8 Insert Service Data Unit
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::service_data_unit::insert_service_data_unit::INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM;
     use crate::service_data_unit::insert_service_data_unit::InsertServiceDataUnitError;
     use crate::service_data_unit::insert_service_data_unit::insert_service_data_unit_mut::InsertServiceDataUnitMut;
 
@@ -36,5 +47,22 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(InsertServiceDataUnitMut::new(&mut []), Err(InsertServiceDataUnitError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM];
+
+        let mut insert_service_data_unit = match InsertServiceDataUnitMut::new(&mut buffer) {
+            Ok(insert_service_data_unit) => insert_service_data_unit,
+            Err(insert_service_data_unit_error) => panic!("invalid insert service data unit: {:?}", insert_service_data_unit_error),
+        };
+
+        assert_eq!(insert_service_data_unit.buffer(), &[0u8; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM]);
+
+        insert_service_data_unit.buffer_mut().fill(0xFF);
+
+        assert_eq!(insert_service_data_unit.buffer(), &[0xFF; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM]);
+        assert_eq!(buffer, [0xFF; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM]);
     }
 }

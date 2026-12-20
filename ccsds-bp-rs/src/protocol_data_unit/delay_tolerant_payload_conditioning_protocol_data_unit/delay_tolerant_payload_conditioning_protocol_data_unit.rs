@@ -18,6 +18,7 @@ impl<'a> DelayTolerantPayloadConditioningProtocolDataUnit<'a> {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
+
         let content_start = header_length;
         let content = &buffer[content_start..];
 

@@ -10,7 +10,7 @@ use crate::protocol_data_unit::application_ams_message::application_ams_message_
 /// CCSDS 735.1-B-1 - 5.2.1 General
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApplicationAmsMessageHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> ApplicationAmsMessageHeader<'a> {
@@ -21,6 +21,11 @@ impl<'a> ApplicationAmsMessageHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.2.1 General
@@ -255,5 +260,12 @@ mod test {
         application_data_length[14] = 0xFD;
         application_data_length[15] = 0xE9;
         assert_eq!(ApplicationAmsMessageHeader::new(&application_data_length).unwrap().validate(), Err(ApplicationAmsMessageHeaderError::InvalidApplicationDataLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; APPLICATION_AMS_MESSAGE_HEADER_LENGTH];
+
+        assert_eq!(ApplicationAmsMessageHeader::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

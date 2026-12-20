@@ -11,6 +11,13 @@ pub struct DirectiveRequest<Parameters: TcSpaceDataLinkProtocolParameters> {
     pub directive_type: DirectiveType,
 }
 
+impl<Parameters: TcSpaceDataLinkProtocolParameters> DirectiveRequest<Parameters> {
+    /// CCSDS 232.0-B-4 - 3.9.3.2 Directive.request
+    pub fn new(global_virtual_channel_identifier: GlobalVirtualChannelIdentifier, directive_identifier: Parameters::DirectiveIdentifier, directive_type: DirectiveType) -> Self {
+        Self { global_virtual_channel_identifier, directive_identifier, directive_type }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use ccsds_cop1_rs::service::directive_request::DirectiveType;
@@ -21,7 +28,7 @@ mod test {
 
     #[test]
     fn holds_parameters() {
-        let directive_request: DirectiveRequest<TestParameters> = DirectiveRequest { global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), directive_identifier: 9, directive_type: DirectiveType::SetFopSlidingWindowWidth(4) };
+        let directive_request = DirectiveRequest::<TestParameters>::new(global_virtual_channel_identifier(1, 2), 9, DirectiveType::SetFopSlidingWindowWidth(4));
 
         assert_eq!(directive_request.global_virtual_channel_identifier, global_virtual_channel_identifier(1, 2));
         assert_eq!(directive_request.directive_identifier, 9);

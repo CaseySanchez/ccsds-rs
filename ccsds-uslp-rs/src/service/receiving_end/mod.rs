@@ -1,8 +1,9 @@
 pub mod receiving_end;
 
-use core::convert::Infallible;
+#[cfg(feature = "async")]
+pub mod async_receiving_end;
 
-use ccsds_io_rs::sender::Sender;
+use core::convert::Infallible;
 
 use crate::function::TransferFrameDataFieldExtractionError;
 use crate::function::master_channel_demultiplexing_function::MasterChannelDemultiplexingFunctionError;
@@ -24,11 +25,9 @@ use crate::service::multiplexer_access_point_packet_service::multiplexer_access_
 use crate::service::virtual_channel_access_service::virtual_channel_access_indication::VirtualChannelAccessIndication;
 use crate::service::virtual_channel_frame_service::virtual_channel_frame_indication::VirtualChannelFrameIndication;
 use crate::service::virtual_channel_packet_service::virtual_channel_packet_indication::VirtualChannelPacketIndication;
-use crate::service_data_unit::insert_service_data_unit::InsertServiceDataUnitError;
-use crate::service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnitError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReceivingEndError<ProcessSecurityError = Infallible, UserError = Infallible, ReceiverError = Infallible> {
+pub enum ReceivingEndError<ProcessSecurityError = Infallible> {
     UnmanagedServiceAccessPoint,
     InvalidReceivedLength,
     ViolatedServiceRestriction,
@@ -43,35 +42,25 @@ pub enum ReceivingEndError<ProcessSecurityError = Infallible, UserError = Infall
     MultiplexerAccessPointAccessServiceDataUnitExtractionFunctionError(MultiplexerAccessPointAccessServiceDataUnitExtractionFunctionError),
     MultiplexerAccessPointOctetStreamExtractionFunctionError(MultiplexerAccessPointOctetStreamExtractionFunctionError),
     TransferFrameDataFieldExtractionError(TransferFrameDataFieldExtractionError),
-    OperationalControlFieldServiceDataUnitError(OperationalControlFieldServiceDataUnitError),
-    InsertServiceDataUnitError(InsertServiceDataUnitError),
-    ReceiverError(ReceiverError),
+}
+
+#[cfg(feature = "async")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AsyncReceivingEndError<ProcessSecurityError = Infallible, LowerError = Infallible, UserError = Infallible> {
+    ReceivingEndError(ReceivingEndError<ProcessSecurityError>),
+    LowerError(LowerError),
     UserError(UserError),
 }
 
 /// CCSDS 732.1-B-3 - 3.1 Overview
-pub trait ServiceUser<UserError>:
-    for<'x> Sender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
-    + for<'x> Sender<VirtualChannelPacketIndication<'x>, Error = UserError>
-    + for<'x> Sender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
-    + for<'x> Sender<VirtualChannelAccessIndication<'x>, Error = UserError>
-    + for<'x> Sender<OctetStreamIndication<'x>, Error = UserError>
-    + for<'x> Sender<MasterChannelOperationalControlFieldIndication<'x>, Error = UserError>
-    + for<'x> Sender<VirtualChannelFrameIndication<'x>, Error = UserError>
-    + for<'x> Sender<MasterChannelFrameIndication<'x>, Error = UserError>
-    + for<'x> Sender<InsertIndication<'x>, Error = UserError>
-{
-}
-
-impl<User, UserError> ServiceUser<UserError> for User where
-    User: for<'x> Sender<MultiplexerAccessPointPacketIndication<'x>, Error = UserError>
-        + for<'x> Sender<VirtualChannelPacketIndication<'x>, Error = UserError>
-        + for<'x> Sender<MultiplexerAccessPointAccessIndication<'x>, Error = UserError>
-        + for<'x> Sender<VirtualChannelAccessIndication<'x>, Error = UserError>
-        + for<'x> Sender<OctetStreamIndication<'x>, Error = UserError>
-        + for<'x> Sender<MasterChannelOperationalControlFieldIndication<'x>, Error = UserError>
-        + for<'x> Sender<VirtualChannelFrameIndication<'x>, Error = UserError>
-        + for<'x> Sender<MasterChannelFrameIndication<'x>, Error = UserError>
-        + for<'x> Sender<InsertIndication<'x>, Error = UserError>
-{
+pub enum Indication<'a> {
+    MultiplexerAccessPointPacketIndication(MultiplexerAccessPointPacketIndication<&'a [u8]>),
+    VirtualChannelPacketIndication(VirtualChannelPacketIndication<&'a [u8]>),
+    MultiplexerAccessPointAccessIndication(MultiplexerAccessPointAccessIndication<&'a [u8]>),
+    VirtualChannelAccessIndication(VirtualChannelAccessIndication<&'a [u8]>),
+    OctetStreamIndication(OctetStreamIndication<&'a [u8]>),
+    MasterChannelOperationalControlFieldIndication(MasterChannelOperationalControlFieldIndication<&'a [u8]>),
+    VirtualChannelFrameIndication(VirtualChannelFrameIndication<&'a [u8]>),
+    MasterChannelFrameIndication(MasterChannelFrameIndication<&'a [u8]>),
+    InsertIndication(InsertIndication<'a, &'a [u8]>),
 }

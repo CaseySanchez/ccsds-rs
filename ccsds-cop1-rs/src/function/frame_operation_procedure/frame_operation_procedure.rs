@@ -19,19 +19,19 @@ use crate::service::ControlCommandFlag;
 use crate::service::ServiceType;
 use crate::service::TransferFrameDataField;
 use crate::service::abort_request::AbortRequest;
-use crate::service::asynchronous_notification;
 use crate::service::asynchronous_notification::AsynchronousNotification;
 use crate::service::asynchronous_notification::ReasonCode;
+use crate::service::asynchronous_notification;
 use crate::service::communications_link_control_word_report::CommunicationsLinkControlWordReport;
-use crate::service::directive_notification;
 use crate::service::directive_notification::DirectiveNotification;
+use crate::service::directive_notification;
 use crate::service::directive_request::DirectiveRequest;
 use crate::service::directive_request::DirectiveType;
 use crate::service::request_to_transfer_frame_data_unit::RequestToTransferFrameDataUnit;
 use crate::service::response::Response;
 use crate::service::response::ResponseType;
-use crate::service::transfer_notification;
 use crate::service::transfer_notification::TransferNotification;
+use crate::service::transfer_notification;
 use crate::service::transmit_request_for_frame::TransmitRequestForFrame;
 
 const PENDING_ACTIONS_CAPACITY: usize = 16;
@@ -905,9 +905,9 @@ impl<'q, 'b, Parameters: CommunicationsOperationProcedureParameters, TimerImplem
 
 #[cfg(test)]
 mod test {
+    use crate::function::frame_operation_procedure::Event;
     use crate::function::frame_operation_procedure::FrameOperationProcedureError;
     use crate::function::frame_operation_procedure::OutFlag;
-    use crate::function::frame_operation_procedure::Event;
     use crate::function::frame_operation_procedure::State;
     use crate::function::frame_operation_procedure::frame_operation_procedure::FrameOperationProcedure;
     use crate::function::frame_operation_procedure::sent_queue::SentQueue;
@@ -923,8 +923,8 @@ mod test {
     use crate::function::test::TestTimer;
     use crate::function::test::abort_request;
     use crate::function::test::alert;
-    use crate::function::test::operate;
     use crate::function::test::directive;
+    use crate::function::test::operate;
     use crate::function::test::recorded;
     use crate::function::test::suspend;
     use crate::function::test::transfer;
@@ -964,6 +964,7 @@ mod test {
                 fop_sliding_window_width: $fop_sliding_window_width,
                 timeout_type: $timeout_type,
             };
+
             let mut $name: TestFrameOperationProcedure<'_, '_> = match FrameOperationProcedure::new(GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, managed_parameters, TestTimer::default(), WaitQueue::new(&mut wait_queue_buffer), SentQueue::new(&mut sent_queue_entries)) {
                 Ok(frame_operation_procedure) => frame_operation_procedure,
                 Err(error) => panic!("{error:?}"),
@@ -1041,6 +1042,7 @@ mod test {
             fop_sliding_window_width: 0,
             timeout_type: TimeoutType::Alert,
         };
+
         let frame_operation_procedure = FrameOperationProcedure::<TestParameters, TestTimer>::new(GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, managed_parameters, TestTimer::default(), WaitQueue::new(&mut wait_queue_buffer), SentQueue::new(&mut sent_queue_entries));
 
         assert_eq!(frame_operation_procedure.err(), Some(FrameOperationProcedureError::ManagedParametersError(ManagedParametersError::InvalidFopSlidingWindowWidth)));

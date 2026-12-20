@@ -8,8 +8,8 @@ use crate::protocol_data_unit::security_header::SECURITY_PARAMETER_INDEX_RESERVE
 
 /// CCSDS 355.0-B-2 - 4.1.1 Security Header
 pub struct SecurityHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
-    pub security_header_lengths: SecurityHeaderLengths,
+    buffer: &'a mut [u8],
+    security_header_lengths: SecurityHeaderLengths,
 }
 
 impl<'a> SecurityHeaderMut<'a> {
@@ -22,6 +22,16 @@ impl<'a> SecurityHeaderMut<'a> {
         }
 
         Ok(Self { buffer, security_header_lengths })
+    }
+
+    /// CCSDS 355.0-B-2 - 4.1.1 Security Header
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 355.0-B-2 - 4.1.1 Security Header
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 355.0-B-2 - 4.1.1.2 Security Parameter Index
@@ -220,5 +230,22 @@ mod test {
                 Err(security_header_error) => panic!("invalid security header: {:?}", security_header_error),
             }
         }
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 8];
+
+        let mut security_header = match SecurityHeaderMut::new(&mut buffer, SECURITY_HEADER_LENGTHS) {
+            Ok(security_header) => security_header,
+            Err(security_header_error) => panic!("invalid security header: {:?}", security_header_error),
+        };
+
+        assert_eq!(security_header.buffer(), &[0u8; 8]);
+
+        security_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(security_header.buffer(), &[0xFF; 8]);
+        assert_eq!(buffer, [0xFF; 8]);
     }
 }

@@ -29,12 +29,15 @@ impl<'a> Extension<'a> {
         extension_tag |= buffer[extension_tag_start];
 
         let length_start = extension_tag_end;
+
         let (length, length_length) = match SelfDelimitingNumericValue::decode(&buffer[length_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(ExtensionError::SelfDelimitingNumericValueError(error)),
         };
+
         let length_end = length_start + length_length;
         let value_start = length_end;
+
         let value_end = match usize::try_from(length.value) {
             Ok(value_length) => match value_start.checked_add(value_length) {
                 Some(value_end) => value_end,
@@ -79,10 +82,12 @@ impl<'a> Extension<'a> {
 
         let value_length = self.value.len() as u64;
         let length_start = extension_tag_end;
+
         let length_length = match SelfDelimitingNumericValue::new(value_length).encode(&mut buffer[length_start..]) {
             Ok(length_length) => length_length,
             Err(error) => return Err(ExtensionError::SelfDelimitingNumericValueError(error)),
         };
+
         let length_end = length_start + length_length;
         let value_start = length_end;
         let value_end = value_start + self.value.len();

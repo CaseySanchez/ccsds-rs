@@ -72,7 +72,7 @@ impl<'c, 'b> MasterChannelGenerationFunction<'c, 'b> {
             return Err(MasterChannelGenerationFunctionError::InvalidMasterChannelIdentifier);
         }
 
-        let operational_control_field = match <[u8; OPERATIONAL_CONTROL_FIELD_LENGTH]>::try_from(operational_control_field_service_data_unit.buffer) {
+        let operational_control_field = match <[u8; OPERATIONAL_CONTROL_FIELD_LENGTH]>::try_from(operational_control_field_service_data_unit.buffer()) {
             Ok(operational_control_field) => operational_control_field,
             Err(_) => return Err(MasterChannelGenerationFunctionError::InvalidOperationalControlFieldServiceDataUnitLength),
         };
@@ -242,10 +242,12 @@ mod test {
     fn inserts_operational_control_fields_into_fixed_length_transfer_frames() {
         let mut buffer = [0u8; 24];
         let virtual_channels = [virtual_channel(TransferFrameType::FixedLength, 1, virtual_channel_packets())];
+
         let mut master_channel_generation_function = match MasterChannelGenerationFunction::new(physical_channel(TransferFrameType::FixedLength, 24, false), master_channel(TransferFrameType::FixedLength, true), &virtual_channels, &mut buffer) {
             Ok(master_channel_generation_function) => master_channel_generation_function,
             Err(master_channel_generation_function_error) => panic!("invalid master channel generation function: {:?}", master_channel_generation_function_error),
         };
+
         let mut transfer_frame = [0xEEu8; 24];
 
         transfer_frame[..8].copy_from_slice(&[0xC1, 0x23, 0x40, 0x20, 0x00, 0x17, 0x89, 0x00]);
@@ -278,6 +280,7 @@ mod test {
     fn rejects_operational_control_fields_not_required() {
         let mut buffer = [0u8; 24];
         let virtual_channels = [virtual_channel(TransferFrameType::FixedLength, 1, virtual_channel_packets())];
+
         let mut master_channel_generation_function = match MasterChannelGenerationFunction::new(physical_channel(TransferFrameType::FixedLength, 24, false), master_channel(TransferFrameType::FixedLength, false), &virtual_channels, &mut buffer) {
             Ok(master_channel_generation_function) => master_channel_generation_function,
             Err(master_channel_generation_function_error) => panic!("invalid master channel generation function: {:?}", master_channel_generation_function_error),
@@ -295,10 +298,12 @@ mod test {
         allowed_virtual_channel.inclusion_of_operational_control_field_allowed = true;
 
         let virtual_channels = [allowed_virtual_channel, virtual_channel(TransferFrameType::VariableLength, 2, virtual_channel_packets())];
+
         let mut master_channel_generation_function = match MasterChannelGenerationFunction::new(physical_channel(TransferFrameType::VariableLength, 20, false), master_channel(TransferFrameType::VariableLength, false), &virtual_channels, &mut buffer) {
             Ok(master_channel_generation_function) => master_channel_generation_function,
             Err(master_channel_generation_function_error) => panic!("invalid master channel generation function: {:?}", master_channel_generation_function_error),
         };
+
         let transfer_frame = [0xC1, 0x23, 0x40, 0x20, 0x00, 0x0B, 0x81, 0x05, 0xE5, 0xAA, 0xF0, 0x0F];
 
         assert_eq!(master_channel_generation_function.generate(operational_control_field_service_data_unit(SPACECRAFT_IDENTIFIER, 2)), Err(MasterChannelGenerationFunctionError::OperationalControlFieldNotAllowed));

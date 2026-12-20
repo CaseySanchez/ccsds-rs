@@ -80,6 +80,7 @@ impl<'a, DataUnitLength: ClientDataUnitLength> Iterator for ClientDataCapsules<'
 
     fn next(&mut self) -> Option<Self::Item> {
         let client_service_identifier_start = self.position;
+
         let remaining = match self.aggregated_service_data_unit.get(client_service_identifier_start..) {
             Some(remaining) if !remaining.is_empty() => remaining,
             _ => return None,
@@ -89,16 +90,20 @@ impl<'a, DataUnitLength: ClientDataUnitLength> Iterator for ClientDataCapsules<'
             Ok(decoded) => decoded,
             Err(_) => return None,
         };
+
         let client_service_identifier_end = client_service_identifier_start + client_service_identifier_length;
         let client_data_unit_start = client_service_identifier_end;
+
         let client_data_unit_length = match self.client_data_unit_length.client_data_unit_length(client_service_identifier.value, &self.aggregated_service_data_unit[client_data_unit_start..]) {
             Some(client_data_unit_length) => client_data_unit_length,
             None => return None,
         };
+
         let client_data_unit_end = match client_data_unit_start.checked_add(client_data_unit_length) {
             Some(client_data_unit_end) => client_data_unit_end,
             None => return None,
         };
+
         let client_data_unit = match self.aggregated_service_data_unit.get(client_data_unit_start..client_data_unit_end) {
             Some(client_data_unit) => client_data_unit,
             None => return None,

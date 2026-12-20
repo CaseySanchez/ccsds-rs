@@ -6,4 +6,4 @@ Implements the Subnetwork Packet Service.
 
 | Name | Description |
 | --- | --- |
-| [packet_service](./packet_service/) | Implements the packet service primitives (3.2) and provider. |
+| [packet_service](./packet_service/) | Implements the packet service primitives (3.2) and provider and user traits. |

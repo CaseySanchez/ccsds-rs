@@ -7,7 +7,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.9 Contact Summary
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContactSummary<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> ContactSummary<'a> {
@@ -18,6 +18,11 @@ impl<'a> ContactSummary<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.9 Contact Summary
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.9 Contact Summary
@@ -45,18 +50,22 @@ impl<'a> ContactSummary<'a> {
     /// CCSDS 735.1-B-1 - 5.1.5.9 Contact Summary
     pub fn meta_ams_endpoint_name(&self) -> MetaAmsEndpointName<'a> {
         let meta_ams_endpoint_name_end = self.meta_ams_endpoint_name_end();
+        let meta_ams_endpoint_name_start = 0;
 
-        MetaAmsEndpointName {
-            buffer: &self.buffer[..meta_ams_endpoint_name_end],
+        match MetaAmsEndpointName::new(&self.buffer[meta_ams_endpoint_name_start..meta_ams_endpoint_name_end]) {
+            Ok(meta_ams_endpoint_name) => meta_ams_endpoint_name,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.9 Contact Summary
     pub fn delivery_vector_list(&self) -> DeliveryVectorList<'a> {
         let delivery_vector_list_start = self.meta_ams_endpoint_name_end();
+        let delivery_vector_list_end = self.buffer.len();
 
-        DeliveryVectorList {
-            buffer: &self.buffer[delivery_vector_list_start..],
+        match DeliveryVectorList::new(&self.buffer[delivery_vector_list_start..delivery_vector_list_end]) {
+            Ok(delivery_vector_list) => delivery_vector_list,
+            Err(_) => unreachable!(),
         }
     }
 
@@ -68,10 +77,10 @@ impl<'a> ContactSummary<'a> {
         };
 
         let delivery_vector_list_start = meta_ams_endpoint_name_end;
-        let delivery_vector_list_end = delivery_vector_list_start + delivery_vector_list.buffer.len();
+        let delivery_vector_list_end = delivery_vector_list_start + delivery_vector_list.buffer().len();
 
         match buffer.get_mut(delivery_vector_list_start..delivery_vector_list_end) {
-            Some(field) => field.copy_from_slice(delivery_vector_list.buffer),
+            Some(field) => field.copy_from_slice(delivery_vector_list.buffer()),
             None => return Err(SupplementaryDataError::InvalidLength),
         }
 
@@ -111,5 +120,12 @@ mod test {
         assert_eq!(ContactSummary::new(b"m\0").err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(ContactSummary::new(b"m\0\x00\x00").err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(ContactSummary::new(b"\x80\0\x00").unwrap().validate(), Err(SupplementaryDataError::InvalidCharacter));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = *b"m\0\x00";
+
+        assert_eq!(ContactSummary::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

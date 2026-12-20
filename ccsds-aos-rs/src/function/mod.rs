@@ -86,7 +86,7 @@ impl PacketLengthField for SpacePacketAndEncapsulationPacket {
             PACKET_VERSION_NUMBER_ENCAPSULATION_PACKET => match PacketHeader::new(packet_header) {
                 Ok(packet_header) => match packet_header.packet_length() {
                     Some(packet_length) => usize::try_from(packet_length).ok(),
-                    None => Some(packet_header.buffer.len()),
+                    None => Some(packet_header.buffer().len()),
                 },
                 Err(_) => None,
             },
@@ -281,6 +281,7 @@ mod test {
             Ok(only_idle_data_transfer_frame_generation) => only_idle_data_transfer_frame_generation,
             Err(managed_parameters_error) => panic!("invalid only idle data transfer frame generation: {:?}", managed_parameters_error),
         };
+
         let mut buffer = [0xAAu8; 14];
 
         assert_eq!(only_idle_data_transfer_frame_generation.transfer_frame_length(), 14);

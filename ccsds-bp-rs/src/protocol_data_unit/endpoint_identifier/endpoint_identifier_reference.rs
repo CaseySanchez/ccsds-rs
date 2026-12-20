@@ -20,17 +20,21 @@ impl EndpointIdentifierReference {
     /// RFC 5050 - 4.4 Endpoint IDs
     pub fn decode(buffer: &[u8]) -> Result<(Self, usize), EndpointIdentifierError> {
         let scheme_offset_start = 0;
+
         let (scheme_offset, scheme_offset_length) = match SelfDelimitingNumericValue::decode(&buffer[scheme_offset_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(EndpointIdentifierError::SelfDelimitingNumericValueError(error)),
         };
+
         let scheme_offset_end = scheme_offset_start + scheme_offset_length;
 
         let scheme_specific_part_offset_start = scheme_offset_end;
+
         let (scheme_specific_part_offset, scheme_specific_part_offset_length) = match SelfDelimitingNumericValue::decode(&buffer[scheme_specific_part_offset_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(EndpointIdentifierError::SelfDelimitingNumericValueError(error)),
         };
+
         let scheme_specific_part_offset_end = scheme_specific_part_offset_start + scheme_specific_part_offset_length;
 
         Ok((Self::new(scheme_offset.value, scheme_specific_part_offset.value), scheme_specific_part_offset_end))
@@ -48,6 +52,7 @@ impl EndpointIdentifierReference {
         }
 
         let scheme_offset_start = 0;
+
         let scheme_offset_end = match SelfDelimitingNumericValue::new(self.scheme_offset).encode(&mut buffer[scheme_offset_start..]) {
             Ok(scheme_offset_length) => scheme_offset_start + scheme_offset_length,
             Err(error) => return Err(EndpointIdentifierError::SelfDelimitingNumericValueError(error)),

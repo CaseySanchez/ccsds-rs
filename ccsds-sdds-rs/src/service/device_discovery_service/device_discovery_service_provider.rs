@@ -1,224 +1,39 @@
-pub use crate::service::device_discovery_service::DeviceDiscoveryServiceParameters;
-pub use crate::service::device_discovery_service::DeviceDiscoveryServiceProviderError;
-pub use crate::service::device_discovery_service::device_discovery_indication::DeviceDiscoveryIndication;
-pub use crate::service::device_discovery_service::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
-pub use crate::service::device_discovery_service::device_discovery_request::DeviceDiscoveryRequest;
-
-use core::convert::Infallible;
-
-use ccsds_io_rs::sender::Sender;
+use crate::service::device_discovery_service::DeviceDiscoveryServiceParameters;
+use crate::service::device_discovery_service::primitive::device_discovery_request::DeviceDiscoveryRequest;
 
 /// CCSDS 854.0-M-1 - 3 Subnetwork Device Discovery Service
-pub struct DeviceDiscoveryServiceProvider<'c, Parameters: DeviceDiscoveryServiceParameters, LowerLayer> {
-    pub service_access_point_addresses: &'c [Parameters::DeviceDiscoveryServiceAccessPointAddress],
-    pub sender: LowerLayer,
-}
+pub trait DeviceDiscoveryServiceProvider<Parameters: DeviceDiscoveryServiceParameters> {
+    type Error;
 
-impl<'c, Parameters, LowerLayer> DeviceDiscoveryServiceProvider<'c, Parameters, LowerLayer>
-where
-    Parameters: DeviceDiscoveryServiceParameters,
-    Parameters::DeviceDiscoveryServiceAccessPointAddress: PartialEq,
-{
-    /// CCSDS 854.0-M-1 - 4.3 MIB Guidance
-    pub fn new(service_access_point_addresses: &'c [Parameters::DeviceDiscoveryServiceAccessPointAddress], sender: LowerLayer) -> Self {
-        Self {
-            service_access_point_addresses,
-            sender,
-        }
-    }
-
-    /// CCSDS 854.0-M-1 - 3.2.3 DEVICE_DISCOVERY.indication
-    pub async fn deliver_device_discovery_indication<User, UserError>(&self, device_discovery_indication: &DeviceDiscoveryIndication<Parameters>, user: &mut User) -> Result<(), DeviceDiscoveryServiceProviderError<Infallible, UserError>>
-    where
-        User: Sender<DeviceDiscoveryIndication<Parameters>, Error = UserError>,
-    {
-        if !self.service_access_point_addresses.contains(&device_discovery_indication.device_discovery_service_access_point_address) {
-            return Err(DeviceDiscoveryServiceProviderError::UnmanagedServiceAccessPointAddress);
-        }
-
-        match user.send(device_discovery_indication).await {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(DeviceDiscoveryServiceProviderError::UserError(user_error)),
-        }
-    }
-
-    /// CCSDS 854.0-M-1 - 3.2.4 DEVICE_DISCOVERY_LOSS.indication
-    pub async fn deliver_device_discovery_loss_indication<User, UserError>(&self, device_discovery_loss_indication: &DeviceDiscoveryLossIndication<Parameters>, user: &mut User) -> Result<(), DeviceDiscoveryServiceProviderError<Infallible, UserError>>
-    where
-        User: Sender<DeviceDiscoveryLossIndication<Parameters>, Error = UserError>,
-    {
-        if !self.service_access_point_addresses.contains(&device_discovery_loss_indication.device_discovery_service_access_point_address) {
-            return Err(DeviceDiscoveryServiceProviderError::UnmanagedServiceAccessPointAddress);
-        }
-
-        match user.send(device_discovery_loss_indication).await {
-            Ok(()) => Ok(()),
-            Err(user_error) => Err(DeviceDiscoveryServiceProviderError::UserError(user_error)),
-        }
-    }
-}
-
-impl<'c, Parameters, LowerLayer, SenderError> Sender<DeviceDiscoveryRequest<Parameters>> for DeviceDiscoveryServiceProvider<'c, Parameters, LowerLayer>
-where
-    Parameters: DeviceDiscoveryServiceParameters,
-    LowerLayer: Sender<DeviceDiscoveryRequest<Parameters>, Error = SenderError>,
-{
-    type Error = DeviceDiscoveryServiceProviderError<SenderError>;
-
-    /// CCSDS 854.0-M-1 - 3.2.2.4 Effect on Receipt
-    async fn send(&mut self, device_discovery_request: &DeviceDiscoveryRequest<Parameters>) -> Result<(), Self::Error> {
-        match self.sender.send(device_discovery_request).await {
-            Ok(()) => Ok(()),
-            Err(sender_error) => Err(DeviceDiscoveryServiceProviderError::SenderError(sender_error)),
-        }
-    }
+    /// CCSDS 854.0-M-1 - 3.2.2 DEVICE_DISCOVERY.request
+    fn device_discovery_request(&mut self, device_discovery_request: &DeviceDiscoveryRequest<Parameters>) -> Result<(), Self::Error>;
 }
 
 #[cfg(test)]
 mod test {
-    use core::convert::Infallible;
-    use core::future::Future;
-    use core::pin::pin;
-    use core::task::Context;
-    use core::task::Poll;
-    use core::task::Waker;
-
-    use ccsds_io_rs::sender::Sender;
-
-    use crate::service::device_discovery_service::DeviceDiscoveryServiceProviderError;
-    use crate::service::device_discovery_service::device_discovery_indication::DeviceDiscoveryIndication;
-    use crate::service::device_discovery_service::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
-    use crate::service::device_discovery_service::device_discovery_request::DeviceDiscoveryRequest;
     use crate::service::device_discovery_service::device_discovery_service_provider::DeviceDiscoveryServiceProvider;
+    use crate::service::device_discovery_service::primitive::device_discovery_request::DeviceDiscoveryRequest;
     use crate::service::device_discovery_service::test::TestParameters;
 
-    const SERVICE_ACCESS_POINT_ADDRESSES: [u8; 1] = [0x01];
-    const DEVICE_ADDRESSES: [u16; 2] = [0x0010, 0x0020];
-
-    #[derive(Default)]
-    struct Loopback {
-        invoking_address: Option<u8>,
+    struct RecordingProvider {
+        device_discovery_service_access_point_address: Option<u8>,
     }
 
-    impl Loopback {
-        fn device_discovery_indication(&self, device_address: u16) -> DeviceDiscoveryIndication<TestParameters> {
-            let device_discovery_service_access_point_address = match self.invoking_address {
-                Some(device_discovery_service_access_point_address) => device_discovery_service_access_point_address,
-                None => panic!("missing device discovery request"),
-            };
+    impl DeviceDiscoveryServiceProvider<TestParameters> for RecordingProvider {
+        type Error = ();
 
-            DeviceDiscoveryIndication {
-                device_discovery_service_access_point_address,
-                device_address,
-                device_metadata: Some(u32::from(device_address)),
-            }
-        }
-    }
-
-    impl Sender<DeviceDiscoveryRequest<TestParameters>> for Loopback {
-        type Error = Infallible;
-
-        async fn send(&mut self, device_discovery_request: &DeviceDiscoveryRequest<TestParameters>) -> Result<(), Self::Error> {
-            self.invoking_address = Some(device_discovery_request.device_discovery_service_access_point_address);
+        fn device_discovery_request(&mut self, device_discovery_request: &DeviceDiscoveryRequest<TestParameters>) -> Result<(), Self::Error> {
+            self.device_discovery_service_access_point_address = Some(device_discovery_request.device_discovery_service_access_point_address);
 
             Ok(())
         }
     }
 
-    #[derive(Default)]
-    struct RecordingUser {
-        device_discovery_indications: usize,
-        device_discovery_loss_indications: usize,
-        last_device_address: Option<u16>,
-        last_device_metadata: Option<u32>,
-    }
-
-    impl Sender<DeviceDiscoveryIndication<TestParameters>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, device_discovery_indication: &DeviceDiscoveryIndication<TestParameters>) -> Result<(), Self::Error> {
-            self.device_discovery_indications += 1;
-            self.last_device_address = Some(device_discovery_indication.device_address);
-            self.last_device_metadata = device_discovery_indication.device_metadata;
-
-            Ok(())
-        }
-    }
-
-    impl Sender<DeviceDiscoveryLossIndication<TestParameters>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, device_discovery_loss_indication: &DeviceDiscoveryLossIndication<TestParameters>) -> Result<(), Self::Error> {
-            self.device_discovery_loss_indications += 1;
-            self.last_device_address = Some(device_discovery_loss_indication.device_address);
-            self.last_device_metadata = device_discovery_loss_indication.device_metadata;
-
-            Ok(())
-        }
-    }
-
-    fn block_on<F: Future>(future: F) -> F::Output {
-        let mut future = pin!(future);
-        let mut context = Context::from_waker(Waker::noop());
-
-        loop {
-            if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-                return output;
-            }
-        }
-    }
-
     #[test]
-    fn discovers_devices_end_to_end() {
-        let mut provider = DeviceDiscoveryServiceProvider::<TestParameters, Loopback>::new(&SERVICE_ACCESS_POINT_ADDRESSES, Loopback::default());
-        let mut user = RecordingUser::default();
+    fn accepts_device_discovery_request() {
+        let mut provider = RecordingProvider { device_discovery_service_access_point_address: None };
 
-        assert_eq!(block_on(provider.send(&DeviceDiscoveryRequest::<TestParameters> { device_discovery_service_access_point_address: 0x01 })), Ok(()));
-
-        for device_address in DEVICE_ADDRESSES {
-            assert_eq!(block_on(provider.deliver_device_discovery_indication(&provider.sender.device_discovery_indication(device_address), &mut user)), Ok(()));
-        }
-
-        assert_eq!(user.device_discovery_indications, 2);
-        assert_eq!(user.last_device_address, Some(0x0020));
-        assert_eq!(user.last_device_metadata, Some(0x0020));
-    }
-
-    #[test]
-    fn delivers_unsolicited_indications() {
-        let provider = DeviceDiscoveryServiceProvider::<TestParameters, Loopback>::new(&SERVICE_ACCESS_POINT_ADDRESSES, Loopback::default());
-        let mut user = RecordingUser::default();
-        let device_discovery_indication = DeviceDiscoveryIndication::<TestParameters> {
-            device_discovery_service_access_point_address: 0x01,
-            device_address: 0x0030,
-            device_metadata: None,
-        };
-
-        let device_discovery_loss_indication = DeviceDiscoveryLossIndication::<TestParameters> {
-            device_discovery_service_access_point_address: 0x01,
-            device_address: 0x0030,
-            device_metadata: Some(0xDEAD),
-        };
-
-        assert_eq!(block_on(provider.deliver_device_discovery_indication(&device_discovery_indication, &mut user)), Ok(()));
-        assert_eq!(user.last_device_metadata, None);
-        assert_eq!(block_on(provider.deliver_device_discovery_loss_indication(&device_discovery_loss_indication, &mut user)), Ok(()));
-        assert_eq!(block_on(provider.deliver_device_discovery_loss_indication(&device_discovery_loss_indication, &mut user)), Ok(()));
-        assert_eq!(user.device_discovery_loss_indications, 2);
-        assert_eq!(user.last_device_metadata, Some(0xDEAD));
-    }
-
-    #[test]
-    fn rejects_unmanaged_device_discovery_service_access_point_address() {
-        let provider = DeviceDiscoveryServiceProvider::<TestParameters, Loopback>::new(&SERVICE_ACCESS_POINT_ADDRESSES, Loopback::default());
-        let mut user = RecordingUser::default();
-        let device_discovery_loss_indication = DeviceDiscoveryLossIndication::<TestParameters> {
-            device_discovery_service_access_point_address: 0x02,
-            device_address: 0x0030,
-            device_metadata: None,
-        };
-
-        assert_eq!(block_on(provider.deliver_device_discovery_loss_indication(&device_discovery_loss_indication, &mut user)), Err(DeviceDiscoveryServiceProviderError::UnmanagedServiceAccessPointAddress));
-        assert_eq!(user.device_discovery_loss_indications, 0);
+        assert_eq!(provider.device_discovery_request(&DeviceDiscoveryRequest { device_discovery_service_access_point_address: 0x01 }), Ok(()));
+        assert_eq!(provider.device_discovery_service_access_point_address, Some(0x01));
     }
 }

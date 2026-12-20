@@ -1,7 +1,9 @@
+use crate::function::ExtractedPacket;
+use crate::function::PacketExtractionOutput;
 pub use crate::function::multiplexer_access_point_packet_extraction_function::MultiplexerAccessPointPacketExtractionFunctionError;
 
 use crate::function::PacketExtraction;
-use crate::function::PacketExtractionIterator;
+use crate::function::PacketExtractionProgress;
 use crate::function::PacketLengthField;
 use crate::function::managed_parameters::MasterChannelManagedParameters;
 use crate::function::managed_parameters::MultiplexerAccessPointDataFieldContent;
@@ -44,11 +46,34 @@ impl<'c, 'b, Length: PacketLengthField> MultiplexerAccessPointPacketExtractionFu
     }
 
     /// CCSDS 732.1-B-3 - 4.3.2 MAP Packet Extraction Function
-    pub fn extract<'f, 'p>(&'f mut self, transfer_frame_data_field: &'p [u8], loss_flag: bool) -> Result<PacketExtractionIterator<'f, 'c, 'b, 'p, Length>, MultiplexerAccessPointPacketExtractionFunctionError> {
+    pub fn extract<'p>(&self, transfer_frame_data_field: &'p [u8], loss_flag: bool) -> Result<PacketExtractionProgress<'p>, MultiplexerAccessPointPacketExtractionFunctionError> {
         match self.packet_extraction.extract(transfer_frame_data_field, loss_flag) {
-            Ok(packet_extraction_iterator) => Ok(packet_extraction_iterator),
+            Ok(packet_extraction_progress) => Ok(packet_extraction_progress),
             Err(transfer_frame_data_field_extraction_error) => Err(MultiplexerAccessPointPacketExtractionFunctionError::TransferFrameDataFieldExtractionError(transfer_frame_data_field_extraction_error)),
         }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.2 MAP Packet Extraction Function
+    pub fn poll<'a, 'p: 'a>(&'a mut self, packet_extraction_progress: &mut PacketExtractionProgress<'p>) -> Option<Result<PacketExtractionOutput<'a>, MultiplexerAccessPointPacketExtractionFunctionError>> {
+        match self.next_packet(packet_extraction_progress) {
+            Some(Ok(extracted_packet)) => Some(Ok(self.packet(extracted_packet))),
+            Some(Err(multiplexer_access_point_packet_extraction_function_error)) => Some(Err(multiplexer_access_point_packet_extraction_function_error)),
+            None => None,
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.2 MAP Packet Extraction Function
+    pub(crate) fn next_packet<'p>(&mut self, packet_extraction_progress: &mut PacketExtractionProgress<'p>) -> Option<Result<ExtractedPacket<'p>, MultiplexerAccessPointPacketExtractionFunctionError>> {
+        match self.packet_extraction.next_packet(packet_extraction_progress) {
+            Some(Ok(extracted_packet)) => Some(Ok(extracted_packet)),
+            Some(Err(transfer_frame_data_field_extraction_error)) => Some(Err(MultiplexerAccessPointPacketExtractionFunctionError::TransferFrameDataFieldExtractionError(transfer_frame_data_field_extraction_error))),
+            None => None,
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.2 MAP Packet Extraction Function
+    pub(crate) fn packet<'a>(&'a self, extracted_packet: ExtractedPacket<'a>) -> PacketExtractionOutput<'a> {
+        self.packet_extraction.packet(extracted_packet)
     }
 }
 
@@ -80,17 +105,18 @@ mod test {
             Ok(multiplexer_access_point_packet_extraction_function) => multiplexer_access_point_packet_extraction_function,
             Err(multiplexer_access_point_packet_extraction_function_error) => panic!("invalid multiplexer access point packet extraction function: {:?}", multiplexer_access_point_packet_extraction_function_error),
         };
+
         let transfer_frame_data_field = [0xE0, 0x08, 0x01, 0xC0, 0x00, 0x00, 0x00, 0x11];
 
         assert!(multiplexer_access_point_packet_extraction_function.matches(&global_multiplexer_access_point_identifier(SPACECRAFT_IDENTIFIER, 1, 1)));
 
-        let mut packet_extraction_iterator = match multiplexer_access_point_packet_extraction_function.extract(&transfer_frame_data_field, false) {
-            Ok(packet_extraction_iterator) => packet_extraction_iterator,
+        let mut packet_extraction_progress = match multiplexer_access_point_packet_extraction_function.extract(&transfer_frame_data_field, false) {
+            Ok(packet_extraction_progress) => packet_extraction_progress,
             Err(multiplexer_access_point_packet_extraction_function_error) => panic!("invalid transfer frame data field: {:?}", multiplexer_access_point_packet_extraction_function_error),
         };
 
-        assert_eq!(packet_extraction_iterator.next_packet(), Some(Ok(PacketExtractionOutput { packet: &[0x08, 0x01, 0xC0, 0x00, 0x00, 0x00, 0x11], packet_version_number: 0, packet_quality_indicator: PacketQualityIndicator::Complete })));
-        assert_eq!(packet_extraction_iterator.next_packet(), None);
+        assert_eq!(multiplexer_access_point_packet_extraction_function.poll(&mut packet_extraction_progress), Some(Ok(PacketExtractionOutput { packet: &[0x08, 0x01, 0xC0, 0x00, 0x00, 0x00, 0x11], packet_version_number: 0, packet_quality_indicator: PacketQualityIndicator::Complete })));
+        assert_eq!(multiplexer_access_point_packet_extraction_function.poll(&mut packet_extraction_progress), None);
         assert!(multiplexer_access_point_packet_extraction_function.extract(&[0x20, 0x00, 0x00, 0x11], false).is_err());
     }
 }

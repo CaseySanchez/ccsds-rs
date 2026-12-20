@@ -23,17 +23,21 @@ impl DelayTolerantNetworkingTime {
     /// RFC 5050 - 6.1 Administrative Records
     pub fn decode(buffer: &[u8]) -> Result<(Self, usize), AdministrativeRecordError> {
         let seconds_start = 0;
+
         let (seconds, seconds_length) = match SelfDelimitingNumericValue::decode(&buffer[seconds_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(AdministrativeRecordError::SelfDelimitingNumericValueError(error)),
         };
+
         let seconds_end = seconds_start + seconds_length;
 
         let nanoseconds_start = seconds_end;
+
         let (nanoseconds, nanoseconds_length) = match SelfDelimitingNumericValue::decode(&buffer[nanoseconds_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(AdministrativeRecordError::SelfDelimitingNumericValueError(error)),
         };
+
         let nanoseconds_end = nanoseconds_start + nanoseconds_length;
 
         Ok((
@@ -66,6 +70,7 @@ impl DelayTolerantNetworkingTime {
         }
 
         let seconds_start = 0;
+
         let seconds_end = match SelfDelimitingNumericValue::new(self.seconds).encode(&mut buffer[seconds_start..]) {
             Ok(seconds_length) => seconds_start + seconds_length,
             Err(error) => return Err(AdministrativeRecordError::SelfDelimitingNumericValueError(error)),

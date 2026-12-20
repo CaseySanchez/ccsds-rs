@@ -40,6 +40,11 @@ impl PlaceholderExpirationProcedure {
 
         None
     }
+
+    /// CCSDS 734.2-B-1 - E3.12 Placeholder Expiration
+    pub fn next_expiration(&self, state: &DelayTolerantPayloadConditioningState<'_>) -> Option<u64> {
+        state.received_data_protocol_data_units.iter().filter(|received| received.in_use).filter_map(|received| received.placeholder_expiration_time).min()
+    }
 }
 
 #[cfg(test)]
@@ -69,5 +74,23 @@ mod test {
         assert_eq!(procedure.expire(&mut state, 40), Some(0));
         assert_eq!(state.data_protocol_data_unit_collectors[0].payload_counter, 3);
         assert_eq!(procedure.expire(&mut state, 40), None);
+    }
+
+    #[test]
+    fn reports_the_earliest_placeholder_expiration_time() {
+        delay_tolerant_payload_conditioning_state!(state);
+
+        let procedure = PlaceholderExpirationProcedure::new();
+
+        state.received_data_protocol_data_units[0].placeholder_expiration_time = Some(10);
+        state.received_data_protocol_data_units[1].placeholder_expiration_time = Some(40);
+        state.received_data_protocol_data_units[1].in_use = true;
+        state.received_data_protocol_data_units[2].in_use = true;
+
+        assert_eq!(procedure.next_expiration(&state), Some(40));
+
+        state.received_data_protocol_data_units[1].in_use = false;
+
+        assert_eq!(procedure.next_expiration(&state), None);
     }
 }

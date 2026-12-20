@@ -27,24 +27,30 @@ impl<'a> DataSegment<'a> {
     /// RFC 5326 - 3.2.1 Data Segment (DS)
     pub fn decode(checkpoint: bool, buffer: &'a [u8]) -> Result<(Self, usize), DataSegmentError> {
         let client_service_identifier_start = 0;
+
         let (client_service_identifier, client_service_identifier_length) = match SelfDelimitingNumericValue::decode(&buffer[client_service_identifier_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(DataSegmentError::SelfDelimitingNumericValueError(error)),
         };
+
         let client_service_identifier_end = client_service_identifier_start + client_service_identifier_length;
 
         let offset_start = client_service_identifier_end;
+
         let (offset, offset_length) = match SelfDelimitingNumericValue::decode(&buffer[offset_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(DataSegmentError::SelfDelimitingNumericValueError(error)),
         };
+
         let offset_end = offset_start + offset_length;
 
         let length_start = offset_end;
+
         let (length, length_length) = match SelfDelimitingNumericValue::decode(&buffer[length_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(DataSegmentError::SelfDelimitingNumericValueError(error)),
         };
+
         let length_end = length_start + length_length;
 
         let mut checkpoint_serial_number = None;
@@ -53,17 +59,21 @@ impl<'a> DataSegment<'a> {
 
         if checkpoint {
             let checkpoint_serial_number_start = length_end;
+
             let (decoded_checkpoint_serial_number, checkpoint_serial_number_length) = match SelfDelimitingNumericValue::decode(&buffer[checkpoint_serial_number_start..]) {
                 Ok(decoded) => decoded,
                 Err(error) => return Err(DataSegmentError::SelfDelimitingNumericValueError(error)),
             };
+
             let checkpoint_serial_number_end = checkpoint_serial_number_start + checkpoint_serial_number_length;
 
             let report_serial_number_start = checkpoint_serial_number_end;
+
             let (decoded_report_serial_number, report_serial_number_length) = match SelfDelimitingNumericValue::decode(&buffer[report_serial_number_start..]) {
                 Ok(decoded) => decoded,
                 Err(error) => return Err(DataSegmentError::SelfDelimitingNumericValueError(error)),
             };
+
             let report_serial_number_end = report_serial_number_start + report_serial_number_length;
 
             checkpoint_serial_number = Some(decoded_checkpoint_serial_number.value);

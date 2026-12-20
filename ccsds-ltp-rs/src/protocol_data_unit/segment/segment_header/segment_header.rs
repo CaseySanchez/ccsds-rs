@@ -50,17 +50,21 @@ impl<'a> SegmentHeader<'a> {
         };
 
         let session_originator_start = control_byte_end;
+
         let (session_originator, session_originator_length) = match SelfDelimitingNumericValue::decode(&buffer[session_originator_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(SegmentHeaderError::SelfDelimitingNumericValueError(error)),
         };
+
         let session_originator_end = session_originator_start + session_originator_length;
 
         let session_number_start = session_originator_end;
+
         let (session_number, session_number_length) = match SelfDelimitingNumericValue::decode(&buffer[session_number_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(SegmentHeaderError::SelfDelimitingNumericValueError(error)),
         };
+
         let session_number_end = session_number_start + session_number_length;
 
         let extension_count_start = session_number_end;
@@ -77,10 +81,12 @@ impl<'a> SegmentHeader<'a> {
         trailer_extension_count |= buffer[extension_count_start] & 0b0000_1111;
 
         let header_extensions_start = extension_count_end;
+
         let (header_extensions, header_extensions_length) = match Extensions::decode(header_extension_count, &buffer[header_extensions_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(SegmentHeaderError::ExtensionError(error)),
         };
+
         let header_extensions_end = header_extensions_start + header_extensions_length;
 
         Ok((
@@ -135,17 +141,21 @@ impl<'a> SegmentHeader<'a> {
         buffer[control_byte_start] = (self.version_number << 4) | segment_type_flags;
 
         let session_originator_start = control_byte_end;
+
         let session_originator_length = match SelfDelimitingNumericValue::new(self.session_identifier.session_originator).encode(&mut buffer[session_originator_start..]) {
             Ok(session_originator_length) => session_originator_length,
             Err(error) => return Err(SegmentHeaderError::SelfDelimitingNumericValueError(error)),
         };
+
         let session_originator_end = session_originator_start + session_originator_length;
 
         let session_number_start = session_originator_end;
+
         let session_number_length = match SelfDelimitingNumericValue::new(self.session_identifier.session_number).encode(&mut buffer[session_number_start..]) {
             Ok(session_number_length) => session_number_length,
             Err(error) => return Err(SegmentHeaderError::SelfDelimitingNumericValueError(error)),
         };
+
         let session_number_end = session_number_start + session_number_length;
 
         let extension_count_start = session_number_end;
@@ -156,10 +166,12 @@ impl<'a> SegmentHeader<'a> {
         buffer[extension_count_start] = (header_extension_count << 4) | trailer_extension_count;
 
         let header_extensions_start = extension_count_end;
+
         let header_extensions_length = match self.header_extensions.encode(&mut buffer[header_extensions_start..]) {
             Ok(header_extensions_length) => header_extensions_length,
             Err(error) => return Err(SegmentHeaderError::ExtensionError(error)),
         };
+
         let header_extensions_end = header_extensions_start + header_extensions_length;
 
         Ok(header_extensions_end)

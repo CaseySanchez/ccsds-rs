@@ -4,7 +4,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvitationAssertionStructure<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> InvitationAssertionStructure<'a> {
@@ -15,6 +15,11 @@ impl<'a> InvitationAssertionStructure<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
@@ -129,5 +134,12 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert_eq!(InvitationAssertionStructure::new(&[0u8; 10]).err(), Some(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; INVITATION_ASSERTION_STRUCTURE_LENGTH];
+
+        assert_eq!(InvitationAssertionStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

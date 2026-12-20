@@ -7,7 +7,7 @@ use crate::protocol_data_unit::application_ams_message::application_ams_message_
 
 /// CCSDS 735.1-B-1 - 5.2.1 General
 pub struct ApplicationAmsMessageMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> ApplicationAmsMessageMut<'a> {
@@ -18,6 +18,16 @@ impl<'a> ApplicationAmsMessageMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.2.1 General
@@ -59,15 +69,23 @@ impl<'a> ApplicationAmsMessageMut<'a> {
 
     /// CCSDS 735.1-B-1 - 5.2.1 General
     pub fn application_ams_message_header(&self) -> ApplicationAmsMessageHeader<'_> {
-        ApplicationAmsMessageHeader {
-            buffer: &self.buffer[..APPLICATION_AMS_MESSAGE_HEADER_LENGTH],
+        let application_ams_message_header_start = 0;
+        let application_ams_message_header_end = APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
+
+        match ApplicationAmsMessageHeader::new(&self.buffer[application_ams_message_header_start..application_ams_message_header_end]) {
+            Ok(application_ams_message_header) => application_ams_message_header,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.2.1 General
     pub fn application_ams_message_header_mut(&mut self) -> ApplicationAmsMessageHeaderMut<'_> {
-        ApplicationAmsMessageHeaderMut {
-            buffer: &mut self.buffer[..APPLICATION_AMS_MESSAGE_HEADER_LENGTH],
+        let application_ams_message_header_start = 0;
+        let application_ams_message_header_end = APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
+
+        match ApplicationAmsMessageHeaderMut::new(&mut self.buffer[application_ams_message_header_start..application_ams_message_header_end]) {
+            Ok(application_ams_message_header) => application_ams_message_header,
+            Err(_) => unreachable!(),
         }
     }
 
@@ -172,6 +190,7 @@ impl<'a> ApplicationAmsMessageMut<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::application_ams_message::ApplicationAmsMessageError;
+    use crate::protocol_data_unit::application_ams_message::application_ams_message_header::APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
     use crate::protocol_data_unit::application_ams_message::application_ams_message_mut::ApplicationAmsMessageMut;
 
     #[test]
@@ -207,5 +226,18 @@ mod test {
         let mut buffer = [0u8; 15];
 
         assert_eq!(ApplicationAmsMessageMut::new(&mut buffer).err(), Some(ApplicationAmsMessageError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let mut buffer = [0u8; APPLICATION_AMS_MESSAGE_HEADER_LENGTH];
+        let expected = buffer;
+        let mut application_ams_message_mut = ApplicationAmsMessageMut::new(&mut buffer).unwrap();
+
+        assert_eq!(application_ams_message_mut.buffer(), &expected[..]);
+
+        application_ams_message_mut.buffer_mut()[0] = 0xFF;
+
+        assert_eq!(application_ams_message_mut.buffer()[0], 0xFF);
     }
 }

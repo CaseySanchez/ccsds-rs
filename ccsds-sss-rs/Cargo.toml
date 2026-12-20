@@ -3,8 +3,5 @@ name = "ccsds-sss-rs"
 version = "0.1.0"
 edition.workspace = true
 
-[dependencies]
-ccsds-io-rs = { path = "../ccsds-io-rs" }
-
 [lints]
 workspace = true

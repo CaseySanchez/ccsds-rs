@@ -4,7 +4,7 @@ pub use crate::service_data_unit::insert_service_data_unit::InsertServiceDataUni
 
 /// CCSDS 732.1-B-3 - 3.2.8 Insert Service Data Unit
 pub struct InsertServiceDataUnit<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> InsertServiceDataUnit<'a> {
@@ -16,10 +16,16 @@ impl<'a> InsertServiceDataUnit<'a> {
 
         Ok(Self { buffer })
     }
+
+    /// CCSDS 732.1-B-3 - 3.2.8 Insert Service Data Unit
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::service_data_unit::insert_service_data_unit::INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM;
     use crate::service_data_unit::insert_service_data_unit::InsertServiceDataUnitError;
     use crate::service_data_unit::insert_service_data_unit::insert_service_data_unit::InsertServiceDataUnit;
 
@@ -36,5 +42,17 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(InsertServiceDataUnit::new(&[]), Err(InsertServiceDataUnitError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM];
+
+        let octets = match InsertServiceDataUnit::new(&buffer) {
+            Ok(insert_service_data_unit) => insert_service_data_unit.buffer(),
+            Err(insert_service_data_unit_error) => panic!("invalid insert service data unit: {:?}", insert_service_data_unit_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

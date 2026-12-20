@@ -14,6 +14,13 @@ pub struct VirtualChannelPacketNotifyIndication<Parameters: UslpSpaceDataLinkPro
     pub notification_type: NotificationType,
 }
 
+impl<Parameters: UslpSpaceDataLinkProtocolParameters> VirtualChannelPacketNotifyIndication<Parameters> {
+    /// CCSDS 732.1-B-3 - 3.4.3.3 VCP_Notify.indication
+    pub fn new(global_virtual_channel_identifier: GlobalVirtualChannelIdentifier, packet_version_number: u8, service_data_unit_identifier: Parameters::ServiceDataUnitIdentifier, service_type: ServiceType, notification_type: NotificationType) -> Self {
+        Self { global_virtual_channel_identifier, packet_version_number, service_data_unit_identifier, service_type, notification_type }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use ccsds_cop1_rs::service::transfer_notification::NotificationType;
@@ -25,7 +32,7 @@ mod test {
 
     #[test]
     fn holds_parameters() {
-        let virtual_channel_packet_notify_indication: VirtualChannelPacketNotifyIndication<TestParameters> = VirtualChannelPacketNotifyIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), packet_version_number: 7, service_data_unit_identifier: 9, service_type: ServiceType::Expedited, notification_type: NotificationType::PositiveConfirmResponseToRequestToTransferFrameDataUnit };
+        let virtual_channel_packet_notify_indication = VirtualChannelPacketNotifyIndication::<TestParameters>::new(global_virtual_channel_identifier(1, 2), 7, 9, ServiceType::Expedited, NotificationType::PositiveConfirmResponseToRequestToTransferFrameDataUnit);
 
         assert_eq!(virtual_channel_packet_notify_indication.global_virtual_channel_identifier, global_virtual_channel_identifier(1, 2));
         assert_eq!(virtual_channel_packet_notify_indication.packet_version_number, 7);

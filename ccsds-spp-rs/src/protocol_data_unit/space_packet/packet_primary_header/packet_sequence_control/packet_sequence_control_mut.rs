@@ -8,7 +8,7 @@ pub use crate::protocol_data_unit::space_packet::packet_primary_header::packet_s
 
 /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
 pub struct PacketSequenceControlMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> PacketSequenceControlMut<'a> {
@@ -19,6 +19,16 @@ impl<'a> PacketSequenceControlMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 133.0-B-2 - 4.1.3.4.2 Sequence Flags
@@ -115,5 +125,28 @@ mod test {
 
         assert_eq!(packet_sequence_control.set_packet_sequence_count_or_packet_name(0x4000), Err(PacketSequenceControlError::InvalidPacketSequenceCountOrPacketName));
         assert_eq!(buffer, [0b0000_0000, 0b0000_0000]);
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0x6A, 0x5C];
+
+        let mut packet_sequence_control = match PacketSequenceControlMut::new(&mut buffer) {
+            Ok(packet_sequence_control) => packet_sequence_control,
+            Err(packet_sequence_control_error) => panic!("invalid packet sequence control: {:?}", packet_sequence_control_error),
+        };
+
+        assert_eq!(packet_sequence_control.buffer(), &[0x6A, 0x5C]);
+
+        packet_sequence_control.buffer_mut().copy_from_slice(&[0xC0, 0x01]);
+
+        assert_eq!(packet_sequence_control.buffer(), &[0xC0, 0x01]);
+        assert_eq!(buffer, [0xC0, 0x01]);
+    }
+
+    #[test]
+    fn rejects_invalid_length() {
+        assert_eq!(PacketSequenceControlMut::new(&mut [0u8; 1]).err(), Some(PacketSequenceControlError::InvalidLength));
+        assert_eq!(PacketSequenceControlMut::new(&mut [0u8; 3]).err(), Some(PacketSequenceControlError::InvalidLength));
     }
 }

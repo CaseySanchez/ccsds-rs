@@ -120,3 +120,23 @@ pub trait RemoteAmsGatewayManagementInformationBase: ModuleManagementInformation
     /// CCSDS 735.1-B-1 - 4.4.1 Overview
     fn network_configuration(&self) -> NetworkConfiguration;
 }
+
+#[cfg(test)]
+mod test {
+    use core::time::Duration;
+
+    use crate::function::management_information_base::CommonManagementInformationBase;
+    use crate::function::test::TestManagementInformationBase;
+
+    #[test]
+    fn derives_module_heartbeat_interval() {
+        assert_eq!(TestManagementInformationBase.registrar_heartbeat_interval(), Duration::from_secs(10));
+        assert_eq!(TestManagementInformationBase.module_heartbeat_interval(), Duration::from_secs(20));
+    }
+
+    #[test]
+    fn derives_module_loss_imputation_interval() {
+        assert_eq!(TestManagementInformationBase.missing_heartbeat_limit(), 3);
+        assert_eq!(TestManagementInformationBase.module_loss_imputation_interval(), Duration::from_secs(60));
+    }
+}

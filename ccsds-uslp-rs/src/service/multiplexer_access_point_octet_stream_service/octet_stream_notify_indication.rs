@@ -13,6 +13,13 @@ pub struct OctetStreamNotifyIndication<Parameters: UslpSpaceDataLinkProtocolPara
     pub notification_type: NotificationType,
 }
 
+impl<Parameters: UslpSpaceDataLinkProtocolParameters> OctetStreamNotifyIndication<Parameters> {
+    /// CCSDS 732.1-B-3 - 3.7.3.4 OCTET_STREAM_Notify.indication
+    pub fn new(global_multiplexer_access_point_identifier: GlobalMultiplexerAccessPointIdentifier, service_data_unit_identifier: Parameters::ServiceDataUnitIdentifier, quality_of_service: QualityOfService, notification_type: NotificationType) -> Self {
+        Self { global_multiplexer_access_point_identifier, service_data_unit_identifier, quality_of_service, notification_type }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use ccsds_cop1_rs::service::transfer_notification::NotificationType;
@@ -24,7 +31,7 @@ mod test {
 
     #[test]
     fn holds_parameters() {
-        let octet_stream_notify_indication: OctetStreamNotifyIndication<TestParameters> = OctetStreamNotifyIndication { global_multiplexer_access_point_identifier: global_multiplexer_access_point_identifier(1, 2, 3), service_data_unit_identifier: 9, quality_of_service: QualityOfService::Expedited, notification_type: NotificationType::PositiveConfirmResponseToRequestToTransferFrameDataUnit };
+        let octet_stream_notify_indication = OctetStreamNotifyIndication::<TestParameters>::new(global_multiplexer_access_point_identifier(1, 2, 3), 9, QualityOfService::Expedited, NotificationType::PositiveConfirmResponseToRequestToTransferFrameDataUnit);
 
         assert_eq!(octet_stream_notify_indication.global_multiplexer_access_point_identifier, global_multiplexer_access_point_identifier(1, 2, 3));
         assert_eq!(octet_stream_notify_indication.service_data_unit_identifier, 9);

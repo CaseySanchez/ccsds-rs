@@ -77,7 +77,7 @@ impl NeighborForwardingProcedure {
                         }
                     }
 
-                    if let Err(remote_ams_procedure_error) = forward_to_neighbors(remote_ams_gateway_state, neighbor_set & !source_bit, remote_ams_protocol_data_unit.buffer, outbox) {
+                    if let Err(remote_ams_procedure_error) = forward_to_neighbors(remote_ams_gateway_state, neighbor_set & !source_bit, remote_ams_protocol_data_unit.buffer(), outbox) {
                         return Err(remote_ams_procedure_error);
                     }
                 }
@@ -105,7 +105,7 @@ impl NeighborForwardingProcedure {
             },
             ControlCode::SendOnReception => {
                 if envelope_header.continuum_number() != local_continuum_number {
-                    return forward_to_conduit(remote_ams_gateway_state, envelope_header.continuum_number(), remote_ams_protocol_data_unit.buffer, outbox);
+                    return forward_to_conduit(remote_ams_gateway_state, envelope_header.continuum_number(), remote_ams_protocol_data_unit.buffer(), outbox);
                 }
 
                 let unit_number = envelope_header.unit_number();
@@ -122,13 +122,13 @@ impl NeighborForwardingProcedure {
 
                 if network_configuration == NetworkConfiguration::Tree
                     && continuum_number == CONTINUUM_NUMBER_ALL_CONTINUA
-                    && let Err(remote_ams_procedure_error) = forward_to_neighbors(remote_ams_gateway_state, remote_ams_gateway_state.declared_neighbors() & !source_bit, remote_ams_protocol_data_unit.buffer, outbox)
+                    && let Err(remote_ams_procedure_error) = forward_to_neighbors(remote_ams_gateway_state, remote_ams_gateway_state.declared_neighbors() & !source_bit, remote_ams_protocol_data_unit.buffer(), outbox)
                 {
                     return Err(remote_ams_procedure_error);
                 }
 
                 if continuum_number != CONTINUUM_NUMBER_ALL_CONTINUA && continuum_number != local_continuum_number {
-                    return forward_to_conduit(remote_ams_gateway_state, continuum_number, remote_ams_protocol_data_unit.buffer, outbox);
+                    return forward_to_conduit(remote_ams_gateway_state, continuum_number, remote_ams_protocol_data_unit.buffer(), outbox);
                 }
 
                 let unit_number = envelope_header.unit_number();

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["ccsds-ams-rs","ccsds-aos-rs", "ccsds-bp-rs","ccsds-cop1-rs","ccsds-epp-rs","ccsds-io-rs", "ccsds-ltp-rs", "ccsds-sabr-rs", "ccsds-sdds-rs", "ccsds-sdls-rs", "ccsds-skm-rs", "ccsds-smas-rs",
+members = ["ccsds-ams-rs","ccsds-aos-rs", "ccsds-bp-rs","ccsds-cop1-rs","ccsds-epp-rs","ccsds-io-rs","ccsds-ltp-rs", "ccsds-sabr-rs", "ccsds-sdds-rs", "ccsds-sdls-rs", "ccsds-skm-rs", "ccsds-smas-rs",
     "ccsds-spp-rs", "ccsds-sps-rs", "ccsds-sss-rs", "ccsds-sts-rs", "ccsds-tc-rs", "ccsds-time-code-rs", "ccsds-tm-rs", "ccsds-uslp-rs",
 ]
 

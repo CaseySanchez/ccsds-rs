@@ -25,8 +25,8 @@ pub use crate::ccsds_calendar_segmented_time_code::time_specification_field::Tim
 
 /// CCSDS 301.0-B-4 - 3.4.1 T-Field
 pub struct TimeSpecificationFieldMut<'a> {
-    pub buffer: &'a mut [u8],
-    pub calendar_variation_flag: CalendarVariationFlag,
+    buffer: &'a mut [u8],
+    calendar_variation_flag: CalendarVariationFlag,
 }
 
 impl<'a> TimeSpecificationFieldMut<'a> {
@@ -44,6 +44,16 @@ impl<'a> TimeSpecificationFieldMut<'a> {
             buffer,
             calendar_variation_flag,
         })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.4.1 T-Field
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 301.0-B-4 - 3.4.1 T-Field
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 301.0-B-4 - Annex A Range of Segment Counters for Segmented Time Codes
@@ -180,7 +190,11 @@ impl<'a> TimeSpecificationFieldMut<'a> {
         let day_of_year_start = YEAR_SEGMENT_LENGTH;
         let day_of_year_end = day_of_year_start + DAY_OF_YEAR_SEGMENT_LENGTH;
 
-        if self.buffer[day_of_year_start] & 0b11110000 != 0 {
+        let mut most_significant_digit = 0u8;
+
+        most_significant_digit |= (self.buffer[day_of_year_start] & 0b11110000) >> 4;
+
+        if most_significant_digit != 0 {
             return Err(TimeSpecificationFieldError::InvalidDayOfYear);
         }
 
@@ -255,6 +269,7 @@ impl<'a> TimeSpecificationFieldMut<'a> {
 
         Ok(value)
     }
+
     /// CCSDS 301.0-B-4 - 3.4.1 T-Field
     pub fn set_year(&mut self, year: u16) -> Result<(), TimeSpecificationFieldError> {
         if !validate_year(year) {
@@ -493,5 +508,22 @@ mod test {
         for (mut buffer, calendar_variation_flag, time_specification_field_error) in cases {
             assert_eq!(TimeSpecificationFieldMut::new(&mut buffer, calendar_variation_flag, 0).and_then(|view| view.validate()).err(), Some(time_specification_field_error));
         }
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 7];
+
+        let mut time_specification_field = match TimeSpecificationFieldMut::new(&mut buffer, CalendarVariationFlag::DayOfYear, 0) {
+            Ok(time_specification_field) => time_specification_field,
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        assert_eq!(time_specification_field.buffer(), &[0u8; 7]);
+
+        time_specification_field.buffer_mut().fill(0xFF);
+
+        assert_eq!(time_specification_field.buffer(), &[0xFF; 7]);
+        assert_eq!(buffer, [0xFF; 7]);
     }
 }

@@ -1,12 +1,17 @@
 /// CCSDS 732.1-B-3 - 3.2.4 Virtual Channel Access Service Data Unit
 pub struct VirtualChannelAccessServiceDataUnit<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> VirtualChannelAccessServiceDataUnit<'a> {
     /// CCSDS 732.1-B-3 - 3.2.4 Virtual Channel Access Service Data Unit
     pub fn new(buffer: &'a [u8]) -> Self {
         Self { buffer }
+    }
+
+    /// CCSDS 732.1-B-3 - 3.2.4 Virtual Channel Access Service Data Unit
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 }
 
@@ -19,5 +24,14 @@ mod test {
         let buffer = [0xDE, 0xAD];
 
         assert_eq!(VirtualChannelAccessServiceDataUnit::new(&buffer).buffer, &[0xDE, 0xAD]);
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 2];
+
+        let octets = VirtualChannelAccessServiceDataUnit::new(&buffer).buffer();
+
+        assert_eq!(octets, &buffer);
     }
 }

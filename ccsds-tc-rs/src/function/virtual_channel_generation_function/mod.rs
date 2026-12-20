@@ -61,7 +61,7 @@ pub enum CommunicationsOperationProcedureNotification<Parameters: TcSpaceDataLin
 /// CCSDS 232.0-B-4 - 4.3.5 Virtual Channel Generation Function
 pub enum VirtualChannelGenerationFunctionInput<'a, Parameters: TcSpaceDataLinkProtocolParameters> {
     FrameDataUnitRequest(FrameDataUnitRequest<'a, Parameters>),
-    VirtualChannelAccessRequest(&'a VirtualChannelAccessRequest<'a, Parameters>),
+    VirtualChannelAccessRequest(VirtualChannelAccessRequest<&'a [u8], Parameters>),
     DirectiveRequest(DirectiveRequest<Parameters>),
     CommunicationsLinkControlWord { master_channel_identifier: MasterChannelIdentifier, communications_link_control_word: &'a [u8] },
     TimerExpired,

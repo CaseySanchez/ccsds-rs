@@ -16,8 +16,8 @@ use crate::service::security_association_management_service::LENGTH_SEQUENCE_NUM
 use crate::service::security_association_management_service::LENGTH_SEQUENCE_NUMBER_MINIMUM;
 use crate::service::security_association_management_service::SECURITY_PARAMETER_INDEX_MAXIMUM;
 use crate::service::security_association_management_service::SECURITY_PARAMETER_INDEX_MINIMUM;
-use crate::service::security_association_management_service::SecurityAssociationState;
 use crate::service::security_association_management_service::SEQUENCE_WINDOW_MINIMUM;
+use crate::service::security_association_management_service::SecurityAssociationState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecurityAssociationError {

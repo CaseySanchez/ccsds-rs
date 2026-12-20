@@ -5,7 +5,6 @@ pub use crate::service::encapsulation_service::encapsulation_indication::Encapsu
 use crate::protocol_data_unit::encapsulation_packet::encapsulation_packet::EncapsulationPacket;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE;
-use crate::service_data_unit::data_unit::data_unit::DataUnit;
 
 /// CCSDS 133.1-B-3 - 4.3 Protocol Procedures at the Receiving End
 pub struct DeEncapsulationFunction<'c, SpaceDataLinkProtocolChannel> {
@@ -19,7 +18,7 @@ impl<'c, SpaceDataLinkProtocolChannel: PartialEq> DeEncapsulationFunction<'c, Sp
     }
 
     /// CCSDS 133.1-B-3 - 4.3 Protocol Procedures at the Receiving End
-    pub fn de_encapsulate<'a>(&self, buffer: &'a [u8], space_data_link_protocol_channel: SpaceDataLinkProtocolChannel) -> Result<Option<EncapsulationIndication<'a, SpaceDataLinkProtocolChannel>>, DeEncapsulationFunctionError> {
+    pub fn de_encapsulate<'a>(&self, buffer: &'a [u8], space_data_link_protocol_channel: SpaceDataLinkProtocolChannel) -> Result<Option<EncapsulationIndication<&'a [u8], SpaceDataLinkProtocolChannel>>, DeEncapsulationFunctionError> {
         let encapsulation_packet = match EncapsulationPacket::new(buffer) {
             Ok(encapsulation_packet) => encapsulation_packet,
             Err(encapsulation_packet_error) => return Err(DeEncapsulationFunctionError::EncapsulationPacketError(encapsulation_packet_error)),
@@ -29,14 +28,15 @@ impl<'c, SpaceDataLinkProtocolChannel: PartialEq> DeEncapsulationFunction<'c, Sp
             return Err(DeEncapsulationFunctionError::EncapsulationPacketError(encapsulation_packet_error));
         }
 
-        let encapsulation_protocol_identifier = encapsulation_packet.packet_header.encapsulation_protocol_identifier();
+        let packet_header = encapsulation_packet.packet_header();
+        let encapsulation_protocol_identifier = packet_header.encapsulation_protocol_identifier();
 
         if encapsulation_protocol_identifier == ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE {
             return Ok(None);
         }
 
         let encapsulation_protocol_identifier_extension = if encapsulation_protocol_identifier == ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED {
-            encapsulation_packet.packet_header.encapsulation_protocol_identifier_extension()
+            packet_header.encapsulation_protocol_identifier_extension()
         } else {
             None
         };
@@ -49,19 +49,14 @@ impl<'c, SpaceDataLinkProtocolChannel: PartialEq> DeEncapsulationFunction<'c, Sp
             return Err(DeEncapsulationFunctionError::UnmanagedServiceAccessPoint);
         }
 
-        let encapsulated_data_field = match encapsulation_packet.encapsulated_data_field {
-            Some(encapsulated_data_field) => encapsulated_data_field.buffer,
+        let data_unit: &'a [u8] = match encapsulation_packet.encapsulated_data_field() {
+            Some(encapsulated_data_field) => encapsulated_data_field.buffer(),
             None => &[],
-        };
-
-        let data_unit = match DataUnit::new(encapsulated_data_field) {
-            Ok(data_unit) => data_unit,
-            Err(data_unit_error) => return Err(DeEncapsulationFunctionError::DataUnitError(data_unit_error)),
         };
 
         match EncapsulationIndication::new(data_unit, space_data_link_protocol_channel, encapsulation_protocol_identifier, encapsulation_protocol_identifier_extension) {
             Ok(encapsulation_indication) => Ok(Some(encapsulation_indication)),
-            Err(encapsulation_service_error) => Err(DeEncapsulationFunctionError::EncapsulationServiceError(encapsulation_service_error)),
+            Err(_) => unreachable!(),
         }
     }
 }
@@ -97,7 +92,7 @@ mod test {
             Err(de_encapsulation_function_error) => panic!("de-encapsulation failed: {:?}", de_encapsulation_function_error),
         };
 
-        assert_eq!(encapsulation_indication.data_unit.buffer, &[0xDE, 0xAD]);
+        assert_eq!(encapsulation_indication.data_unit, &[0xDE, 0xAD]);
         assert_eq!(encapsulation_indication.space_data_link_protocol_channel, 7);
         assert_eq!(encapsulation_indication.encapsulation_protocol_identifier, 0b010);
         assert_eq!(encapsulation_indication.encapsulation_protocol_identifier_extension, None);
@@ -114,7 +109,7 @@ mod test {
             Err(de_encapsulation_function_error) => panic!("de-encapsulation failed: {:?}", de_encapsulation_function_error),
         };
 
-        assert_eq!(encapsulation_indication.data_unit.buffer, &[0xAA]);
+        assert_eq!(encapsulation_indication.data_unit, &[0xAA]);
         assert_eq!(encapsulation_indication.encapsulation_protocol_identifier, 0b110);
         assert_eq!(encapsulation_indication.encapsulation_protocol_identifier_extension, Some(0b0011));
     }

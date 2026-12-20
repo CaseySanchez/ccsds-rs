@@ -5,7 +5,7 @@ use crate::service::bundle_protocol_service::DeliveryOptions;
 
 /// CCSDS 734.2-B-1 - 4.4.4 Send.request
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SendRequest<'a> {
+pub struct SendRequest<'a, ApplicationDataUnit> {
     pub source_communications_endpoint_identifier: EndpointIdentifier<'a>,
     pub destination_communications_endpoint_identifier: EndpointIdentifier<'a>,
     pub report_to_communications_endpoint_identifier: EndpointIdentifier<'a>,
@@ -13,10 +13,10 @@ pub struct SendRequest<'a> {
     pub is_singleton_endpoint_identifier: bool,
     pub delivery_options: DeliveryOptions,
     pub lifetime: u64,
-    pub application_data_unit: &'a [u8],
+    pub application_data_unit: ApplicationDataUnit,
 }
 
-impl<'a> SendRequest<'a> {
+impl<'a, ApplicationDataUnit: AsRef<[u8]>> SendRequest<'a, ApplicationDataUnit> {
     /// CCSDS 734.2-B-1 - 4.4.4 Send.request
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -27,7 +27,7 @@ impl<'a> SendRequest<'a> {
         is_singleton_endpoint_identifier: bool,
         delivery_options: DeliveryOptions,
         lifetime: u64,
-        application_data_unit: &'a [u8],
+        application_data_unit: ApplicationDataUnit,
     ) -> Result<Self, BundleProtocolServiceError> {
         if let Some(extended_class_of_service) = delivery_options.extended_class_of_service
             && let Err(error) = extended_class_of_service.validate()
@@ -58,7 +58,7 @@ mod test {
     use crate::service::bundle_protocol_service::DeliveryOptions;
     use crate::service::bundle_protocol_service::send_request::SendRequest;
 
-    fn send_request(extended_class_of_service: Option<ExtendedClassOfServiceBlock>) -> Result<SendRequest<'static>, BundleProtocolServiceError> {
+    fn send_request(extended_class_of_service: Option<ExtendedClassOfServiceBlock>) -> Result<SendRequest<'static, &'static [u8]>, BundleProtocolServiceError> {
         let delivery_options = DeliveryOptions {
             extended_class_of_service,
             ..DeliveryOptions::default()

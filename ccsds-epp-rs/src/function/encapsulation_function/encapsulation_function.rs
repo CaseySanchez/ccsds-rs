@@ -48,8 +48,11 @@ impl<'c> EncapsulationFunction<'c> {
     }
 
     /// CCSDS 133.1-B-3 - 4.2 Procedures at the Sending End
-    pub fn encapsulate<'b, SpaceDataLinkProtocolChannel>(&self, encapsulation_request: &EncapsulationRequest<'_, SpaceDataLinkProtocolChannel>, buffer: &'b mut [u8]) -> Result<EncapsulationPacket<'b>, EncapsulationFunctionError> {
-        let data_unit = encapsulation_request.data_unit.buffer;
+    pub fn encapsulate<'b, DataUnitBuffer, SpaceDataLinkProtocolChannel>(&self, encapsulation_request: &EncapsulationRequest<DataUnitBuffer, SpaceDataLinkProtocolChannel>, buffer: &'b mut [u8]) -> Result<EncapsulationPacket<'b>, EncapsulationFunctionError>
+    where
+        DataUnitBuffer: AsRef<[u8]>,
+    {
+        let data_unit = encapsulation_request.data_unit.as_ref();
 
         if !(self.minimum_data_unit_length..=self.maximum_data_unit_length).contains(&(data_unit.len() as u64)) {
             return Err(EncapsulationFunctionError::InvalidDataUnitLength);
@@ -100,7 +103,7 @@ impl<'c> EncapsulationFunction<'c> {
     }
 
     /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
-    fn write_packet_header<SpaceDataLinkProtocolChannel>(&self, encapsulation_request: &EncapsulationRequest<'_, SpaceDataLinkProtocolChannel>, buffer: &mut [u8], packet_length: u32) -> Result<(), PacketHeaderError> {
+    fn write_packet_header<DataUnitBuffer, SpaceDataLinkProtocolChannel>(&self, encapsulation_request: &EncapsulationRequest<DataUnitBuffer, SpaceDataLinkProtocolChannel>, buffer: &mut [u8], packet_length: u32) -> Result<(), PacketHeaderError> {
         let mut packet_header = match PacketHeaderMut::new(buffer) {
             Ok(packet_header) => packet_header,
             Err(packet_header_error) => return Err(packet_header_error),
@@ -158,7 +161,6 @@ mod test {
     use crate::protocol_data_unit::encapsulation_packet::packet_header::LengthOfLength;
     use crate::protocol_data_unit::encapsulation_packet::packet_header::PacketHeaderError;
     use crate::service::encapsulation_service::encapsulation_request::EncapsulationRequest;
-    use crate::service_data_unit::data_unit::data_unit::DataUnit;
 
     const VALID_ENCAPSULATION_PROTOCOL_IDENTIFIERS: [u8; 4] = [0b000, 0b010, 0b110, 0b111];
     const VALID_EXTENDED_ENCAPSULATION_PROTOCOL_IDENTIFIERS: [u8; 1] = [0b0011];
@@ -170,13 +172,8 @@ mod test {
         }
     }
 
-    fn encapsulation_request(buffer: &[u8], encapsulation_protocol_identifier: u8, encapsulation_protocol_identifier_extension: Option<u8>, user_defined_field: Option<u8>) -> EncapsulationRequest<'_, u16> {
-        let data_unit = match DataUnit::new(buffer) {
-            Ok(data_unit) => data_unit,
-            Err(data_unit_error) => panic!("invalid data unit: {:?}", data_unit_error),
-        };
-
-        match EncapsulationRequest::new(data_unit, 0u16, encapsulation_protocol_identifier, encapsulation_protocol_identifier_extension, user_defined_field) {
+    fn encapsulation_request(buffer: &[u8], encapsulation_protocol_identifier: u8, encapsulation_protocol_identifier_extension: Option<u8>, user_defined_field: Option<u8>) -> EncapsulationRequest<&[u8], u16> {
+        match EncapsulationRequest::new(buffer, 0u16, encapsulation_protocol_identifier, encapsulation_protocol_identifier_extension, user_defined_field) {
             Ok(encapsulation_request) => encapsulation_request,
             Err(encapsulation_service_error) => panic!("invalid encapsulation request: {:?}", encapsulation_service_error),
         }
@@ -196,7 +193,7 @@ mod test {
         let encapsulation_request = encapsulation_request(&[], 0b000, None, None);
 
         match encapsulation_function(LengthOfLength::Absent).encapsulate(&encapsulation_request, &mut buffer) {
-            Ok(encapsulation_packet) => assert_eq!(encapsulation_packet.buffer, &[0b1110_0000]),
+            Ok(encapsulation_packet) => assert_eq!(encapsulation_packet.buffer(), &[0b1110_0000]),
             Err(encapsulation_function_error) => panic!("encapsulation failed: {:?}", encapsulation_function_error),
         }
     }
@@ -207,7 +204,7 @@ mod test {
         let encapsulation_request = encapsulation_request(&[0xDE, 0xAD], 0b010, None, None);
 
         match encapsulation_function(LengthOfLength::OneOctet).encapsulate(&encapsulation_request, &mut buffer) {
-            Ok(encapsulation_packet) => assert_eq!(encapsulation_packet.buffer, &[0b1110_1001, 0x04, 0xDE, 0xAD]),
+            Ok(encapsulation_packet) => assert_eq!(encapsulation_packet.buffer(), &[0b1110_1001, 0x04, 0xDE, 0xAD]),
             Err(encapsulation_function_error) => panic!("encapsulation failed: {:?}", encapsulation_function_error),
         }
     }
@@ -218,7 +215,7 @@ mod test {
         let encapsulation_request = encapsulation_request(&[0xBE, 0xEF], 0b110, Some(0b0011), Some(0b1001));
 
         match encapsulation_function(LengthOfLength::FourOctets).encapsulate(&encapsulation_request, &mut buffer) {
-            Ok(encapsulation_packet) => assert_eq!(encapsulation_packet.buffer, &[0b1111_1011, 0b1001_0011, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, 0xBE, 0xEF]),
+            Ok(encapsulation_packet) => assert_eq!(encapsulation_packet.buffer(), &[0b1111_1011, 0b1001_0011, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, 0xBE, 0xEF]),
             Err(encapsulation_function_error) => panic!("encapsulation failed: {:?}", encapsulation_function_error),
         }
     }

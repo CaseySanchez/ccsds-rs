@@ -11,6 +11,13 @@ pub struct DirectiveNotifyIndication<Parameters: UslpSpaceDataLinkProtocolParame
     pub notification_type: NotificationType,
 }
 
+impl<Parameters: UslpSpaceDataLinkProtocolParameters> DirectiveNotifyIndication<Parameters> {
+    /// CCSDS 732.1-B-3 - 3.12.3.3 Directive_Notify.indication
+    pub fn new(global_virtual_channel_identifier: GlobalVirtualChannelIdentifier, directive_identifier: Parameters::DirectiveIdentifier, notification_type: NotificationType) -> Self {
+        Self { global_virtual_channel_identifier, directive_identifier, notification_type }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use ccsds_cop1_rs::service::directive_notification::NotificationType;
@@ -21,7 +28,7 @@ mod test {
 
     #[test]
     fn holds_parameters() {
-        let directive_notify_indication: DirectiveNotifyIndication<TestParameters> = DirectiveNotifyIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), directive_identifier: 9, notification_type: NotificationType::PositiveConfirmResponseToDirective };
+        let directive_notify_indication = DirectiveNotifyIndication::<TestParameters>::new(global_virtual_channel_identifier(1, 2), 9, NotificationType::PositiveConfirmResponseToDirective);
 
         assert_eq!(directive_notify_indication.global_virtual_channel_identifier, global_virtual_channel_identifier(1, 2));
         assert_eq!(directive_notify_indication.directive_identifier, 9);

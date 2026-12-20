@@ -49,10 +49,12 @@ impl<'a> CanonicalBundleBlock<'a> {
         let block_type_code = buffer[0];
 
         let block_processing_control_flags_start = BLOCK_TYPE_CODE_LENGTH;
+
         let (block_processing_control_flags, block_processing_control_flags_length) = match SelfDelimitingNumericValue::decode(&buffer[block_processing_control_flags_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(CanonicalBundleBlockError::SelfDelimitingNumericValueError(error)),
         };
+
         let block_processing_control_flags_end = block_processing_control_flags_start + block_processing_control_flags_length;
 
         let block_processing_control_flags = BlockProcessingControlFlags::new(block_processing_control_flags.value);
@@ -75,9 +77,11 @@ impl<'a> CanonicalBundleBlock<'a> {
             Ok(decoded) => decoded,
             Err(error) => return Err(CanonicalBundleBlockError::SelfDelimitingNumericValueError(error)),
         };
+
         let block_data_length_end = block_data_length_start + block_data_length_length;
 
         let block_type_specific_data_start = block_data_length_end;
+
         let block_type_specific_data_end = match usize::try_from(block_data_length.value) {
             Ok(block_data_length) => match block_type_specific_data_start.checked_add(block_data_length) {
                 Some(block_type_specific_data_end) if block_type_specific_data_end <= buffer.len() => block_type_specific_data_end,
@@ -142,6 +146,7 @@ impl<'a> CanonicalBundleBlock<'a> {
         buffer[0] = self.block_type_code;
 
         let block_processing_control_flags_start = BLOCK_TYPE_CODE_LENGTH;
+
         let mut position = match SelfDelimitingNumericValue::new(self.block_processing_control_flags.value).encode(&mut buffer[block_processing_control_flags_start..]) {
             Ok(block_processing_control_flags_length) => block_processing_control_flags_start + block_processing_control_flags_length,
             Err(error) => return Err(CanonicalBundleBlockError::SelfDelimitingNumericValueError(error)),
@@ -157,10 +162,12 @@ impl<'a> CanonicalBundleBlock<'a> {
         }
 
         let block_data_length_start = position;
+
         let block_type_specific_data_start = match SelfDelimitingNumericValue::new(self.block_data_length()).encode(&mut buffer[block_data_length_start..]) {
             Ok(block_data_length_length) => block_data_length_start + block_data_length_length,
             Err(error) => return Err(CanonicalBundleBlockError::SelfDelimitingNumericValueError(error)),
         };
+
         let block_type_specific_data_end = block_type_specific_data_start + self.block_type_specific_data.len();
 
         buffer[block_type_specific_data_start..block_type_specific_data_end].copy_from_slice(self.block_type_specific_data);

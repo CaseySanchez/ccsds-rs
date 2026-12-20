@@ -1,7 +1,4 @@
-use core::convert::Infallible;
-
 use ccsds_epp_rs::service::encapsulation_service::EncapsulationServiceError;
-use ccsds_epp_rs::service_data_unit::data_unit::DataUnitError;
 use ccsds_ltp_rs::service::licklider_transmission_protocol_service::LickliderTransmissionProtocolServiceError;
 use ccsds_ltp_rs::service::service_data_aggregation_service::ServiceDataAggregationServiceError;
 
@@ -21,14 +18,10 @@ pub struct ConvergenceLayerIndication<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConvergenceLayerAdapterError<LowerLayerError = Infallible, UpperLayerError = Infallible> {
-    BufferTooSmall,
+pub enum ConvergenceLayerAdapterError {
     LickliderTransmissionProtocolServiceError(LickliderTransmissionProtocolServiceError),
     ServiceDataAggregationServiceError(ServiceDataAggregationServiceError),
     EncapsulationServiceError(EncapsulationServiceError),
-    DataUnitError(DataUnitError),
-    LowerLayerError(LowerLayerError),
-    UpperLayerError(UpperLayerError),
 }
 
 /// CCSDS 734.2-B-1 - B2.2 Compressed Bundle Header Encoding
@@ -51,7 +44,7 @@ pub(crate) fn decompress(bundle: &[u8], buffer: &mut [u8]) -> Option<usize> {
         Err(_) => return None,
     };
 
-    if !primary_bundle_block.dictionary.buffer.is_empty() {
+    if !primary_bundle_block.dictionary.buffer().is_empty() {
         return None;
     }
 

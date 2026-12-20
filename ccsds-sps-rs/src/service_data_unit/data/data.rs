@@ -1,12 +1,17 @@
 /// CCSDS 851.0-M-1 - 3.1.2 Data
 pub struct Data<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> Data<'a> {
     /// CCSDS 851.0-M-1 - 3.1.2 Data
     pub fn new(buffer: &'a [u8]) -> Self {
         Self { buffer }
+    }
+
+    /// CCSDS 851.0-M-1 - 3.1.2 Data
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 }
 
@@ -18,6 +23,6 @@ mod test {
     fn views_octet_string() {
         let buffer = [0xDE, 0xAD];
 
-        assert_eq!(Data::new(&buffer).buffer, &[0xDE, 0xAD]);
+        assert_eq!(Data::new(&buffer).buffer(), &[0xDE, 0xAD]);
     }
 }

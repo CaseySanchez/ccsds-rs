@@ -1,5 +1,3 @@
-use ccsds_io_rs::sender::Sender;
-
 use crate::function::ProcedureError;
 use crate::function::Routing;
 use crate::function::aggregate_custody_signal_generation_procedure::aggregate_custody_signal_generation_procedure::AggregateCustodySignalGenerationProcedure;
@@ -40,9 +38,9 @@ use crate::protocol_data_unit::administrative_record::StatusReportReasonCode;
 use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
 use crate::protocol_data_unit::bundle_processing_control_flags::Priority;
 use crate::service::bundle_protocol_agent::BundleProtocolAgentError;
+use crate::service::bundle_protocol_agent::BundleProtocolAgentOutput;
 use crate::service::bundle_protocol_agent::Clock;
 use crate::service::bundle_protocol_agent::ConvergenceLayerRequest;
-use crate::service::bundle_protocol_service::bundle_delivery_indication::BundleDeliveryIndication;
 use crate::service::bundle_protocol_service::cancel_request::CancelRequest;
 use crate::service::bundle_protocol_service::change_registration_state_request::ChangeRegistrationStateRequest;
 use crate::service::bundle_protocol_service::deregister_request::DeregisterRequest;
@@ -50,16 +48,21 @@ use crate::service::bundle_protocol_service::local_bundle_identifier_indication:
 use crate::service::bundle_protocol_service::poll_request::PollRequest;
 use crate::service::bundle_protocol_service::register_request::RegisterRequest;
 use crate::service::bundle_protocol_service::send_request::SendRequest;
-use crate::service::convergence_layer_adapter::ConvergenceLayerIndication;
 
 /// RFC 5050 - 5 Bundle Processing
-pub struct BundleProtocolAgent<'s, Mib, AgentClock, Route: Routing, ConvergenceLayer, User> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PendingOutput<Neighbor> {
+    ConvergenceLayerRequest { index: usize, neighbor: Neighbor, now: DelayTolerantNetworkingTime },
+    BundleDeliveryIndication { index: usize, now: DelayTolerantNetworkingTime },
+}
+
+/// RFC 5050 - 5 Bundle Processing
+pub struct BundleProtocolAgent<'s, Mib, AgentClock, Route: Routing> {
     pub management_information_base: Mib,
     pub clock: AgentClock,
     pub routing: Route,
     pub state: BundleProtocolAgentState<'s, Route::Neighbor>,
-    pub convergence_layer: ConvergenceLayer,
-    pub user: User,
+    pending_output: Option<PendingOutput<Route::Neighbor>>,
     pub registration_procedure: RegistrationProcedure,
     pub bundle_transmission_procedure: BundleTransmissionProcedure,
     pub bundle_dispatching_procedure: BundleDispatchingProcedure,
@@ -84,16 +87,15 @@ pub struct BundleProtocolAgent<'s, Mib, AgentClock, Route: Routing, ConvergenceL
     pub reception_of_aggregate_custody_signals_procedure: ReceptionOfAggregateCustodySignalsProcedure,
 }
 
-impl<'s, Mib, AgentClock, Route: Routing, ConvergenceLayer, User> BundleProtocolAgent<'s, Mib, AgentClock, Route, ConvergenceLayer, User> {
+impl<'s, Mib, AgentClock, Route: Routing> BundleProtocolAgent<'s, Mib, AgentClock, Route> {
     /// RFC 5050 - 5 Bundle Processing
-    pub fn new(management_information_base: Mib, clock: AgentClock, routing: Route, state: BundleProtocolAgentState<'s, Route::Neighbor>, convergence_layer: ConvergenceLayer, user: User) -> Self {
+    pub fn new(management_information_base: Mib, clock: AgentClock, routing: Route, state: BundleProtocolAgentState<'s, Route::Neighbor>) -> Self {
         Self {
             management_information_base,
             clock,
             routing,
             state,
-            convergence_layer,
-            user,
+            pending_output: None,
             registration_procedure: RegistrationProcedure::new(),
             bundle_transmission_procedure: BundleTransmissionProcedure::new(),
             bundle_dispatching_procedure: BundleDispatchingProcedure::new(),
@@ -120,56 +122,60 @@ impl<'s, Mib, AgentClock, Route: Routing, ConvergenceLayer, User> BundleProtocol
     }
 }
 
-impl<'s, Mib, AgentClock, Route, ConvergenceLayer, User, UserError, ConvergenceLayerError> BundleProtocolAgent<'s, Mib, AgentClock, Route, ConvergenceLayer, User>
+impl<'s, Mib, AgentClock, Route> BundleProtocolAgent<'s, Mib, AgentClock, Route>
 where
     Mib: ManagementInformationBase,
     AgentClock: Clock,
     Route: Routing,
-    ConvergenceLayer: for<'p> Sender<ConvergenceLayerRequest<'p, Route::Neighbor>, Error = ConvergenceLayerError>,
-    User: Sender<LocalBundleIdentifierIndication, Error = UserError> + for<'p> Sender<BundleDeliveryIndication<'p>, Error = UserError>,
 {
     /// CCSDS 734.2-B-1 - 4.4.1 Register.request
-    pub async fn register_request(&mut self, register_request: &RegisterRequest) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
-        match self.registration_procedure.register(&mut self.state, register_request) {
+    pub fn register_request(&mut self, register_request: RegisterRequest) -> Result<(), BundleProtocolAgentError> {
+        match self.registration_procedure.register(&mut self.state, &register_request) {
             Ok(()) => Ok(()),
             Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
         }
     }
 
     /// CCSDS 734.2-B-1 - 4.4.2 Deregister.request
-    pub async fn deregister_request(&mut self, deregister_request: &DeregisterRequest) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
-        match self.registration_procedure.deregister(&mut self.state, deregister_request) {
+    pub fn deregister_request(&mut self, deregister_request: DeregisterRequest) -> Result<(), BundleProtocolAgentError> {
+        match self.registration_procedure.deregister(&mut self.state, &deregister_request) {
             Ok(()) => Ok(()),
             Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
         }
     }
 
     /// CCSDS 734.2-B-1 - 4.4.3 ChangeRegistrationState.request
-    pub async fn change_registration_state_request(&mut self, change_registration_state_request: &ChangeRegistrationStateRequest) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
-        if let Err(error) = self.registration_procedure.change_registration_state(&mut self.state, change_registration_state_request) {
-            return Err(BundleProtocolAgentError::ProcedureError(error));
+    pub fn change_registration_state_request(&mut self, change_registration_state_request: ChangeRegistrationStateRequest) -> Result<(), BundleProtocolAgentError> {
+        if let Err(error) = self.conclude() {
+            return Err(error);
         }
 
-        self.process().await
+        match self.registration_procedure.change_registration_state(&mut self.state, &change_registration_state_request) {
+            Ok(()) => Ok(()),
+            Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
+        }
     }
 
     /// CCSDS 734.2-B-1 - 4.4.4 Send.request
-    pub async fn send_request(&mut self, send_request: &SendRequest<'_>) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
-        let now = self.clock.now();
-        let local_bundle_identifier = match self.bundle_transmission_procedure.transmit(&self.management_information_base, &mut self.state, send_request, now) {
-            Ok((_, local_bundle_identifier)) => local_bundle_identifier,
-            Err(error) => return Err(BundleProtocolAgentError::ProcedureError(error)),
-        };
-
-        if let Err(error) = self.user.send(&LocalBundleIdentifierIndication::new(local_bundle_identifier)).await {
-            return Err(BundleProtocolAgentError::UserError(error));
+    pub fn send_request<ApplicationDataUnit: AsRef<[u8]>>(&mut self, send_request: SendRequest<'_, ApplicationDataUnit>) -> Result<LocalBundleIdentifierIndication, BundleProtocolAgentError> {
+        if let Err(error) = self.conclude() {
+            return Err(error);
         }
 
-        self.process().await
+        let now = self.clock.now();
+
+        match self.bundle_transmission_procedure.transmit(&self.management_information_base, &mut self.state, &send_request, now) {
+            Ok((_, local_bundle_identifier)) => Ok(LocalBundleIdentifierIndication::new(local_bundle_identifier)),
+            Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
+        }
     }
 
     /// CCSDS 734.2-B-1 - 4.4.5 Cancel.request
-    pub async fn cancel_request(&mut self, cancel_request: &CancelRequest) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
+    pub fn cancel_request(&mut self, cancel_request: CancelRequest) -> Result<(), BundleProtocolAgentError> {
+        if let Err(error) = self.conclude() {
+            return Err(error);
+        }
+
         let now = self.clock.now();
 
         while let Some(index) = self.canceling_a_transmission_procedure.cancel(&self.state, cancel_request.local_bundle_identifier) {
@@ -184,27 +190,37 @@ where
             }
         }
 
-        self.process().await
+        Ok(())
     }
 
     /// CCSDS 734.2-B-1 - 4.4.6 Poll.request
-    pub async fn poll_request(&mut self, poll_request: &PollRequest) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
-        let index = match self.polling_procedure.poll(&self.state, &poll_request.destination_communications_endpoint_identifier) {
-            Ok(index) => index,
-            Err(error) => return Err(BundleProtocolAgentError::ProcedureError(error)),
-        };
-
-        if let Some(index) = index
-            && let Err(error) = self.deliver(index).await
-        {
+    pub fn poll_request(&mut self, poll_request: PollRequest) -> Result<(), BundleProtocolAgentError> {
+        if let Err(error) = self.conclude() {
             return Err(error);
         }
 
-        self.process().await
+        let index = match self.polling_procedure.poll(&self.state, &poll_request.destination_communications_endpoint_identifier) {
+            Ok(Some(index)) => index,
+            Ok(None) => return Ok(()),
+            Err(error) => return Err(BundleProtocolAgentError::ProcedureError(error)),
+        };
+
+        match self.state.bundle_state_mut(index) {
+            Ok(bundle_state) => {
+                bundle_state.delivery = Delivery::Pending;
+
+                Ok(())
+            },
+            Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
+        }
     }
 
     /// RFC 5050 - 7.2 Summary of Convergence Layer Services
-    pub async fn bundle_indication(&mut self, bundle: &[u8]) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
+    pub fn receive(&mut self, bundle: &[u8]) -> Result<(), BundleProtocolAgentError> {
+        if let Err(error) = self.conclude() {
+            return Err(error);
+        }
+
         let now = self.clock.now();
 
         match self.bundle_reception_procedure.receive(&self.management_information_base, &mut self.state, bundle, now) {
@@ -212,17 +228,20 @@ where
                 if let Err(error) = self.bundle_deletion_procedure.delete(&self.management_information_base, &mut self.state, index, reason_code, now) {
                     return Err(BundleProtocolAgentError::ProcedureError(error));
                 }
-            },
-            Ok(_) => {},
-            Err(ProcedureError::BundlePoolFull) => {},
-            Err(error) => return Err(BundleProtocolAgentError::ProcedureError(error)),
-        }
 
-        self.process().await
+                Ok(())
+            },
+            Ok(_) | Err(ProcedureError::BundlePoolFull) => Ok(()),
+            Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
+        }
     }
 
     /// RFC 5050 - 5.5 Bundle Expiration
-    pub async fn poll(&mut self) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
+    pub fn expire_timers(&mut self) -> Result<(), BundleProtocolAgentError> {
+        if let Err(error) = self.conclude() {
+            return Err(error);
+        }
+
         let now = self.clock.now();
 
         while let Some(index) = self.bundle_expiration_procedure.expire(&self.state, now) {
@@ -272,16 +291,83 @@ where
             }
         }
 
-        self.process().await
+        Ok(())
     }
 
-    async fn process(&mut self) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
+    /// RFC 5050 - 5.5 Bundle Expiration
+    pub fn next_expiration(&self) -> Option<DelayTolerantNetworkingTime> {
+        let bundle_expiration = self.bundle_expiration_procedure.next_expiration(&self.state);
+        let custody_transfer_timers = self.state.stored_bundles.iter().filter_map(|stored_bundle| match &stored_bundle.state {
+            Some(bundle_state) if bundle_state.retention_constraints.custody_accepted => bundle_state.custody_transfer_timer,
+            _ => None,
+        });
+        let aggregate_custody_signal_generation_deadlines = self.state.pending_aggregate_custody_signals.iter().filter_map(|pending| pending.status.map(|status| status.aggregate_custody_signal_generation_deadline));
+
+        bundle_expiration.into_iter().chain(custody_transfer_timers).chain(aggregate_custody_signal_generation_deadlines).min().map(|seconds| DelayTolerantNetworkingTime { seconds, nanoseconds: 0 })
+    }
+
+    /// RFC 5050 - 5 Bundle Processing
+    pub fn poll(&mut self) -> Result<Option<BundleProtocolAgentOutput<'_, Route::Neighbor>>, BundleProtocolAgentError> {
+        if let Err(error) = self.conclude() {
+            return Err(error);
+        }
+
+        let pending_output = match self.process() {
+            Ok(Some(pending_output)) => pending_output,
+            Ok(None) => return Ok(None),
+            Err(error) => return Err(BundleProtocolAgentError::ProcedureError(error)),
+        };
+
+        match pending_output {
+            PendingOutput::ConvergenceLayerRequest { index, neighbor, .. } => {
+                self.pending_output = Some(pending_output);
+
+                Ok(Some(BundleProtocolAgentOutput::ConvergenceLayerRequest(ConvergenceLayerRequest {
+                    neighbor,
+                    bundle: self.state.stored_bundles[index].bytes(),
+                })))
+            },
+            PendingOutput::BundleDeliveryIndication { index, now } => match self.local_bundle_delivery_procedure.indication(&self.state, index, now) {
+                Ok(bundle_delivery_indication) => {
+                    self.pending_output = Some(pending_output);
+
+                    Ok(Some(BundleProtocolAgentOutput::BundleDeliveryIndication(bundle_delivery_indication)))
+                },
+                Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
+            },
+        }
+    }
+
+    /// RFC 5050 - 5.4 Bundle Forwarding
+    fn conclude(&mut self) -> Result<(), BundleProtocolAgentError> {
+        let result = match self.pending_output.take() {
+            Some(PendingOutput::ConvergenceLayerRequest { index, neighbor, now }) => {
+                if let Ok(bundle) = decode_stored_bundle(&self.state, index) {
+                    let extended_class_of_service = bundle.extended_class_of_service_block(self.management_information_base.extended_class_of_service_block_type_code()).unwrap_or_default();
+
+                    self.routing.transmitted(neighbor, &bundle, extended_class_of_service.as_ref(), self.state.stored_bundles[index].length);
+                }
+
+                self.bundle_forwarding_procedure.conclude(&self.management_information_base, &mut self.state, index, now).err()
+            },
+            Some(PendingOutput::BundleDeliveryIndication { index, now }) => self.local_bundle_delivery_procedure.delivered(&self.management_information_base, &mut self.state, index, now).err(),
+            None => None,
+        };
+
+        match result {
+            Some(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
+            None => Ok(()),
+        }
+    }
+
+    /// RFC 5050 - 5 Bundle Processing
+    fn process(&mut self) -> Result<Option<PendingOutput<Route::Neighbor>>, ProcedureError> {
         loop {
             let now = self.clock.now();
 
             if let Some(index) = self.find(|bundle_state| bundle_state.retention_constraints.dispatch_pending) {
                 if let Err(error) = self.dispatch(index, now) {
-                    return Err(BundleProtocolAgentError::ProcedureError(error));
+                    return Err(error);
                 }
 
                 continue;
@@ -289,18 +375,14 @@ where
 
             if let Some(index) = self.find(|bundle_state| bundle_state.forwarding == Forwarding::Pending) {
                 if let Err(error) = self.forward(index, now) {
-                    return Err(BundleProtocolAgentError::ProcedureError(error));
+                    return Err(error);
                 }
 
                 continue;
             }
 
-            if let Some(index) = self.next_queued_bundle() {
-                if let Err(error) = self.transmit(index, now).await {
-                    return Err(error);
-                }
-
-                continue;
+            if let Some((index, neighbor)) = self.next_queued_bundle() {
+                return Ok(Some(PendingOutput::ConvergenceLayerRequest { index, neighbor, now }));
             }
 
             let pending_delivery = (0..self.state.stored_bundles.len())
@@ -313,15 +395,7 @@ where
                     None => u64::MAX,
                 });
 
-            if let Some(index) = pending_delivery {
-                if let Err(error) = self.deliver(index).await {
-                    return Err(error);
-                }
-
-                continue;
-            }
-
-            return Ok(());
+            return Ok(pending_delivery.map(|index| PendingOutput::BundleDeliveryIndication { index, now }));
         }
     }
 
@@ -524,14 +598,14 @@ where
         }
     }
 
-    fn next_queued_bundle(&self) -> Option<usize> {
+    fn next_queued_bundle(&self) -> Option<(usize, Route::Neighbor)> {
         let extended_class_of_service_block_type_code = self.management_information_base.extended_class_of_service_block_type_code();
 
         (0..self.state.stored_bundles.len())
             .filter_map(|index| {
-                let reception_number = match &self.state.stored_bundles[index].state {
+                let (neighbor, reception_number) = match &self.state.stored_bundles[index].state {
                     Some(bundle_state) => match bundle_state.forwarding {
-                        Forwarding::Queued { .. } => bundle_state.reception_number,
+                        Forwarding::Queued { neighbor, .. } => (neighbor, bundle_state.reception_number),
                         _ => return None,
                     },
                     None => return None,
@@ -553,91 +627,154 @@ where
                     },
                 };
 
-                Some((index, class_of_service, ordinal, reception_number))
+                Some((index, neighbor, class_of_service, ordinal, reception_number))
             })
-            .max_by_key(|(_, class_of_service, ordinal, reception_number)| (*class_of_service, *ordinal, core::cmp::Reverse(*reception_number)))
-            .map(|(index, _, _, _)| index)
+            .max_by_key(|(_, _, class_of_service, ordinal, reception_number)| (*class_of_service, *ordinal, core::cmp::Reverse(*reception_number)))
+            .map(|(index, neighbor, _, _, _)| (index, neighbor))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::function::ProcedureError;
+    use crate::function::aggregate_custody_signal_state::pending_aggregate_custody_signal::PendingAggregateCustodySignalStatus;
+    use crate::function::test::SINGLETON;
+    use crate::function::test::forward_to;
+    use crate::function::test::stored_bundle_count;
+    use crate::function::test::time;
+    use crate::protocol_data_unit::administrative_record::CustodySignalReasonCode;
+    use crate::service::bundle_protocol_agent::BundleProtocolAgentError;
+    use crate::service::bundle_protocol_agent::BundleProtocolAgentOutput;
+    use crate::service::bundle_protocol_service::DeliveryFailureAction;
+    use crate::service::bundle_protocol_service::cancel_request::CancelRequest;
+    use crate::service::bundle_protocol_service::deregister_request::DeregisterRequest;
+    use crate::service::bundle_protocol_service::local_bundle_identifier_indication::LocalBundleIdentifierIndication;
+    use crate::service::bundle_protocol_service::poll_request::PollRequest;
+    use crate::service::bundle_protocol_service::register_request::RegisterRequest;
+    use crate::service::test::activate;
+    use crate::service::test::agents;
+    use crate::service::test::destination;
+    use crate::service::test::send_request;
+
+    #[test]
+    fn returns_the_local_bundle_identifier() {
+        agents!(sender, receiver, forward_to(2));
+
+        assert_eq!(sender.agent.send_request(send_request(SINGLETON, 100, b"first")), Ok(LocalBundleIdentifierIndication::new(0)));
+        assert_eq!(sender.agent.send_request(send_request(SINGLETON, 100, b"second")), Ok(LocalBundleIdentifierIndication::new(1)));
+        assert_eq!(stored_bundle_count(&sender.agent.state), 2);
+        assert_eq!(receiver.agent.poll(), Ok(None));
     }
 
-    async fn transmit(&mut self, index: usize, now: DelayTolerantNetworkingTime) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
-        let neighbor = match &self.state.stored_bundles[index].state {
-            Some(bundle_state) => match bundle_state.forwarding {
-                Forwarding::Queued { neighbor, .. } => neighbor,
-                _ => return Ok(()),
+    #[test]
+    fn concludes_forwarding_after_the_bundle_is_returned() {
+        agents!(sender, receiver, forward_to(2));
+
+        sender.agent.send_request(send_request(SINGLETON, 100, b"hello")).unwrap();
+
+        match sender.agent.poll() {
+            Ok(Some(BundleProtocolAgentOutput::ConvergenceLayerRequest(convergence_layer_request))) => {
+                assert_eq!(convergence_layer_request.neighbor, 2);
+                receiver.agent.receive(convergence_layer_request.bundle).unwrap();
             },
-            None => return Ok(()),
-        };
-
-        let convergence_layer_request = ConvergenceLayerRequest {
-            neighbor,
-            bundle: self.state.stored_bundles[index].bytes(),
-        };
-
-        if let Err(error) = self.convergence_layer.send(&convergence_layer_request).await {
-            return Err(BundleProtocolAgentError::ConvergenceLayerError(error));
+            output => panic!("{output:?}"),
         }
 
-        if let Ok(bundle) = decode_stored_bundle(&self.state, index) {
-            let extended_class_of_service = bundle.extended_class_of_service_block(self.management_information_base.extended_class_of_service_block_type_code()).unwrap_or_default();
-
-            self.routing.transmitted(neighbor, &bundle, extended_class_of_service.as_ref(), self.state.stored_bundles[index].length);
-        }
-
-        match self.bundle_forwarding_procedure.conclude(&self.management_information_base, &mut self.state, index, now) {
-            Ok(_) => Ok(()),
-            Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
-        }
+        assert_eq!(stored_bundle_count(&sender.agent.state), 1);
+        assert_eq!(sender.agent.poll(), Ok(None));
+        assert_eq!(stored_bundle_count(&sender.agent.state), 0);
+        assert_eq!(stored_bundle_count(&receiver.agent.state), 1);
     }
 
-    async fn deliver(&mut self, index: usize) -> Result<(), BundleProtocolAgentError<UserError, ConvergenceLayerError>> {
-        let now = self.clock.now();
+    #[test]
+    fn concludes_the_previous_output_before_the_next_input() {
+        agents!(sender, receiver, forward_to(2));
 
-        {
-            let bundle_delivery_indication = match self.local_bundle_delivery_procedure.indication(&self.state, index, now) {
-                Ok(bundle_delivery_indication) => bundle_delivery_indication,
-                Err(error) => return Err(BundleProtocolAgentError::ProcedureError(error)),
-            };
+        sender.agent.send_request(send_request(SINGLETON, 100, b"hello")).unwrap();
 
-            if let Err(error) = self.user.send(&bundle_delivery_indication).await {
-                return Err(BundleProtocolAgentError::UserError(error));
-            }
+        assert!(matches!(sender.agent.poll(), Ok(Some(BundleProtocolAgentOutput::ConvergenceLayerRequest(_)))));
+
+        sender.agent.expire_timers().unwrap();
+
+        assert_eq!(stored_bundle_count(&sender.agent.state), 0);
+        assert_eq!(receiver.agent.poll(), Ok(None));
+    }
+
+    #[test]
+    fn delivers_a_polled_bundle_to_a_passive_registration() {
+        agents!(sender, receiver, forward_to(2));
+
+        sender.agent.send_request(send_request(SINGLETON, 100, b"hello")).unwrap();
+        sender.drain();
+        receiver.agent.receive(&sender.convergence_layer.bundles[0][..sender.convergence_layer.lengths[0]]).unwrap();
+
+        assert_eq!(receiver.agent.poll(), Ok(None));
+
+        receiver.agent.poll_request(PollRequest::new(destination())).unwrap();
+
+        match receiver.agent.poll() {
+            Ok(Some(BundleProtocolAgentOutput::BundleDeliveryIndication(bundle_delivery_indication))) => assert_eq!(bundle_delivery_indication.application_data_unit, b"hello"),
+            output => panic!("{output:?}"),
         }
 
-        match self.local_bundle_delivery_procedure.delivered(&self.management_information_base, &mut self.state, index, now) {
-            Ok(_) => Ok(()),
-            Err(error) => Err(BundleProtocolAgentError::ProcedureError(error)),
+        assert_eq!(receiver.agent.poll(), Ok(None));
+        assert_eq!(stored_bundle_count(&receiver.agent.state), 0);
+
+        receiver.agent.poll_request(PollRequest::new(destination())).unwrap();
+
+        assert_eq!(receiver.agent.poll(), Ok(None));
+    }
+
+    #[test]
+    fn registers_and_deregisters() {
+        agents!(sender, receiver, forward_to(2));
+
+        receiver.agent.deregister_request(DeregisterRequest::new(destination())).unwrap();
+
+        assert_eq!(receiver.agent.change_registration_state_request(activate()), Err(BundleProtocolAgentError::ProcedureError(ProcedureError::NotRegistered)));
+
+        receiver.agent.register_request(RegisterRequest::new(DeliveryFailureAction::Abandon, destination())).unwrap();
+
+        assert_eq!(receiver.agent.change_registration_state_request(activate()), Ok(()));
+        assert_eq!(sender.agent.poll(), Ok(None));
+    }
+
+    #[test]
+    fn cancels_a_bundle_not_yet_forwarded() {
+        agents!(sender, receiver, forward_to(2));
+
+        sender.agent.send_request(send_request(SINGLETON, 100, b"hello")).unwrap();
+        sender.agent.cancel_request(CancelRequest::new(0)).unwrap();
+
+        assert_eq!(sender.agent.poll(), Ok(None));
+        assert_eq!(stored_bundle_count(&sender.agent.state), 0);
+        assert_eq!(receiver.agent.poll(), Ok(None));
+    }
+
+    #[test]
+    fn reports_next_expiration() {
+        agents!(sender, receiver, forward_to(2));
+
+        assert_eq!(sender.agent.next_expiration(), None);
+
+        sender.agent.send_request(send_request(SINGLETON, 100, b"hello")).unwrap();
+
+        assert_eq!(sender.agent.next_expiration(), Some(time(111)));
+
+        if let Some(bundle_state) = &mut sender.agent.state.stored_bundles[0].state {
+            bundle_state.retention_constraints.custody_accepted = true;
+            bundle_state.custody_transfer_timer = Some(50);
         }
-    }
-}
 
-impl<'s, 'p, Mib, AgentClock, Route, ConvergenceLayer, User, UserError, ConvergenceLayerError> Sender<ConvergenceLayerIndication<'p>> for BundleProtocolAgent<'s, Mib, AgentClock, Route, ConvergenceLayer, User>
-where
-    Mib: ManagementInformationBase,
-    AgentClock: Clock,
-    Route: Routing,
-    ConvergenceLayer: for<'q> Sender<ConvergenceLayerRequest<'q, Route::Neighbor>, Error = ConvergenceLayerError>,
-    User: Sender<LocalBundleIdentifierIndication, Error = UserError> + for<'q> Sender<BundleDeliveryIndication<'q>, Error = UserError>,
-{
-    type Error = BundleProtocolAgentError<UserError, ConvergenceLayerError>;
+        assert_eq!(sender.agent.next_expiration(), Some(time(50)));
 
-    /// RFC 5050 - 7.2 Summary of Convergence Layer Services
-    async fn send(&mut self, convergence_layer_indication: &ConvergenceLayerIndication<'p>) -> Result<(), Self::Error> {
-        self.bundle_indication(convergence_layer_indication.bundle).await
-    }
-}
+        sender.agent.state.pending_aggregate_custody_signals[1].status = Some(PendingAggregateCustodySignalStatus {
+            custody_transfer_succeeded: true,
+            reason_code: CustodySignalReasonCode::NoAdditionalInformation,
+            aggregate_custody_signal_generation_deadline: 30,
+        });
 
-impl<'s, 'p, Mib, AgentClock, Route, ConvergenceLayer, User, UserError, ConvergenceLayerError> Sender<SendRequest<'p>> for BundleProtocolAgent<'s, Mib, AgentClock, Route, ConvergenceLayer, User>
-where
-    Mib: ManagementInformationBase,
-    AgentClock: Clock,
-    Route: Routing,
-    ConvergenceLayer: for<'q> Sender<ConvergenceLayerRequest<'q, Route::Neighbor>, Error = ConvergenceLayerError>,
-    User: Sender<LocalBundleIdentifierIndication, Error = UserError> + for<'q> Sender<BundleDeliveryIndication<'q>, Error = UserError>,
-{
-    type Error = BundleProtocolAgentError<UserError, ConvergenceLayerError>;
-
-    /// CCSDS 734.2-B-1 - 4.4.4 Send.request
-    async fn send(&mut self, send_request: &SendRequest<'p>) -> Result<(), Self::Error> {
-        self.send_request(send_request).await
+        assert_eq!(sender.agent.next_expiration(), Some(time(30)));
+        assert_eq!(receiver.agent.next_expiration(), None);
     }
 }

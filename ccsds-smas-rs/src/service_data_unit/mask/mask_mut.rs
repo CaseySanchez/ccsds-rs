@@ -1,12 +1,22 @@
 /// CCSDS 852.0-M-1 - 3.1.8 Mask
 pub struct MaskMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> MaskMut<'a> {
     /// CCSDS 852.0-M-1 - 3.1.8 Mask
     pub fn new(buffer: &'a mut [u8]) -> Self {
         Self { buffer }
+    }
+
+    /// CCSDS 852.0-M-1 - 3.1.8 Mask
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 852.0-M-1 - 3.1.8 Mask
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 }
 
@@ -17,10 +27,10 @@ mod test {
     #[test]
     fn writes_octet_string_in_place() {
         let mut buffer = [0u8; 2];
-        let mask = MaskMut::new(&mut buffer);
+        let mut mask = MaskMut::new(&mut buffer);
 
-        mask.buffer.copy_from_slice(&[0xBE, 0xEF]);
+        mask.buffer_mut().copy_from_slice(&[0xBE, 0xEF]);
 
-        assert_eq!(mask.buffer, &[0xBE, 0xEF]);
+        assert_eq!(mask.buffer(), &[0xBE, 0xEF]);
     }
 }

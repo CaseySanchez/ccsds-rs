@@ -3,13 +3,14 @@ use crate::protocol_data_unit::truncated_transfer_frame::TRUNCATED_TRANSFER_FRAM
 use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_primary_header::TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
 
 pub use crate::protocol_data_unit::truncated_transfer_frame::TruncatedTransferFrameError;
+pub use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_primary_header::truncated_transfer_frame_primary_header::TruncatedTransferFramePrimaryHeader;
 pub use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_primary_header::truncated_transfer_frame_primary_header_mut::TruncatedTransferFramePrimaryHeaderMut;
+pub use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::transfer_frame_data_field::TransferFrameDataField;
 pub use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::transfer_frame_data_field_mut::TransferFrameDataFieldMut;
 
 /// CCSDS 732.1-B-3 - D1 Truncated Transfer Frame PDU
 pub struct TruncatedTransferFrameMut<'a> {
-    pub truncated_transfer_frame_primary_header: TruncatedTransferFramePrimaryHeaderMut<'a>,
-    pub transfer_frame_data_field: TransferFrameDataFieldMut<'a>,
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TruncatedTransferFrameMut<'a> {
@@ -19,36 +20,80 @@ impl<'a> TruncatedTransferFrameMut<'a> {
             return Err(TruncatedTransferFrameError::InvalidLength);
         }
 
-        let (truncated_transfer_frame_primary_header, transfer_frame_data_field) = match buffer.split_at_mut_checked(TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH) {
-            Some(fields) => fields,
-            None => return Err(TruncatedTransferFrameError::InvalidLength),
-        };
+        Ok(Self { buffer })
+    }
 
-        let truncated_transfer_frame_primary_header = match TruncatedTransferFramePrimaryHeaderMut::new(truncated_transfer_frame_primary_header) {
-            Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header,
-            Err(truncated_transfer_frame_primary_header_error) => return Err(TruncatedTransferFrameError::TruncatedTransferFramePrimaryHeaderError(truncated_transfer_frame_primary_header_error)),
-        };
+    /// CCSDS 732.1-B-3 - D1 Truncated Transfer Frame PDU
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
 
-        let transfer_frame_data_field = match TransferFrameDataFieldMut::new(transfer_frame_data_field) {
-            Ok(transfer_frame_data_field) => transfer_frame_data_field,
-            Err(transfer_frame_data_field_error) => return Err(TruncatedTransferFrameError::TransferFrameDataFieldError(transfer_frame_data_field_error)),
-        };
-
-        Ok(Self { truncated_transfer_frame_primary_header, transfer_frame_data_field })
+    /// CCSDS 732.1-B-3 - D1 Truncated Transfer Frame PDU
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.1-B-3 - D1 Truncated Transfer Frame PDU
     pub fn validate(&self) -> Result<(), TruncatedTransferFrameError> {
-        if let Err(truncated_transfer_frame_primary_header_error) = self.truncated_transfer_frame_primary_header.validate() {
+        if let Err(truncated_transfer_frame_primary_header_error) = self.truncated_transfer_frame_primary_header().validate() {
             return Err(TruncatedTransferFrameError::TruncatedTransferFramePrimaryHeaderError(truncated_transfer_frame_primary_header_error));
         }
 
         Ok(())
     }
+
+    /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
+    pub fn truncated_transfer_frame_primary_header(&self) -> TruncatedTransferFramePrimaryHeader<'_> {
+        let truncated_transfer_frame_primary_header_start = 0usize;
+        let truncated_transfer_frame_primary_header_end = truncated_transfer_frame_primary_header_start + TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+
+        match TruncatedTransferFramePrimaryHeader::new(&self.buffer[truncated_transfer_frame_primary_header_start..truncated_transfer_frame_primary_header_end]) {
+            Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
+    pub fn truncated_transfer_frame_primary_header_mut(&mut self) -> TruncatedTransferFramePrimaryHeaderMut<'_> {
+        let truncated_transfer_frame_primary_header_start = 0usize;
+        let truncated_transfer_frame_primary_header_end = truncated_transfer_frame_primary_header_start + TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+
+        match TruncatedTransferFramePrimaryHeaderMut::new(&mut self.buffer[truncated_transfer_frame_primary_header_start..truncated_transfer_frame_primary_header_end]) {
+            Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.4 Transfer Frame Data Field
+    pub fn transfer_frame_data_field(&self) -> TransferFrameDataField<'_> {
+        let truncated_transfer_frame_primary_header_start = 0usize;
+        let truncated_transfer_frame_primary_header_end = truncated_transfer_frame_primary_header_start + TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_data_field_start = truncated_transfer_frame_primary_header_end;
+        let transfer_frame_data_field_end = self.buffer.len();
+
+        match TransferFrameDataField::new(&self.buffer[transfer_frame_data_field_start..transfer_frame_data_field_end]) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.4 Transfer Frame Data Field
+    pub fn transfer_frame_data_field_mut(&mut self) -> TransferFrameDataFieldMut<'_> {
+        let truncated_transfer_frame_primary_header_start = 0usize;
+        let truncated_transfer_frame_primary_header_end = truncated_transfer_frame_primary_header_start + TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_data_field_start = truncated_transfer_frame_primary_header_end;
+        let transfer_frame_data_field_end = self.buffer.len();
+
+        match TransferFrameDataFieldMut::new(&mut self.buffer[transfer_frame_data_field_start..transfer_frame_data_field_end]) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::truncated_transfer_frame::TruncatedTransferFrameError;
     use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_mut::TruncatedTransferFrameMut;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::transfer_frame_data_field_header::TransferFrameDataZoneConstructionRules;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::EndOfFramePrimaryHeaderFlag;
@@ -59,13 +104,13 @@ mod test {
 
         match TruncatedTransferFrameMut::new(&mut buffer) {
             Ok(mut truncated_transfer_frame) => {
-                assert_eq!(truncated_transfer_frame.truncated_transfer_frame_primary_header.set_transfer_frame_version_number(0b1100), Ok(()));
-                truncated_transfer_frame.truncated_transfer_frame_primary_header.set_spacecraft_identifier(0x1234);
-                assert_eq!(truncated_transfer_frame.truncated_transfer_frame_primary_header.set_virtual_channel_identifier(43), Ok(()));
-                assert_eq!(truncated_transfer_frame.truncated_transfer_frame_primary_header.set_multiplexer_access_point_identifier(10), Ok(()));
-                truncated_transfer_frame.truncated_transfer_frame_primary_header.set_end_of_frame_primary_header_flag(EndOfFramePrimaryHeaderFlag::Truncated);
+                assert_eq!(truncated_transfer_frame.truncated_transfer_frame_primary_header_mut().set_transfer_frame_version_number(0b1100), Ok(()));
+                truncated_transfer_frame.truncated_transfer_frame_primary_header_mut().set_spacecraft_identifier(0x1234);
+                assert_eq!(truncated_transfer_frame.truncated_transfer_frame_primary_header_mut().set_virtual_channel_identifier(43), Ok(()));
+                assert_eq!(truncated_transfer_frame.truncated_transfer_frame_primary_header_mut().set_multiplexer_access_point_identifier(10), Ok(()));
+                truncated_transfer_frame.truncated_transfer_frame_primary_header_mut().set_end_of_frame_primary_header_flag(EndOfFramePrimaryHeaderFlag::Truncated);
 
-                match truncated_transfer_frame.transfer_frame_data_field.transfer_frame_data_field_header_mut() {
+                match truncated_transfer_frame.transfer_frame_data_field_mut().transfer_frame_data_field_header_mut() {
                     Ok(mut transfer_frame_data_field_header) => {
                         transfer_frame_data_field_header.set_transfer_frame_data_zone_construction_rules(TransferFrameDataZoneConstructionRules::NoSegmentation);
                         assert_eq!(transfer_frame_data_field_header.set_unified_space_data_link_protocol_identifier(5), Ok(()));
@@ -73,7 +118,7 @@ mod test {
                     Err(error) => panic!("{error:?}"),
                 }
 
-                match truncated_transfer_frame.transfer_frame_data_field.transfer_frame_data_zone_mut() {
+                match truncated_transfer_frame.transfer_frame_data_field_mut().transfer_frame_data_zone_mut() {
                     Ok(transfer_frame_data_zone) => transfer_frame_data_zone.copy_from_slice(&[0xAA, 0xBB]),
                     Err(error) => panic!("{error:?}"),
                 }
@@ -84,5 +129,46 @@ mod test {
         }
 
         assert_eq!(buffer, [0xC1, 0x23, 0x45, 0x75, 0xE5, 0xAA, 0xBB]);
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 7];
+
+        let mut truncated_transfer_frame = match TruncatedTransferFrameMut::new(&mut buffer) {
+            Ok(truncated_transfer_frame) => truncated_transfer_frame,
+            Err(truncated_transfer_frame_error) => panic!("invalid truncated transfer frame: {:?}", truncated_transfer_frame_error),
+        };
+
+        assert_eq!(truncated_transfer_frame.buffer(), &[0u8; 7]);
+
+        truncated_transfer_frame.buffer_mut().fill(0xFF);
+
+        assert_eq!(truncated_transfer_frame.buffer(), &[0xFF; 7]);
+        assert_eq!(buffer, [0xFF; 7]);
+    }
+
+    #[test]
+    fn reads_fields() {
+        let mut buffer = [0xC1, 0x23, 0x4D, 0x75, 0xE5, 0xAA, 0xBB];
+
+        match TruncatedTransferFrameMut::new(&mut buffer) {
+            Ok(truncated_transfer_frame) => {
+                assert_eq!(truncated_transfer_frame.truncated_transfer_frame_primary_header().virtual_channel_identifier(), 43);
+                assert_eq!(truncated_transfer_frame.transfer_frame_data_field().transfer_frame_data_zone(), Ok([0xAA, 0xBB].as_slice()));
+            },
+            Err(truncated_transfer_frame_error) => panic!("{truncated_transfer_frame_error:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_frames() {
+        assert!(matches!(TruncatedTransferFrameMut::new(&mut [0u8; 5]), Err(TruncatedTransferFrameError::InvalidLength)));
+        assert!(matches!(TruncatedTransferFrameMut::new(&mut [0u8; 33]), Err(TruncatedTransferFrameError::InvalidLength)));
+
+        match TruncatedTransferFrameMut::new(&mut [0u8; 7]) {
+            Ok(truncated_transfer_frame) => assert!(truncated_transfer_frame.validate().is_err()),
+            Err(truncated_transfer_frame_error) => panic!("{truncated_transfer_frame_error:?}"),
+        }
     }
 }

@@ -51,10 +51,12 @@ impl ContactGraphRoutingProcedure {
             Some(last_probe_time) => last_probe_time,
             None => return true,
         };
+
         let range = match state.contact_plan.range(local_node, neighbor_node, now) {
             Some(range) => range,
             None => return false,
         };
+
         let one_way_light_time = range.saturating_add(self.route_computation_procedure.one_way_light_time_margin.margin(range));
         let round_trip_time = one_way_light_time.saturating_mul(2);
 
@@ -67,6 +69,7 @@ impl ContactGraphRoutingProcedure {
             Some(initial_contact) => initial_contact,
             None => return None,
         };
+
         let adjusted_start_time = initial_contact.start_time.max(now);
         let applicable_backlog = state.applicable_backlog(initial_contact.receiving_node, bundle.priority);
         let mut applicable_backlog_relief = 0u64;
@@ -85,6 +88,7 @@ impl ContactGraphRoutingProcedure {
         }
 
         let residual_backlog = applicable_backlog.saturating_sub(applicable_backlog_relief);
+
         let backlog_lien = match divide_rounding_up(residual_backlog, initial_contact.data_transmission_rate) {
             Some(backlog_lien) => backlog_lien,
             None => return None,
@@ -97,6 +101,7 @@ impl ContactGraphRoutingProcedure {
     fn evaluate(&self, state: &ContactGraphRoutingState<'_>, local_node: u64, bundle: &RoutingBundle, route_index: usize, now: u64) -> Option<CandidateRoute> {
         let route = &state.route_list.routes[route_index];
         let contact_indices = route.contact_indices();
+
         let route_times = match self.route_computation_procedure.evaluate(&state.contact_plan, local_node, contact_indices, now) {
             Some(route_times) => route_times,
             None => return None,
@@ -120,6 +125,7 @@ impl ContactGraphRoutingProcedure {
             Some(initial_contact_index) => *initial_contact_index,
             None => return None,
         };
+
         let earliest_transmission_opportunity = match self.earliest_transmission_opportunity(state, bundle, initial_contact_index, now) {
             Some(earliest_transmission_opportunity) => earliest_transmission_opportunity,
             None => return None,
@@ -147,17 +153,20 @@ impl ContactGraphRoutingProcedure {
                 Some(applicable_radiation_latency) => applicable_radiation_latency,
                 None => return None,
             };
+
             let last_byte_transmission_time = first_byte_transmission_time.saturating_add(applicable_radiation_latency);
+
             let range = match state.contact_plan.range(contact.sending_node, contact.receiving_node, first_byte_transmission_time) {
                 Some(range) => range,
                 None => return None,
             };
+
             let one_way_light_time = range.saturating_add(self.route_computation_procedure.one_way_light_time_margin.margin(range));
             let mut effective_stop_time = contact.end_time;
 
             last_byte_arrival_time = last_byte_transmission_time.saturating_add(one_way_light_time);
 
-            for successor_contact_index in &contact_indices[index + 1..] {
+            for successor_contact_index in contact_indices.iter().skip(index + 1) {
                 let successor_contact = match state.contact_plan.contact(*successor_contact_index) {
                     Some(successor_contact) => successor_contact,
                     None => return None,
@@ -238,9 +247,6 @@ impl ContactGraphRoutingProcedure {
     }
 
     /// CCSDS 734.3-B-1 - 3.2 Contact Graph Routing
-    ///
-    /// Writes the best candidate route for each neighbor to which the bundle is forwarded into `candidate_routes` and returns their number,
-    /// which is zero when the CGR procedures are not used to forward the bundle.
     pub fn route(
         &self,
         state: &mut ContactGraphRoutingState<'_>,

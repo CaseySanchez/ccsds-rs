@@ -6,7 +6,7 @@ pub use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_fiel
 
 /// CCSDS 732.1-B-3 - 4.1.4.2 Transfer Frame Data Field Header
 pub struct TransferFrameDataFieldHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFrameDataFieldHeader<'a> {
@@ -17,6 +17,11 @@ impl<'a> TransferFrameDataFieldHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.4.2 Transfer Frame Data Field Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.1-B-3 - 4.1.4.2 Transfer Frame Data Field Header
@@ -66,6 +71,7 @@ impl<'a> TransferFrameDataFieldHeader<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::transfer_frame_data_field_header::TRANSFER_FRAME_DATA_FIELD_HEADER_LENGTH_MINIMUM;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::transfer_frame_data_field_header::TransferFrameDataFieldHeaderError;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::transfer_frame_data_field_header::TransferFrameDataZoneConstructionRules;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::transfer_frame_data_field_header::transfer_frame_data_field_header::TransferFrameDataFieldHeader;
@@ -73,6 +79,7 @@ mod test {
     #[test]
     fn decodes_fields() {
         let buffer = [0b0010_0101, 0x01, 0x23];
+
         let transfer_frame_data_field_header = match TransferFrameDataFieldHeader::new(&buffer) {
             Ok(transfer_frame_data_field_header) => transfer_frame_data_field_header,
             Err(error) => panic!("{error:?}"),
@@ -105,5 +112,17 @@ mod test {
         assert_eq!(TransferFrameDataZoneConstructionRules::try_from(8), Err(8));
         assert_eq!(TransferFrameDataZoneConstructionRules::PacketsSpanningMultipleFrames.transfer_frame_data_field_header_length(), 3);
         assert_eq!(TransferFrameDataZoneConstructionRules::OctetStream.transfer_frame_data_field_header_length(), 1);
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_DATA_FIELD_HEADER_LENGTH_MINIMUM];
+
+        let octets = match TransferFrameDataFieldHeader::new(&buffer) {
+            Ok(transfer_frame_data_field_header) => transfer_frame_data_field_header.buffer(),
+            Err(transfer_frame_data_field_header_error) => panic!("invalid transfer frame data field header: {:?}", transfer_frame_data_field_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

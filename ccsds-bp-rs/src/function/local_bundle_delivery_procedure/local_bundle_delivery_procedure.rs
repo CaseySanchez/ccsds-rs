@@ -53,6 +53,7 @@ impl LocalBundleDeliveryProcedure {
         let (fragment, record_type_code, destination) = match decode_stored_bundle(state, index) {
             Ok(bundle) => {
                 let flags = bundle.primary_bundle_block.bundle_processing_control_flags;
+
                 let record_type_code = match bundle.bundle_payload_block() {
                     Some(bundle_payload_block) if flags.application_data_unit_is_an_administrative_record() => match AdministrativeRecord::decode(bundle_payload_block.block_type_specific_data) {
                         Ok(record) => Some(record.record_type_code()),
@@ -60,6 +61,7 @@ impl LocalBundleDeliveryProcedure {
                     },
                     _ => None,
                 };
+
                 let destination = match bundle.primary_bundle_block.destination_endpoint_identifier() {
                     Ok(destination) => InterplanetaryNetworkEndpointIdentifier::from_endpoint_identifier(&destination).ok(),
                     Err(_) => None,
@@ -112,13 +114,14 @@ impl LocalBundleDeliveryProcedure {
     }
 
     /// RFC 5050 - 5.7 Local Bundle Delivery
-    pub fn indication<'a, Neighbor: Copy>(&self, state: &'a BundleProtocolAgentState<'_, Neighbor>, index: usize, now: DelayTolerantNetworkingTime) -> Result<BundleDeliveryIndication<'a>, ProcedureError> {
+    pub fn indication<'a, Neighbor: Copy>(&self, state: &'a BundleProtocolAgentState<'_, Neighbor>, index: usize, now: DelayTolerantNetworkingTime) -> Result<BundleDeliveryIndication<'a, &'a [u8]>, ProcedureError> {
         let bundle = match decode_slot(state.stored_bundles, index) {
             Ok(bundle) => bundle,
             Err(error) => return Err(error),
         };
 
         let primary_bundle_block = bundle.primary_bundle_block;
+
         let source_endpoint_identifier = match primary_bundle_block.source_endpoint_identifier() {
             Ok(source_endpoint_identifier) => source_endpoint_identifier,
             Err(error) => return Err(ProcedureError::PrimaryBundleBlockError(error)),
@@ -142,7 +145,7 @@ impl LocalBundleDeliveryProcedure {
 
         let application_data_unit = match bundle.bundle_payload_block() {
             Some(bundle_payload_block) => bundle_payload_block.block_type_specific_data,
-            None => &[],
+            None => &[][..],
         };
 
         Ok(BundleDeliveryIndication::new(header_information, application_data_unit))
@@ -296,6 +299,7 @@ mod test {
             custody_transfer_succeeded: true,
             reason_code: CustodySignalReasonCode::NoAdditionalInformation,
         };
+
         let custody_signal = generate_administrative_record(&TestManagementInformationBase::new(3), &mut state, subject, administrative_record_request, time(5)).unwrap().unwrap();
 
         assert_eq!(LocalBundleDeliveryProcedure::new().deliver(&TestManagementInformationBase::new(3), &mut state, custody_signal), Ok(DeliveryOutcome::CustodySignal));

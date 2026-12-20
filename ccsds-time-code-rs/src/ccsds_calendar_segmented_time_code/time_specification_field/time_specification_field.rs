@@ -22,8 +22,8 @@ pub use crate::ccsds_calendar_segmented_time_code::time_specification_field::Tim
 
 /// CCSDS 301.0-B-4 - 3.4.1 T-Field
 pub struct TimeSpecificationField<'a> {
-    pub buffer: &'a [u8],
-    pub calendar_variation_flag: CalendarVariationFlag,
+    buffer: &'a [u8],
+    calendar_variation_flag: CalendarVariationFlag,
 }
 
 impl<'a> TimeSpecificationField<'a> {
@@ -41,6 +41,11 @@ impl<'a> TimeSpecificationField<'a> {
             buffer,
             calendar_variation_flag,
         })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.4.1 T-Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 301.0-B-4 - Annex A Range of Segment Counters for Segmented Time Codes
@@ -177,7 +182,11 @@ impl<'a> TimeSpecificationField<'a> {
         let day_of_year_start = YEAR_SEGMENT_LENGTH;
         let day_of_year_end = day_of_year_start + DAY_OF_YEAR_SEGMENT_LENGTH;
 
-        if self.buffer[day_of_year_start] & 0b11110000 != 0 {
+        let mut most_significant_digit = 0u8;
+
+        most_significant_digit |= (self.buffer[day_of_year_start] & 0b11110000) >> 4;
+
+        if most_significant_digit != 0 {
             return Err(TimeSpecificationFieldError::InvalidDayOfYear);
         }
 
@@ -320,5 +329,17 @@ mod test {
         assert_eq!(TimeSpecificationField::new(&[0; 7], CalendarVariationFlag::DayOfYear, 7).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidResolution));
         assert_eq!(TimeSpecificationField::new(&[0; 8], CalendarVariationFlag::DayOfYear, 0).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidLength));
         assert_eq!(TimeSpecificationField::new(&[0x20, 0x23, 0x01, 0x01, 0x00, 0x00, 0x00, 0xA0], CalendarVariationFlag::MonthOfYearDayOfMonth, 1).and_then(|view| view.validate()).err(), Some(TimeSpecificationFieldError::InvalidBinaryCodedDecimal));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 7];
+
+        let octets = match TimeSpecificationField::new(&buffer, CalendarVariationFlag::DayOfYear, 0) {
+            Ok(time_specification_field) => time_specification_field.buffer(),
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

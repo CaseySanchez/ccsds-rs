@@ -40,6 +40,7 @@ impl RetransmitReportSegmentProcedure {
         };
 
         let remote_engine_identifier = state.session_identifier.session_originator;
+
         let underlying_communication_protocols_address = match management_information_base.remote_engine_configuration_information(remote_engine_identifier) {
             Some(remote_engine_configuration_information) => remote_engine_configuration_information.underlying_communication_protocols_address,
             None => return Ok(()),
@@ -90,10 +91,10 @@ mod test {
     use crate::function::reception_session::ReceptionSessionState;
     use crate::function::reception_session::ReportSegmentRecord;
     use crate::function::retransmit_report_segment_procedure::retransmit_report_segment_procedure::RetransmitReportSegmentProcedure;
-    use crate::function::test::client_service_data;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::REMOTE_ENGINE_IDENTIFIER;
     use crate::function::test::TestManagementInformationBase;
+    use crate::function::test::client_service_data;
     use crate::function::test::test_engine_state;
     use crate::protocol_data_unit::segment::cancel_segment::ReasonCode;
     use crate::protocol_data_unit::segment::segment_header::SegmentTypeCode;

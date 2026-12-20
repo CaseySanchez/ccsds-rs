@@ -8,7 +8,7 @@ pub use crate::protocol_data_unit::communications_link_control_word::Communicati
 
 /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
 pub struct CommunicationsLinkControlWord<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> CommunicationsLinkControlWord<'a> {
@@ -19,6 +19,11 @@ impl<'a> CommunicationsLinkControlWord<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
@@ -163,6 +168,7 @@ impl<'a> CommunicationsLinkControlWord<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH;
     use crate::protocol_data_unit::communications_link_control_word::communications_link_control_word::CommunicationsLinkControlWord;
     use crate::protocol_data_unit::communications_link_control_word::communications_link_control_word::CommunicationsLinkControlWordError;
 
@@ -212,5 +218,17 @@ mod test {
                 Err(_) => panic!("invalid communications link control word length"),
             }
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH];
+
+        let octets = match CommunicationsLinkControlWord::new(&buffer) {
+            Ok(communications_link_control_word) => communications_link_control_word.buffer(),
+            Err(communications_link_control_word_error) => panic!("invalid communications link control word: {:?}", communications_link_control_word_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

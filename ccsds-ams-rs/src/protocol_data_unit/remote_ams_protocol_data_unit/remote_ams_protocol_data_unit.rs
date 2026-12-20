@@ -7,7 +7,7 @@ use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::E
 /// CCSDS 735.1-B-1 - 5.3.2 Remote AMS PDUs
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteAmsProtocolDataUnit<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> RemoteAmsProtocolDataUnit<'a> {
@@ -18,6 +18,11 @@ impl<'a> RemoteAmsProtocolDataUnit<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.3.2 Remote AMS PDUs
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
@@ -40,14 +45,18 @@ impl<'a> RemoteAmsProtocolDataUnit<'a> {
     }
 
     /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
-    pub fn envelope_header(&self) -> EnvelopeHeader<'_> {
-        EnvelopeHeader {
-            buffer: &self.buffer[..ENVELOPE_HEADER_LENGTH],
+    pub fn envelope_header(&self) -> EnvelopeHeader<'a> {
+        let envelope_header_start = 0;
+        let envelope_header_end = ENVELOPE_HEADER_LENGTH;
+
+        match EnvelopeHeader::new(&self.buffer[envelope_header_start..envelope_header_end]) {
+            Ok(envelope_header) => envelope_header,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.3.4 Encapsulated AAMS Messages
-    pub fn content(&self) -> Result<&[u8], RemoteAmsProtocolDataUnitError> {
+    pub fn content(&self) -> Result<&'a [u8], RemoteAmsProtocolDataUnitError> {
         let content_start = ENVELOPE_HEADER_LENGTH;
         let content_end = content_start + usize::from(self.envelope_header().length_of_content());
 
@@ -61,8 +70,9 @@ impl<'a> RemoteAmsProtocolDataUnit<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::remote_ams_protocol_data_unit::RemoteAmsProtocolDataUnitError;
-    use crate::protocol_data_unit::remote_ams_protocol_data_unit::remote_ams_protocol_data_unit::RemoteAmsProtocolDataUnit;
+    use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ENVELOPE_HEADER_LENGTH;
     use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::EnvelopeHeaderError;
+    use crate::protocol_data_unit::remote_ams_protocol_data_unit::remote_ams_protocol_data_unit::RemoteAmsProtocolDataUnit;
 
     #[test]
     fn reads_content() {
@@ -99,5 +109,12 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert_eq!(RemoteAmsProtocolDataUnit::new(&[0u8; 11]).err(), Some(RemoteAmsProtocolDataUnitError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; ENVELOPE_HEADER_LENGTH];
+
+        assert_eq!(RemoteAmsProtocolDataUnit::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

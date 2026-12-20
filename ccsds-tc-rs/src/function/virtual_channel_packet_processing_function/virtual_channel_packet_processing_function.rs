@@ -31,7 +31,7 @@ impl<'c> VirtualChannelPacketProcessingFunction<'c> {
     }
 
     /// CCSDS 232.0-B-4 - 4.3.4 VC Packet Processing Function
-    pub fn process<'a, Parameters: TcSpaceDataLinkProtocolParameters>(&self, virtual_channel_packet_request: &VirtualChannelPacketRequest<'a, Parameters>) -> Result<FrameDataUnitRequest<'a, Parameters>, VirtualChannelPacketProcessingFunctionError> {
+    pub fn process<'a, PacketBuffer: AsRef<[u8]>, Parameters: TcSpaceDataLinkProtocolParameters>(&self, virtual_channel_packet_request: &'a VirtualChannelPacketRequest<PacketBuffer, Parameters>) -> Result<FrameDataUnitRequest<'a, Parameters>, VirtualChannelPacketProcessingFunctionError> {
         if !self.virtual_channel.matches(&virtual_channel_packet_request.global_virtual_channel_identifier) {
             return Err(VirtualChannelPacketProcessingFunctionError::UnmanagedServiceAccessPoint);
         }
@@ -40,14 +40,14 @@ impl<'c> VirtualChannelPacketProcessingFunction<'c> {
             return Err(VirtualChannelPacketProcessingFunctionError::InvalidPacketVersionNumber);
         }
 
-        if virtual_channel_packet_request.packet.buffer.len() > self.packet_transfer.maximum_packet_length {
+        if virtual_channel_packet_request.packet.as_ref().len() > self.packet_transfer.maximum_packet_length {
             return Err(VirtualChannelPacketProcessingFunctionError::InvalidPacketLength);
         }
 
         Ok(FrameDataUnitRequest {
             global_virtual_channel_identifier: virtual_channel_packet_request.global_virtual_channel_identifier,
             segment_header: None,
-            user_data: virtual_channel_packet_request.packet.buffer,
+            user_data: virtual_channel_packet_request.packet.as_ref(),
             service_type: virtual_channel_packet_request.service_type,
             service_data_unit_identifier: Some(virtual_channel_packet_request.service_data_unit_identifier),
         })
@@ -68,10 +68,9 @@ mod test {
     use crate::service::test::TestParameters;
     use crate::service::test::global_virtual_channel_identifier;
     use crate::service::virtual_channel_packet_service::virtual_channel_packet_request::VirtualChannelPacketRequest;
-    use crate::service_data_unit::packet::packet::Packet;
 
-    fn request(packet: &[u8], virtual_channel_identifier: u8, packet_version_number: u8) -> VirtualChannelPacketRequest<'_, TestParameters> {
-        VirtualChannelPacketRequest { packet: Packet::new(packet), global_virtual_channel_identifier: global_virtual_channel_identifier(0x2A, virtual_channel_identifier), packet_version_number, service_data_unit_identifier: 3, service_type: ServiceType::SequenceControlled }
+    fn request(packet: &[u8], virtual_channel_identifier: u8, packet_version_number: u8) -> VirtualChannelPacketRequest<&'_ [u8], TestParameters> {
+        VirtualChannelPacketRequest { packet, global_virtual_channel_identifier: global_virtual_channel_identifier(0x2A, virtual_channel_identifier), packet_version_number, service_data_unit_identifier: 3, service_type: ServiceType::SequenceControlled }
     }
 
     fn function() -> VirtualChannelPacketProcessingFunction<'static> {
@@ -97,7 +96,9 @@ mod test {
 
         assert!(function.matches(&global_virtual_channel_identifier(0x2A, 2)));
 
-        let frame_data_unit_request = match function.process(&request(&packet, 2, 0)) {
+        let virtual_channel_packet_request = request(&packet, 2, 0);
+
+        let frame_data_unit_request = match function.process(&virtual_channel_packet_request) {
             Ok(frame_data_unit_request) => frame_data_unit_request,
             Err(error) => panic!("{:?}", error),
         };

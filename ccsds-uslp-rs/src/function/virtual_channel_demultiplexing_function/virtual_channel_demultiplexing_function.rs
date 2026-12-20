@@ -109,6 +109,7 @@ mod test {
     #[test]
     fn demultiplexes_transfer_frames() {
         let mut virtual_channel_frame_service_access_points = [VirtualChannelFrameServiceAccessPoint::new(global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 2))];
+
         let mut virtual_channel_demultiplexing_function = match VirtualChannelDemultiplexingFunction::new(physical_channel(TransferFrameType::VariableLength, 16, false), master_channel(TransferFrameType::VariableLength, false), &mut virtual_channel_frame_service_access_points) {
             Ok(virtual_channel_demultiplexing_function) => virtual_channel_demultiplexing_function,
             Err(virtual_channel_demultiplexing_function_error) => panic!("invalid virtual channel demultiplexing function: {:?}", virtual_channel_demultiplexing_function_error),

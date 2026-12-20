@@ -47,6 +47,17 @@ impl<'c> ResynchronizationProcedure<'c> {
     }
 
     /// CCSDS 735.1-B-1 - 4.2.9.1 Resynchronization
+    pub fn next_expiration<ManagementInformationBase: RegistrarManagementInformationBase>(&self, management_information_base: &ManagementInformationBase, registrar_state: &RegistrarState<'_, ManagementInformationBase::Address>) -> Option<Duration> {
+        let resynchronization_interval = management_information_base.resynchronization_interval();
+
+        if registrar_state.status != RegistrarStatus::Running || resynchronization_interval.is_zero() {
+            return None;
+        }
+
+        registrar_state.resynchronization_sent.checked_add(resynchronization_interval)
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.9.1 Resynchronization
     pub fn resynchronize<ManagementInformationBase: RegistrarManagementInformationBase>(&self, management_information_base: &ManagementInformationBase, registrar_state: &mut RegistrarState<'_, ManagementInformationBase::Address>, now: Duration, outbox: &mut Outbox<'_, ManagementInformationBase::Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>> {
         let resynchronization_interval = management_information_base.resynchronization_interval();
 
@@ -252,6 +263,7 @@ mod test {
     use crate::function::encode_module_status_list;
     use crate::function::module_state::NotedAssertion;
     use crate::function::registrar_state::NotedRegistrar;
+    use crate::function::registrar_state::RegistrarStatus;
     use crate::function::resynchronization_procedure::resynchronization_procedure::ResynchronizationProcedure;
     use crate::function::test::ModulePools;
     use crate::function::test::TEST_META_AMS_CONFIGURATION;
@@ -398,5 +410,20 @@ mod test {
         assert_eq!(indication_count, 0);
         assert_eq!(second_module_state.noted_subscriptions.iter().flatten().count(), 1);
         assert_eq!(second_module_state.noted_invitations[1], None::<NotedAssertion>);
+    }
+
+    #[test]
+    fn reports_resynchronization_deadline() {
+        let procedure = ResynchronizationProcedure::new(TEST_META_AMS_CONFIGURATION);
+        let mut registrar_pools = TestRegistrarPools::new();
+        let mut registrar_state = registrar_pools.registrar_state();
+
+        registrar_state.resynchronization_sent = Duration::from_secs(15);
+
+        assert_eq!(procedure.next_expiration(&TestManagementInformationBase, &registrar_state), Some(Duration::from_secs(75)));
+
+        registrar_state.status = RegistrarStatus::Stopped;
+
+        assert_eq!(procedure.next_expiration(&TestManagementInformationBase, &registrar_state), None);
     }
 }

@@ -1,8 +1,8 @@
 use crate::function::EngineIndication;
 use crate::function::IndicationOutbox;
 use crate::function::ProcedureError;
-use crate::function::transmission_client_service_data;
 use crate::function::engine_state::engine_state::EngineState;
+use crate::function::transmission_client_service_data;
 
 /// RFC 5326 - 6.12 Signify Transmission Completion
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,6 +38,7 @@ impl SignifyTransmissionCompletionProcedure {
     /// RFC 5326 - 6.12 Signify Transmission Completion
     pub fn signify<Address: Copy>(&self, engine_state: &mut EngineState<'_, Address>, transmission_session_index: usize, outbox: &mut IndicationOutbox<'_>) -> Result<(), ProcedureError> {
         let transmission_session = &mut engine_state.transmission_sessions[transmission_session_index];
+
         let state = match transmission_session.state {
             Some(state) => state,
             None => return Ok(()),

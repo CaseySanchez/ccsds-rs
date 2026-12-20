@@ -6,11 +6,11 @@ use crate::protocol_data_unit::space_packet::SPACE_PACKET_MAXIMUM_LENGTH;
 use crate::protocol_data_unit::space_packet::SPACE_PACKET_MINIMUM_LENGTH;
 use crate::protocol_data_unit::space_packet::packet_primary_header::PACKET_PRIMARY_HEADER_LENGTH;
 use crate::protocol_data_unit::space_packet::packet_primary_header::PacketVersionNumber;
-use crate::protocol_data_unit::space_packet::packet_primary_header::packet_primary_header_mut::PacketPrimaryHeaderMut;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::APPLICATION_PROCESS_IDENTIFIER_IDLE;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::APPLICATION_PROCESS_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PacketType;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::SecondaryHeaderFlag;
+use crate::protocol_data_unit::space_packet::packet_primary_header::packet_primary_header_mut::PacketPrimaryHeaderMut;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_sequence_control::PACKET_SEQUENCE_COUNT_OR_PACKET_NAME_MAXIMUM;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_sequence_control::SequenceFlags;
 use crate::service::octet_string_service::PacketSequenceCountOrPacketName;
@@ -46,7 +46,7 @@ impl PacketAssemblyFunction {
     }
 
     /// CCSDS 133.0-B-2 - 4.2.2 Packet Assembly Function
-    pub fn assemble<'b>(&mut self, octet_string_request: &OctetStringRequest<'_>, buffer: &'b mut [u8]) -> Result<SpacePacket<'b>, PacketAssemblyFunctionError> {
+    pub fn assemble<'b, OctetString: AsRef<[u8]>>(&mut self, octet_string_request: &OctetStringRequest<OctetString>, buffer: &'b mut [u8]) -> Result<SpacePacket<'b>, PacketAssemblyFunctionError> {
         let secondary_header_flag = SecondaryHeaderFlag::from(octet_string_request.secondary_header_indicator);
 
         if octet_string_request.application_process_identifier == APPLICATION_PROCESS_IDENTIFIER_IDLE && secondary_header_flag == SecondaryHeaderFlag::Present {
@@ -61,7 +61,7 @@ impl PacketAssemblyFunction {
             (PacketType::Telemetry, None) => None,
         };
 
-        let octet_string = octet_string_request.octet_string.buffer;
+        let octet_string = octet_string_request.octet_string.as_ref();
 
         let packet_data_length = match octet_string.len().checked_sub(1) {
             Some(packet_data_length) => packet_data_length,
@@ -153,7 +153,6 @@ mod test {
     use crate::service::octet_string_service::PacketSequenceCountOrPacketName;
     use crate::service::octet_string_service::SecondaryHeaderIndicator;
     use crate::service::octet_string_service::octet_string_request::OctetStringRequest;
-    use crate::service_data_unit::octet_string::octet_string::OctetString;
 
     fn packet_assembly_function(maximum_packet_length: usize, packet_sequence_count: u16) -> PacketAssemblyFunction {
         match PacketAssemblyFunction::new(0x123, maximum_packet_length, packet_sequence_count) {
@@ -162,23 +161,18 @@ mod test {
         }
     }
 
-    fn octet_string_request(buffer: &[u8], application_process_identifier: u16, secondary_header_indicator: SecondaryHeaderIndicator, packet_type: PacketType, packet_sequence_count_or_packet_name: Option<PacketSequenceCountOrPacketName>) -> OctetStringRequest<'_> {
-        let octet_string = match OctetString::new(buffer) {
-            Ok(octet_string) => octet_string,
-            Err(octet_string_error) => panic!("invalid octet string: {:?}", octet_string_error),
-        };
-
-        match OctetStringRequest::new(octet_string, application_process_identifier, secondary_header_indicator, packet_type, packet_sequence_count_or_packet_name) {
+    fn octet_string_request(buffer: &[u8], application_process_identifier: u16, secondary_header_indicator: SecondaryHeaderIndicator, packet_type: PacketType, packet_sequence_count_or_packet_name: Option<PacketSequenceCountOrPacketName>) -> OctetStringRequest<&[u8]> {
+        match OctetStringRequest::new(buffer, application_process_identifier, secondary_header_indicator, packet_type, packet_sequence_count_or_packet_name) {
             Ok(octet_string_request) => octet_string_request,
             Err(octet_string_service_error) => panic!("invalid octet string request: {:?}", octet_string_service_error),
         }
     }
 
-    fn assemble(packet_assembly_function: &mut PacketAssemblyFunction, octet_string_request: &OctetStringRequest<'_>, expected: &[u8]) {
+    fn assemble(packet_assembly_function: &mut PacketAssemblyFunction, octet_string_request: &OctetStringRequest<&[u8]>, expected: &[u8]) {
         let mut buffer = [0xFFu8; 16];
 
         match packet_assembly_function.assemble(octet_string_request, &mut buffer) {
-            Ok(space_packet) => assert_eq!(space_packet.buffer, expected),
+            Ok(space_packet) => assert_eq!(space_packet.buffer(), expected),
             Err(packet_assembly_error) => panic!("packet assembly failed: {:?}", packet_assembly_error),
         }
     }

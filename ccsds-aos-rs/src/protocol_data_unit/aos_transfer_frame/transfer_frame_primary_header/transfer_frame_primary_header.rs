@@ -1,6 +1,6 @@
-use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FRAME_HEADER_ERROR_CONTROL_LENGTH;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_VERSION_NUMBER_VERSION_2;
+use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FRAME_HEADER_ERROR_CONTROL_LENGTH;
 
 pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::ReplayFlag;
 pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
@@ -9,7 +9,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_he
 
 /// CCSDS 732.0-B-5 - 4.1.2 Transfer Frame Primary Header
 pub struct TransferFramePrimaryHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFramePrimaryHeader<'a> {
@@ -20,6 +20,11 @@ impl<'a> TransferFramePrimaryHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.2 Transfer Frame Primary Header
@@ -117,7 +122,7 @@ impl<'a> TransferFramePrimaryHeader<'a> {
     }
 
     /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
-    pub fn frame_header_error_control(&self) -> Option<FrameHeaderErrorControl<'_>> {
+    pub fn frame_header_error_control(&self) -> Option<FrameHeaderErrorControl<'a>> {
         if self.buffer.len() != TRANSFER_FRAME_PRIMARY_HEADER_LENGTH + FRAME_HEADER_ERROR_CONTROL_LENGTH {
             return None;
         }
@@ -125,13 +130,17 @@ impl<'a> TransferFramePrimaryHeader<'a> {
         let frame_header_error_control_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
         let frame_header_error_control_end = frame_header_error_control_start + FRAME_HEADER_ERROR_CONTROL_LENGTH;
 
-        Some(FrameHeaderErrorControl { buffer: &self.buffer[frame_header_error_control_start..frame_header_error_control_end] })
+        match FrameHeaderErrorControl::new(&self.buffer[frame_header_error_control_start..frame_header_error_control_end]) {
+            Ok(frame_header_error_control) => Some(frame_header_error_control),
+            Err(_) => unreachable!(),
+        }
     }
 }
 
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::ReplayFlag;
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::VirtualChannelFrameCountCycleUseFlag;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header::TransferFramePrimaryHeader;
@@ -187,5 +196,17 @@ mod test {
 
             assert!(matches!(TransferFramePrimaryHeader::new(&buffer[..length]), Err(TransferFramePrimaryHeaderError::InvalidLength)));
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let octets = match TransferFramePrimaryHeader::new(&buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.buffer(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

@@ -6,7 +6,6 @@ use crate::function::managed_parameters::Segmentation;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::SequenceFlags;
 use crate::service::GlobalMultiplexerAccessPointIdentifier;
 use crate::service::multiplexer_access_point_access_service::multiplexer_access_point_access_indication::MultiplexerAccessPointAccessIndication;
-use crate::service_data_unit::multiplexer_access_point_service_data_unit::multiplexer_access_point_service_data_unit::MultiplexerAccessPointServiceDataUnit;
 
 pub use crate::function::multiplexer_access_point_reception_function::MultiplexerAccessPointReceptionFunctionError;
 
@@ -37,7 +36,16 @@ impl<'c, 'b> MultiplexerAccessPointReceptionFunction<'c, 'b> {
     }
 
     /// CCSDS 232.0-B-4 - 4.4.2 MAP Reception Function
-    pub fn receive<'a>(&'a mut self, frame_data_unit_indication: &FrameDataUnitIndication<'a>) -> Result<Option<MultiplexerAccessPointAccessIndication<'a>>, MultiplexerAccessPointReceptionFunctionError> {
+    pub fn receive<'a>(&'a mut self, frame_data_unit_indication: &FrameDataUnitIndication<'a>) -> Result<Option<MultiplexerAccessPointAccessIndication<&'a [u8]>>, MultiplexerAccessPointReceptionFunctionError> {
+        match self.reassemble(frame_data_unit_indication) {
+            Ok(Some(service_data_unit_location)) => Ok(Some(self.indication(service_data_unit_location, frame_data_unit_indication))),
+            Ok(None) => Ok(None),
+            Err(multiplexer_access_point_reception_function_error) => Err(multiplexer_access_point_reception_function_error),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.4.2.3 MAP Reception Function
+    pub(crate) fn reassemble<'a>(&mut self, frame_data_unit_indication: &FrameDataUnitIndication<'a>) -> Result<Option<ServiceDataUnitLocation<'a>>, MultiplexerAccessPointReceptionFunctionError> {
         if self.reassembled {
             self.reassembly_buffer.reset();
             self.reassembled = false;
@@ -63,7 +71,7 @@ impl<'c, 'b> MultiplexerAccessPointReceptionFunction<'c, 'b> {
             SequenceFlags::NoSegmentation => {
                 self.reassembly_buffer.reset();
 
-                Ok(Some(indication(frame_data_unit_indication.user_data, frame_data_unit_indication)))
+                Ok(Some(ServiceDataUnitLocation::FrameDataUnit(frame_data_unit_indication.user_data)))
             },
             SequenceFlags::FirstPortion => {
                 self.reassembly_buffer.reset();
@@ -89,21 +97,32 @@ impl<'c, 'b> MultiplexerAccessPointReceptionFunction<'c, 'b> {
 
                 self.reassembled = true;
 
-                Ok(Some(indication(self.reassembly_buffer.reassembled(), frame_data_unit_indication)))
+                Ok(Some(ServiceDataUnitLocation::ReassemblyBuffer))
             },
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 3.5.3.4 MAPA.indication
+    pub(crate) fn indication<'a>(&'a self, service_data_unit_location: ServiceDataUnitLocation<'a>, frame_data_unit_indication: &FrameDataUnitIndication<'_>) -> MultiplexerAccessPointAccessIndication<&'a [u8]> {
+        let multiplexer_access_point_service_data_unit = match service_data_unit_location {
+            ServiceDataUnitLocation::FrameDataUnit(user_data) => user_data,
+            ServiceDataUnitLocation::ReassemblyBuffer => self.reassembly_buffer.reassembled(),
+        };
+
+        MultiplexerAccessPointAccessIndication {
+            multiplexer_access_point_service_data_unit,
+            global_virtual_channel_identifier: frame_data_unit_indication.global_virtual_channel_identifier,
+            multiplexer_access_point_identifier: frame_data_unit_indication.segment_header.map_or(0, |segment_header| segment_header.multiplexer_access_point_identifier),
+            service_type: Some(frame_data_unit_indication.service_type),
+            verification_status_code: None,
         }
     }
 }
 
-/// CCSDS 232.0-B-4 - 3.5.3.4 MAPA.indication
-fn indication<'x>(multiplexer_access_point_service_data_unit: &'x [u8], frame_data_unit_indication: &FrameDataUnitIndication<'_>) -> MultiplexerAccessPointAccessIndication<'x> {
-    MultiplexerAccessPointAccessIndication {
-        multiplexer_access_point_service_data_unit: MultiplexerAccessPointServiceDataUnit::new(multiplexer_access_point_service_data_unit),
-        global_virtual_channel_identifier: frame_data_unit_indication.global_virtual_channel_identifier,
-        multiplexer_access_point_identifier: frame_data_unit_indication.segment_header.map_or(0, |segment_header| segment_header.multiplexer_access_point_identifier),
-        service_type: Some(frame_data_unit_indication.service_type),
-        verification_status_code: None,
-    }
+/// CCSDS 232.0-B-4 - 4.4.2.3 MAP Reception Function
+pub(crate) enum ServiceDataUnitLocation<'a> {
+    FrameDataUnit(&'a [u8]),
+    ReassemblyBuffer,
 }
 
 #[cfg(test)]
@@ -143,7 +162,7 @@ mod test {
         };
 
         match function.receive(&frame_data_unit_indication(SequenceFlags::NoSegmentation, 6, &[1, 2])) {
-            Ok(Some(indication)) => assert_eq!(indication.multiplexer_access_point_service_data_unit.buffer, &[1, 2]),
+            Ok(Some(indication)) => assert_eq!(indication.multiplexer_access_point_service_data_unit, &[1, 2]),
             other => panic!("{:?}", other.map(|indication| indication.is_some())),
         }
 
@@ -153,7 +172,7 @@ mod test {
 
         match function.receive(&frame_data_unit_indication(SequenceFlags::LastPortion, 6, &[6])) {
             Ok(Some(indication)) => {
-                assert_eq!(indication.multiplexer_access_point_service_data_unit.buffer, &[3, 4, 5, 6]);
+                assert_eq!(indication.multiplexer_access_point_service_data_unit, &[3, 4, 5, 6]);
                 assert_eq!(indication.multiplexer_access_point_identifier, 6);
                 assert_eq!(indication.service_type, Some(ServiceType::SequenceControlled));
             },

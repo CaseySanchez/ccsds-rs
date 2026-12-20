@@ -3,10 +3,16 @@ name = "ccsds-tc-rs"
 version = "0.1.0"
 edition.workspace = true
 
+[features]
+async = ["dep:ccsds-io-rs"]
+
 [dependencies]
 ccsds-cop1-rs = { path = "../ccsds-cop1-rs" }
-ccsds-io-rs = { path = "../ccsds-io-rs" }
+ccsds-io-rs = { path = "../ccsds-io-rs", optional = true }
 ccsds-sdls-rs = { path = "../ccsds-sdls-rs" }
+
+[dev-dependencies]
+ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support"] }
 
 [lints]
 workspace = true

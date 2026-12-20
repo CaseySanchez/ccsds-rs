@@ -120,6 +120,7 @@ mod test {
             generates_status_reports: false,
             ..TestManagementInformationBase::new(2)
         };
+
         let index = TestBundle::new(SINGLETON, b"data").store(&mut state, custodial()).unwrap();
 
         let status_report = BundleDeletionProcedure::new().delete(&management_information_base, &mut state, index, StatusReportReasonCode::LifetimeExpired, time(5)).unwrap().unwrap();

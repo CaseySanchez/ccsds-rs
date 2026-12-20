@@ -6,7 +6,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::CHECKSUM_LENGTH;
 
 /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
 pub struct MetaAmsProtocolDataUnitMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> MetaAmsProtocolDataUnitMut<'a> {
@@ -17,6 +17,16 @@ impl<'a> MetaAmsProtocolDataUnitMut<'a> {
             Ok(_) => Err(MetaAmsProtocolDataUnitError::InvalidLength),
             Err(meta_ams_protocol_data_unit_header_error) => Err(MetaAmsProtocolDataUnitError::MetaAmsProtocolDataUnitHeaderError(meta_ams_protocol_data_unit_header_error)),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
@@ -69,9 +79,12 @@ impl<'a> MetaAmsProtocolDataUnitMut<'a> {
             Err(meta_ams_protocol_data_unit_header_error) => return Err(MetaAmsProtocolDataUnitError::MetaAmsProtocolDataUnitHeaderError(meta_ams_protocol_data_unit_header_error)),
         };
 
-        Ok(MetaAmsProtocolDataUnitHeader {
-            buffer: &self.buffer[..meta_ams_protocol_data_unit_header_end],
-        })
+        let meta_ams_protocol_data_unit_header_start = 0;
+
+        match MetaAmsProtocolDataUnitHeader::new(&self.buffer[meta_ams_protocol_data_unit_header_start..meta_ams_protocol_data_unit_header_end]) {
+            Ok(meta_ams_protocol_data_unit_header) => Ok(meta_ams_protocol_data_unit_header),
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 735.1-B-1 - 5.1.4 Meta-AMS Digital Signatures
@@ -112,9 +125,12 @@ impl<'a> MetaAmsProtocolDataUnitMut<'a> {
             Err(meta_ams_protocol_data_unit_header_error) => return Err(MetaAmsProtocolDataUnitError::MetaAmsProtocolDataUnitHeaderError(meta_ams_protocol_data_unit_header_error)),
         };
 
-        Ok(MetaAmsProtocolDataUnitHeaderMut {
-            buffer: &mut self.buffer[..meta_ams_protocol_data_unit_header_end],
-        })
+        let meta_ams_protocol_data_unit_header_start = 0;
+
+        match MetaAmsProtocolDataUnitHeaderMut::new(&mut self.buffer[meta_ams_protocol_data_unit_header_start..meta_ams_protocol_data_unit_header_end]) {
+            Ok(meta_ams_protocol_data_unit_header) => Ok(meta_ams_protocol_data_unit_header),
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
@@ -154,7 +170,7 @@ impl<'a> MetaAmsProtocolDataUnitMut<'a> {
             Err(meta_ams_protocol_data_unit_error) => return Err(meta_ams_protocol_data_unit_error),
         };
 
-        let digital_signature_start = meta_ams_protocol_data_unit_header.buffer.len();
+        let digital_signature_start = meta_ams_protocol_data_unit_header.buffer().len();
         let digital_signature_end = digital_signature_start + usize::from(meta_ams_protocol_data_unit_header.length_of_digital_signature());
 
         Ok((digital_signature_start, digital_signature_end))
@@ -166,7 +182,7 @@ impl<'a> MetaAmsProtocolDataUnitMut<'a> {
             Err(meta_ams_protocol_data_unit_error) => return Err(meta_ams_protocol_data_unit_error),
         };
 
-        Ok(meta_ams_protocol_data_unit_header.buffer.len() + usize::from(meta_ams_protocol_data_unit_header.length_of_digital_signature()) + usize::from(meta_ams_protocol_data_unit_header.length_of_supplementary_data()))
+        Ok(meta_ams_protocol_data_unit_header.buffer().len() + usize::from(meta_ams_protocol_data_unit_header.length_of_digital_signature()) + usize::from(meta_ams_protocol_data_unit_header.length_of_supplementary_data()))
     }
 
     fn checksum_flag(&self) -> bool {
@@ -257,8 +273,8 @@ impl<'a> MetaAmsProtocolDataUnitMut<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::meta_ams_protocol_data_unit::MetaAmsProtocolDataUnitError;
-    use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_mut::MetaAmsProtocolDataUnitMut;
     use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_mut::MetaAmsProtocolDataUnitMut;
 
     #[test]
     fn writes_header_digital_signature_supplementary_data_and_checksum() {
@@ -294,5 +310,18 @@ mod test {
 
         assert_eq!(meta_ams_protocol_data_unit_mut.digital_signature_mut().err(), Some(MetaAmsProtocolDataUnitError::InvalidLength));
         assert_eq!(meta_ams_protocol_data_unit_mut.set_checksum(0), Err(MetaAmsProtocolDataUnitError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let mut buffer = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0b0001_1101, 0, 0, 0, 0, 0];
+        let expected = buffer;
+        let mut meta_ams_protocol_data_unit_mut = MetaAmsProtocolDataUnitMut::new(&mut buffer).unwrap();
+
+        assert_eq!(meta_ams_protocol_data_unit_mut.buffer(), &expected[..]);
+
+        meta_ams_protocol_data_unit_mut.buffer_mut()[0] = 0xFF;
+
+        assert_eq!(meta_ams_protocol_data_unit_mut.buffer()[0], 0xFF);
     }
 }

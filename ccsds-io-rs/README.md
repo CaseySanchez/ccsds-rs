@@ -1,18 +1,22 @@
 # ccsds-io-rs
 
-Defines the sender and receiver traits shared by the CCSDS service implementations.
+Defines the async I/O traits used by the opt-in `async` feature of each CCSDS crate.
 
-## Traits
+## Modules
 
-| Name | Signature |
+| Name | Description |
 | --- | --- |
-| [Sender](./src/sender.rs) | `fn send(&mut self, data_unit: &DataUnit) -> impl Future<Output = Result<(), Self::Error>>` |
-| [Receiver](./src/receiver.rs) | `fn receive(&mut self, buffer: &mut [u8]) -> impl Future<Output = Result<usize, Self::Error>>` |
+| [error_type](./src/error_type.rs) | Defines the error type shared by the I/O traits of an implementation. |
+| [deliver](./src/deliver.rs) | Defines `Deliver`, which accepts one primitive. |
+| [receive](./src/receive.rs) | Defines `Receive`, which produces one received data unit in a caller-supplied buffer. |
+| [alarm](./src/alarm.rs) | Defines `Alarm`, which waits until an instant of the clock it is implemented for. |
+| [select](./src/select.rs) | Defines `select2`, `select3`, and `select4` and their futures, which complete with the output of the first of two, three, or four futures to complete. |
+| [test_support](./src/test_support.rs) | Defines `block_on`, `RecordingDeliver`, and `ReplayReceive` for tests (`test-support` feature). |
 
-Senders are generic over the data unit type. Receivers write octets into a caller-supplied buffer and return the number of octets written.
+## Features
 
-## Conventions
+| Name | Description |
+| --- | --- |
+| `test-support` | Enables the `test_support` module. |
 
-- `#![no_std]` with no heap allocation.
-- Traits return futures and are executor-agnostic. A blocking implementation completes on the first poll, and a blocking caller drives the future with a `block_on` function.
-- A service provider may hold partially updated state when a future is dropped before completion. Poll each future to completion.
+No trait requires `Send`, so implementations may hold non-`Send` values and run on single-threaded executors (e.g., the Embassy thread-mode executor, RTIC, or a tokio `LocalSet`). The crate is `#![no_std]` and has no dependencies.

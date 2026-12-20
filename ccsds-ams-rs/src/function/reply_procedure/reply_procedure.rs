@@ -17,7 +17,7 @@ impl ReplyProcedure {
     }
 
     /// CCSDS 735.1-B-1 - 4.3.6 Reply
-    pub fn reply<ManagementInformationBase: ModuleManagementInformationBase, Address>(&self, management_information_base: &ManagementInformationBase, module_state: &ModuleState<'_, Address>, reply_request: &ReplyRequest<'_>) -> Result<PrivateMessageTransmission, FaultExpression> {
+    pub fn reply<ManagementInformationBase: ModuleManagementInformationBase, Address, ApplicationData: AsRef<[u8]>>(&self, management_information_base: &ManagementInformationBase, module_state: &ModuleState<'_, Address>, reply_request: &ReplyRequest<ApplicationData>) -> Result<PrivateMessageTransmission, FaultExpression> {
         if reply_request.context == 0 {
             return Err(FaultExpression::ZeroContext);
         }
@@ -45,15 +45,15 @@ mod test {
         let mut noted_invitations = [Some(noted_assertion(2, 5))];
         let module_state = ModuleState::new(0, 1, 3, &mut noted_modules, &mut [], &mut noted_invitations, &mut []);
 
-        let reply_request = ReplyRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, Some(2), 0, None, 7).unwrap();
+        let reply_request = ReplyRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, Some(2), 0, None::<&[u8]>, 7).unwrap();
 
         assert_eq!(ReplyProcedure::new().reply(&TestManagementInformationBase, &module_state, &reply_request), Ok(PrivateMessageTransmission::Local(Destination { noted_module_index: 0, delivery_vector_number: 1, priority: 4, flow_label: 2 })));
 
-        let reply_request = ReplyRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, None, 0, None, 0).unwrap();
+        let reply_request = ReplyRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, None, 0, None::<&[u8]>, 0).unwrap();
 
         assert_eq!(ReplyProcedure::new().reply(&TestManagementInformationBase, &module_state, &reply_request), Err(FaultExpression::ZeroContext));
 
-        let reply_request = ReplyRequest::new(3, 0, 2, 5, None, None, 0, None, 7).unwrap();
+        let reply_request = ReplyRequest::new(3, 0, 2, 5, None, None, 0, None::<&[u8]>, 7).unwrap();
 
         assert_eq!(ReplyProcedure::new().reply(&TestManagementInformationBase, &module_state, &reply_request), Ok(PrivateMessageTransmission::RemoteAms));
     }

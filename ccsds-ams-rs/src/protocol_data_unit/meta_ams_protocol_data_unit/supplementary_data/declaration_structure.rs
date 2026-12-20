@@ -5,7 +5,7 @@ pub use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_da
 /// CCSDS 735.1-B-1 - 5.1.5.14 Declaration Structure
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeclarationStructure<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> DeclarationStructure<'a> {
@@ -16,6 +16,11 @@ impl<'a> DeclarationStructure<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.14 Declaration Structure
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.14 Declaration Structure
@@ -34,32 +39,36 @@ impl<'a> DeclarationStructure<'a> {
     /// CCSDS 735.1-B-1 - 5.1.5.14 Declaration Structure
     pub fn subscription_list(&self) -> SubscriptionList<'a> {
         let subscription_list_end = self.subscription_list_end();
+        let subscription_list_start = 0;
 
-        SubscriptionList {
-            buffer: &self.buffer[..subscription_list_end],
+        match SubscriptionList::new(&self.buffer[subscription_list_start..subscription_list_end]) {
+            Ok(subscription_list) => subscription_list,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.14 Declaration Structure
     pub fn invitation_list(&self) -> InvitationList<'a> {
         let invitation_list_start = self.subscription_list_end();
+        let invitation_list_end = self.buffer.len();
 
-        InvitationList {
-            buffer: &self.buffer[invitation_list_start..],
+        match InvitationList::new(&self.buffer[invitation_list_start..invitation_list_end]) {
+            Ok(invitation_list) => invitation_list,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.14 Declaration Structure
     pub fn encode(subscription_list: SubscriptionList<'_>, invitation_list: InvitationList<'_>, buffer: &mut [u8]) -> Result<usize, SupplementaryDataError> {
         let subscription_list_start = 0;
-        let subscription_list_end = subscription_list_start + subscription_list.buffer.len();
+        let subscription_list_end = subscription_list_start + subscription_list.buffer().len();
         let invitation_list_start = subscription_list_end;
-        let invitation_list_end = invitation_list_start + invitation_list.buffer.len();
+        let invitation_list_end = invitation_list_start + invitation_list.buffer().len();
 
         match buffer.get_mut(subscription_list_start..invitation_list_end) {
             Some(field) => {
-                field[subscription_list_start..subscription_list_end].copy_from_slice(subscription_list.buffer);
-                field[invitation_list_start..invitation_list_end].copy_from_slice(invitation_list.buffer);
+                field[subscription_list_start..subscription_list_end].copy_from_slice(subscription_list.buffer());
+                field[invitation_list_start..invitation_list_end].copy_from_slice(invitation_list.buffer());
             },
             None => return Err(SupplementaryDataError::InvalidLength),
         }
@@ -101,5 +110,12 @@ mod test {
         assert_eq!(DeclarationStructure::new(&[0x00, 0x00]).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(DeclarationStructure::new(&[0x00, 0x00, 0x00, 0x00, 0x00]).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(DeclarationStructure::encode(SubscriptionList::new(&[0x00, 0x00]).unwrap(), InvitationList::new(&[0x00, 0x00]).unwrap(), &mut [0u8; 3]), Err(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; 4];
+
+        assert_eq!(DeclarationStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

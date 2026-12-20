@@ -2,16 +2,16 @@ use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier::Endpoin
 
 /// CCSDS 734.2-B-1 - E2.1.5.3 Send.request
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SendRequest<'a> {
-    pub application_data_item: &'a [u8],
+pub struct SendRequest<'a, ApplicationDataItem> {
+    pub application_data_item: ApplicationDataItem,
     pub topic_identifier: u64,
     pub destination_endpoint_identifier: EndpointIdentifier<'a>,
     pub profile_identifier: u64,
 }
 
-impl<'a> SendRequest<'a> {
+impl<'a, ApplicationDataItem: AsRef<[u8]>> SendRequest<'a, ApplicationDataItem> {
     /// CCSDS 734.2-B-1 - E2.1.5.3 Send.request
-    pub fn new(application_data_item: &'a [u8], topic_identifier: u64, destination_endpoint_identifier: EndpointIdentifier<'a>, profile_identifier: u64) -> Self {
+    pub fn new(application_data_item: ApplicationDataItem, topic_identifier: u64, destination_endpoint_identifier: EndpointIdentifier<'a>, profile_identifier: u64) -> Self {
         Self {
             application_data_item,
             topic_identifier,

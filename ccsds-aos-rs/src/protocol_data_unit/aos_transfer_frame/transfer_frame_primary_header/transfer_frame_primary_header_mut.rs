@@ -1,25 +1,25 @@
-use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FRAME_HEADER_ERROR_CONTROL_LENGTH;
-use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
-use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_VERSION_NUMBER_VERSION_2;
-use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::CODEWORD_SYMBOLS;
-use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::SYSTEMATIC_SYMBOLS;
-use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::reed_solomon_code::ReedSolomonCode;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::SPACECRAFT_IDENTIFIER_MAXIMUM;
+use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_VERSION_NUMBER_MAXIMUM;
+use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_VERSION_NUMBER_VERSION_2;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::VIRTUAL_CHANNEL_FRAME_COUNT_CYCLE_MAXIMUM;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::VIRTUAL_CHANNEL_FRAME_COUNT_MAXIMUM;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::VIRTUAL_CHANNEL_IDENTIFIER_MAXIMUM;
+use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::CODEWORD_SYMBOLS;
+use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FRAME_HEADER_ERROR_CONTROL_LENGTH;
+use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::SYSTEMATIC_SYMBOLS;
+use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::reed_solomon_code::ReedSolomonCode;
 
 pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::ReplayFlag;
 pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
 pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::VirtualChannelFrameCountCycleUseFlag;
-pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::frame_header_error_control::FrameHeaderErrorControl;
 pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FrameHeaderErrorControlError;
+pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::frame_header_error_control::FrameHeaderErrorControl;
 pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::frame_header_error_control_mut::FrameHeaderErrorControlMut;
 
 /// CCSDS 732.0-B-5 - 4.1.2 Transfer Frame Primary Header
 pub struct TransferFramePrimaryHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TransferFramePrimaryHeaderMut<'a> {
@@ -30,6 +30,16 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.2 Transfer Frame Primary Header
@@ -135,7 +145,10 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         let frame_header_error_control_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
         let frame_header_error_control_end = frame_header_error_control_start + FRAME_HEADER_ERROR_CONTROL_LENGTH;
 
-        Some(FrameHeaderErrorControl { buffer: &self.buffer[frame_header_error_control_start..frame_header_error_control_end] })
+        match FrameHeaderErrorControl::new(&self.buffer[frame_header_error_control_start..frame_header_error_control_end]) {
+            Ok(frame_header_error_control) => Some(frame_header_error_control),
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 732.0-B-5 - 4.1.2.2.2 Transfer Frame Version Number
@@ -228,7 +241,10 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
         let frame_header_error_control_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
         let frame_header_error_control_end = frame_header_error_control_start + FRAME_HEADER_ERROR_CONTROL_LENGTH;
 
-        Some(FrameHeaderErrorControlMut { buffer: &mut self.buffer[frame_header_error_control_start..frame_header_error_control_end] })
+        match FrameHeaderErrorControlMut::new(&mut self.buffer[frame_header_error_control_start..frame_header_error_control_end]) {
+            Ok(frame_header_error_control) => Some(frame_header_error_control),
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
@@ -289,6 +305,7 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::ReplayFlag;
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::VirtualChannelFrameCountCycleUseFlag;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FrameHeaderErrorControlError;
@@ -415,5 +432,22 @@ mod test {
         assert_eq!(transfer_frame_primary_header.set_virtual_channel_frame_count_cycle(16), Err(TransferFramePrimaryHeaderError::InvalidVirtualChannelFrameCountCycle));
         assert_eq!(transfer_frame_primary_header.validate(), Err(TransferFramePrimaryHeaderError::InvalidTransferFrameVersionNumber));
         assert!(matches!(TransferFramePrimaryHeaderMut::new(&mut [0u8; 7]), Err(TransferFramePrimaryHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let mut transfer_frame_primary_header = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+
+        transfer_frame_primary_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
     }
 }

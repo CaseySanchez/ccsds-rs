@@ -257,9 +257,63 @@ fn write_security_trailer<CryptographicFunctionError>(message_authentication_cod
     };
 
     let message_authentication_code_start = 0usize;
-    let message_authentication_code_end = message_authentication_code_start + security_trailer.buffer.len();
+    let message_authentication_code_end = message_authentication_code_start + security_trailer.buffer().len();
 
     security_trailer.message_authentication_code_mut().copy_from_slice(&message_authentication_code[message_authentication_code_start..message_authentication_code_end]);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod test {
+    use core::cell::RefCell;
+
+    use ccsds_skm_rs::function::key::KeyType;
+    use ccsds_skm_rs::function::key::SessionKeyPurpose;
+    use ccsds_skm_rs::function::key::key::Key;
+    use ccsds_skm_rs::function::key_store::key_store::KeyStore;
+    use ccsds_skm_rs::function::managed_parameters::ManagedParameters;
+    use ccsds_skm_rs::service::key_activation::KeyActivationMessage;
+
+    use crate::function::apply_security_function::ApplySecurityFunctionError;
+    use crate::function::apply_security_function::apply_security_function::ApplySecurityFunction;
+    use crate::function::test::GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER;
+    use crate::function::test::KEY_IDENTIFIERS;
+    use crate::function::test::KEY_LENGTH;
+    use crate::function::test::SECURITY_HEADER_START;
+    use crate::function::test::TRANSFER_FRAME_LENGTH;
+    use crate::function::test::ToyCryptography;
+    use crate::function::test::key_store_fixture;
+    use crate::function::test::operational_data_base;
+    use crate::function::test::transfer_frame;
+    use crate::service::security_association_management_service::SecurityAssociationServiceType;
+    use crate::service::security_association_management_service::security_association::test::AUTHENTICATED_ENCRYPTION_KEY_IDENTIFIER;
+    use crate::service::security_association_management_service::security_association::test::AUTHENTICATION_KEY_IDENTIFIER;
+    use crate::service::security_association_management_service::security_association::test::ENCRYPTION_KEY_IDENTIFIER;
+    use crate::service::security_association_management_service::security_association::test::security_association;
+    use crate::service::security_association_management_service::security_association_data_base::End;
+    use crate::service::security_association_management_service::test::TestParameters;
+
+    #[test]
+    fn rejects_frames_without_applicable_security_association() {
+        key_store_fixture!(key_store);
+
+        let mut security_association = security_association(1, SecurityAssociationServiceType::Authentication);
+
+        security_association.authentication = security_association.authentication.map(|mut authentication| {
+            authentication.authentication_mask = &[0xFF; 4];
+            authentication
+        });
+
+        let (mut transfer_frame, transfer_frame_data_field_end, security_trailer_end) = transfer_frame(&security_association);
+        let mut security_associations = [Some(security_association)];
+        let mut security_association_contexts = [None; 1];
+        let mut authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
+        let mut apply_security_function = ApplySecurityFunction::new(operational_data_base(End::Sending, &mut security_associations, &mut security_association_contexts), &key_store, ToyCryptography::new(false), &mut authentication_payload_buffer);
+        let transfer_frame_start = 0usize;
+
+        assert_eq!(apply_security_function.apply_security(&mut transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &8, None).err(), Some(ApplySecurityFunctionError::NoActiveSecurityAssociation));
+        assert_eq!(apply_security_function.apply_security(&mut transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ApplySecurityFunctionError::AuthenticationMaskTooShort));
+        assert_eq!(apply_security_function.apply_security(&mut transfer_frame[transfer_frame_start..transfer_frame_data_field_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ApplySecurityFunctionError::InvalidLength));
+    }
 }

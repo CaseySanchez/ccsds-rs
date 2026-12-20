@@ -5,7 +5,7 @@ use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::EN
 
 /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
 pub struct EncapsulatedDataFieldMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> EncapsulatedDataFieldMut<'a> {
@@ -17,10 +17,21 @@ impl<'a> EncapsulatedDataFieldMut<'a> {
 
         Ok(Self { buffer })
     }
+
+    /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::ENCAPSULATED_DATA_FIELD_MINIMUM_LENGTH;
     use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::EncapsulatedDataFieldError;
     use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::encapsulated_data_field_mut::EncapsulatedDataFieldMut;
 
@@ -36,5 +47,22 @@ mod test {
         let mut buffer: [u8; 0] = [];
 
         assert_eq!(EncapsulatedDataFieldMut::new(&mut buffer).err(), Some(EncapsulatedDataFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; ENCAPSULATED_DATA_FIELD_MINIMUM_LENGTH as usize];
+
+        let mut encapsulated_data_field = match EncapsulatedDataFieldMut::new(&mut buffer) {
+            Ok(encapsulated_data_field) => encapsulated_data_field,
+            Err(encapsulated_data_field_error) => panic!("invalid encapsulated data field: {:?}", encapsulated_data_field_error),
+        };
+
+        assert_eq!(encapsulated_data_field.buffer(), &[0u8; ENCAPSULATED_DATA_FIELD_MINIMUM_LENGTH as usize]);
+
+        encapsulated_data_field.buffer_mut().fill(0xFF);
+
+        assert_eq!(encapsulated_data_field.buffer(), &[0xFF; ENCAPSULATED_DATA_FIELD_MINIMUM_LENGTH as usize]);
+        assert_eq!(buffer, [0xFF; ENCAPSULATED_DATA_FIELD_MINIMUM_LENGTH as usize]);
     }
 }

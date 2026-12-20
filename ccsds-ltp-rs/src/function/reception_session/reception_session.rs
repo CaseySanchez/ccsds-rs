@@ -1,7 +1,7 @@
-use crate::function::scope_list::Scope;
-use crate::function::scope_list::scope_list::ScopeList;
 use crate::function::reception_session::ReceptionSessionState;
 use crate::function::reception_session::ReportSegmentRecord;
+use crate::function::scope_list::Scope;
+use crate::function::scope_list::scope_list::ScopeList;
 use crate::protocol_data_unit::segment::report_segment::reception_claim::ReceptionClaim;
 
 /// RFC 5326 - 6.20 Close Session

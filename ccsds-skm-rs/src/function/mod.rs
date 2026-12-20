@@ -31,7 +31,7 @@ pub trait Cryptography<Parameters: SymmetricKeyManagementParameters> {
 }
 
 #[cfg(test)]
-pub mod test {
+pub(crate) mod test {
     use crate::function::Cryptography;
     use crate::service::SymmetricKeyManagementParameters;
 
@@ -183,10 +183,12 @@ pub mod test {
 
             for pair_index in 0..=index {
                 let key_start = pair_start + PAIR_HEADER_LENGTH;
+
                 let key_length = match set_of_session_keys.get(pair_start + 2) {
                     Some(key_length) => usize::from(*key_length),
                     None => return None,
                 };
+
                 let key_end = key_start + key_length;
 
                 if pair_index == index {

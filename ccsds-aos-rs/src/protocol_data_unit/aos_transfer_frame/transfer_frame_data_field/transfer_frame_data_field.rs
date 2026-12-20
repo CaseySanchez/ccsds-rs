@@ -1,12 +1,17 @@
 /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
 pub struct TransferFrameDataField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFrameDataField<'a> {
     /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
     pub fn new(buffer: &'a [u8]) -> Self {
         Self { buffer }
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 }
 
@@ -19,5 +24,14 @@ mod test {
         let buffer = [0xAB, 0xCD];
 
         assert_eq!(TransferFrameDataField::new(&buffer).buffer, &[0xAB, 0xCD]);
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 2];
+
+        let octets = TransferFrameDataField::new(&buffer).buffer();
+
+        assert_eq!(octets, &buffer);
     }
 }

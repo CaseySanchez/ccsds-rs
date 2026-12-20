@@ -1,3 +1,4 @@
+use crate::function::ReassembledServiceDataUnit;
 pub use crate::function::multiplexer_access_point_access_service_data_unit_extraction_function::MultiplexerAccessPointAccessServiceDataUnitExtractionFunctionError;
 
 use crate::function::AccessServiceDataUnitExtraction;
@@ -39,10 +40,24 @@ impl<'b> MultiplexerAccessPointAccessServiceDataUnitExtractionFunction<'b> {
 
     /// CCSDS 732.1-B-3 - 4.3.3 MAPA_SDU Extraction Function
     pub fn extract<'a>(&'a mut self, transfer_frame_data_field: &'a [u8], loss_flag: bool) -> Result<Option<&'a [u8]>, MultiplexerAccessPointAccessServiceDataUnitExtractionFunctionError> {
-        match self.access_service_data_unit_extraction.extract(transfer_frame_data_field, loss_flag) {
-            Ok(access_service_data_unit) => Ok(access_service_data_unit),
+        match self.reassemble(transfer_frame_data_field, loss_flag) {
+            Ok(Some(reassembled_service_data_unit)) => Ok(Some(self.service_data_unit(reassembled_service_data_unit))),
+            Ok(None) => Ok(None),
+            Err(multiplexer_access_point_access_service_data_unit_extraction_function_error) => Err(multiplexer_access_point_access_service_data_unit_extraction_function_error),
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.3 MAPA_SDU Extraction Function
+    pub(crate) fn reassemble<'a>(&mut self, transfer_frame_data_field: &'a [u8], loss_flag: bool) -> Result<Option<ReassembledServiceDataUnit<'a>>, MultiplexerAccessPointAccessServiceDataUnitExtractionFunctionError> {
+        match self.access_service_data_unit_extraction.reassemble(transfer_frame_data_field, loss_flag) {
+            Ok(reassembled_service_data_unit) => Ok(reassembled_service_data_unit),
             Err(transfer_frame_data_field_extraction_error) => Err(MultiplexerAccessPointAccessServiceDataUnitExtractionFunctionError::TransferFrameDataFieldExtractionError(transfer_frame_data_field_extraction_error)),
         }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.3 MAPA_SDU Extraction Function
+    pub(crate) fn service_data_unit<'a>(&'a self, reassembled_service_data_unit: ReassembledServiceDataUnit<'a>) -> &'a [u8] {
+        self.access_service_data_unit_extraction.service_data_unit(reassembled_service_data_unit)
     }
 }
 

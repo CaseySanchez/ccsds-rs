@@ -6,7 +6,7 @@ pub use crate::protocol_data_unit::tm_transfer_frame::operational_control_field:
 
 /// CCSDS 132.0-B-3 - 4.1.5 Operational Control Field
 pub struct OperationalControlField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> OperationalControlField<'a> {
@@ -17,6 +17,11 @@ impl<'a> OperationalControlField<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.5 Operational Control Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 132.0-B-3 - 4.1.5.4 Type Flag
@@ -50,6 +55,7 @@ impl<'a> OperationalControlField<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tm_transfer_frame::operational_control_field::OPERATIONAL_CONTROL_FIELD_LENGTH;
     use crate::protocol_data_unit::tm_transfer_frame::operational_control_field::OperationalControlFieldError;
     use crate::protocol_data_unit::tm_transfer_frame::operational_control_field::Type2Report;
     use crate::protocol_data_unit::tm_transfer_frame::operational_control_field::TypeFlag;
@@ -74,5 +80,17 @@ mod test {
     fn rejects_invalid_length() {
         assert!(matches!(OperationalControlField::new(&[0u8; 3]), Err(OperationalControlFieldError::InvalidLength)));
         assert!(matches!(OperationalControlField::new(&[0u8; 5]), Err(OperationalControlFieldError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; OPERATIONAL_CONTROL_FIELD_LENGTH];
+
+        let octets = match OperationalControlField::new(&buffer) {
+            Ok(operational_control_field) => operational_control_field.buffer(),
+            Err(operational_control_field_error) => panic!("invalid operational control field: {:?}", operational_control_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

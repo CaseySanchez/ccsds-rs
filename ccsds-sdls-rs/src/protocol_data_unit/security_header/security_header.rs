@@ -8,8 +8,8 @@ use crate::protocol_data_unit::security_header::SECURITY_PARAMETER_INDEX_RESERVE
 
 /// CCSDS 355.0-B-2 - 4.1.1 Security Header
 pub struct SecurityHeader<'a> {
-    pub buffer: &'a [u8],
-    pub security_header_lengths: SecurityHeaderLengths,
+    buffer: &'a [u8],
+    security_header_lengths: SecurityHeaderLengths,
 }
 
 impl<'a> SecurityHeader<'a> {
@@ -22,6 +22,11 @@ impl<'a> SecurityHeader<'a> {
         }
 
         Ok(Self { buffer, security_header_lengths })
+    }
+
+    /// CCSDS 355.0-B-2 - 4.1.1 Security Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 355.0-B-2 - 4.1.1.2 Security Parameter Index
@@ -158,5 +163,17 @@ mod test {
                 Err(security_header_error) => panic!("invalid security header: {:?}", security_header_error),
             }
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 8];
+
+        let octets = match SecurityHeader::new(&buffer, SECURITY_HEADER_LENGTHS) {
+            Ok(security_header) => security_header.buffer(),
+            Err(security_header_error) => panic!("invalid security header: {:?}", security_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

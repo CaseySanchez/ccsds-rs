@@ -7,8 +7,8 @@ pub use crate::ccsds_unsegmented_time_code::time_specification_field::TimeSpecif
 
 /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
 pub struct TimeSpecificationField<'a> {
-    pub buffer: &'a [u8],
-    pub basic_time_unit_length: usize,
+    buffer: &'a [u8],
+    basic_time_unit_length: usize,
 }
 
 impl<'a> TimeSpecificationField<'a> {
@@ -27,6 +27,11 @@ impl<'a> TimeSpecificationField<'a> {
         }
 
         Ok(Self { buffer, basic_time_unit_length })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
@@ -103,5 +108,17 @@ mod test {
         assert_eq!(TimeSpecificationField::new(&[0; 8], 8, 0).err(), Some(TimeSpecificationFieldError::InvalidBasicTimeUnitLength));
         assert_eq!(TimeSpecificationField::new(&[0; 12], 1, 11).err(), Some(TimeSpecificationFieldError::InvalidFractionalTimeUnitLength));
         assert_eq!(TimeSpecificationField::new(&[0; 3], 1, 1).err(), Some(TimeSpecificationFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 6];
+
+        let octets = match TimeSpecificationField::new(&buffer, 4, 2) {
+            Ok(time_specification_field) => time_specification_field.buffer(),
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

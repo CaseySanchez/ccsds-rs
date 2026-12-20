@@ -6,7 +6,6 @@ use crate::protocol_data_unit::space_packet::packet_primary_header::packet_seque
 use crate::protocol_data_unit::space_packet::space_packet::SpacePacket;
 use crate::service::octet_string_service::DataLossIndicator;
 use crate::service::octet_string_service::SecondaryHeaderIndicator;
-use crate::service_data_unit::octet_string::octet_string::OctetString;
 
 /// CCSDS 133.0-B-2 - 4.3.2 Packet Extraction Function
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,14 +30,9 @@ impl PacketExtractionFunction {
     }
 
     /// CCSDS 133.0-B-2 - 4.3.2 Packet Extraction Function
-    pub fn extract<'a>(&mut self, space_packet: &SpacePacket<'a>) -> Result<OctetStringIndication<'a>, PacketExtractionFunctionError> {
-        let packet_identification = space_packet.packet_primary_header.packet_identification();
-        let packet_sequence_control = space_packet.packet_primary_header.packet_sequence_control();
-
-        let octet_string = match OctetString::new(space_packet.packet_data_field.buffer) {
-            Ok(octet_string) => octet_string,
-            Err(octet_string_error) => return Err(PacketExtractionFunctionError::OctetStringError(octet_string_error)),
-        };
+    pub fn extract<'a>(&mut self, space_packet: &SpacePacket<'a>) -> Result<OctetStringIndication<&'a [u8]>, PacketExtractionFunctionError> {
+        let packet_identification = space_packet.packet_primary_header().packet_identification();
+        let packet_sequence_control = space_packet.packet_primary_header().packet_sequence_control();
 
         let secondary_header_indicator = SecondaryHeaderIndicator::from(packet_identification.secondary_header_flag());
 
@@ -58,7 +52,7 @@ impl PacketExtractionFunction {
             None
         };
 
-        match OctetStringIndication::new(octet_string, packet_identification.application_process_identifier(), secondary_header_indicator, data_loss_indicator) {
+        match OctetStringIndication::new(space_packet.packet_data_field().buffer(), packet_identification.application_process_identifier(), secondary_header_indicator, data_loss_indicator) {
             Ok(octet_string_indication) => Ok(octet_string_indication),
             Err(octet_string_service_error) => Err(PacketExtractionFunctionError::OctetStringServiceError(octet_string_service_error)),
         }
@@ -101,7 +95,7 @@ mod test {
 
         match packet_extraction_function.extract(&space_packet(&buffer)) {
             Ok(octet_string_indication) => {
-                assert_eq!(octet_string_indication.octet_string.buffer, &[0x11, 0x22, 0xAA]);
+                assert_eq!(octet_string_indication.octet_string, &[0x11, 0x22, 0xAA]);
                 assert_eq!(octet_string_indication.application_process_identifier, 0x124);
                 assert_eq!(octet_string_indication.secondary_header_indicator, SecondaryHeaderIndicator::Present);
                 assert_eq!(octet_string_indication.data_loss_indicator, None);

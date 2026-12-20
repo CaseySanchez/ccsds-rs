@@ -7,7 +7,7 @@ use crate::service::asynchronous_message_service::validate_priority;
 
 /// CCSDS 735.1-B-1 - 3.1.11 QUERY.REQUEST
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QueryRequest<'a> {
+pub struct QueryRequest<ApplicationData> {
     pub continuum_number_of_destination: u16,
     pub unit_number_of_destination: u16,
     pub module_number_of_destination: u8,
@@ -15,15 +15,15 @@ pub struct QueryRequest<'a> {
     pub priority: Option<u8>,
     pub flow_label: Option<u8>,
     pub application_data_length: u16,
-    pub application_data: Option<&'a [u8]>,
+    pub application_data: Option<ApplicationData>,
     pub term: Option<Duration>,
     pub context: u32,
 }
 
-impl<'a> QueryRequest<'a> {
+impl<ApplicationData: AsRef<[u8]>> QueryRequest<ApplicationData> {
     /// CCSDS 735.1-B-1 - 3.1.11.2 Semantics
     #[allow(clippy::too_many_arguments)]
-    pub fn new(continuum_number_of_destination: u16, unit_number_of_destination: u16, module_number_of_destination: u8, subject_number: i16, priority: Option<u8>, flow_label: Option<u8>, application_data_length: u16, application_data: Option<&'a [u8]>, term: Option<Duration>, context: u32) -> Result<Self, AsynchronousMessageServiceError> {
+    pub fn new(continuum_number_of_destination: u16, unit_number_of_destination: u16, module_number_of_destination: u8, subject_number: i16, priority: Option<u8>, flow_label: Option<u8>, application_data_length: u16, application_data: Option<ApplicationData>, term: Option<Duration>, context: u32) -> Result<Self, AsynchronousMessageServiceError> {
         if let Err(asynchronous_message_service_error) = validate_continuum_number(continuum_number_of_destination) {
             return Err(asynchronous_message_service_error);
         }
@@ -32,7 +32,7 @@ impl<'a> QueryRequest<'a> {
             return Err(asynchronous_message_service_error);
         }
 
-        if let Err(asynchronous_message_service_error) = validate_application_data(application_data_length, application_data) {
+        if let Err(asynchronous_message_service_error) = validate_application_data(application_data_length, application_data.as_ref()) {
             return Err(asynchronous_message_service_error);
         }
 
@@ -95,11 +95,11 @@ mod test {
 
     #[test]
     fn rejects_application_data_length_above_maximum() {
-        assert_eq!(QueryRequest::new(0x0102, 0x0102, 3, -5, Some(8), Some(8), 65001, None, Some(Duration::from_secs(1)), 7).err(), Some(AsynchronousMessageServiceError::InvalidApplicationDataLength));
+        assert_eq!(QueryRequest::new(0x0102, 0x0102, 3, -5, Some(8), Some(8), 65001, None::<&[u8]>, Some(Duration::from_secs(1)), 7).err(), Some(AsynchronousMessageServiceError::InvalidApplicationDataLength));
     }
 
     #[test]
     fn accepts_absent_application_data() {
-        assert!(QueryRequest::new(0x0102, 0x0102, 3, -5, Some(8), Some(8), 0, None, Some(Duration::from_secs(1)), 7).is_ok());
+        assert!(QueryRequest::new(0x0102, 0x0102, 3, -5, Some(8), Some(8), 0, None::<&[u8]>, Some(Duration::from_secs(1)), 7).is_ok());
     }
 }

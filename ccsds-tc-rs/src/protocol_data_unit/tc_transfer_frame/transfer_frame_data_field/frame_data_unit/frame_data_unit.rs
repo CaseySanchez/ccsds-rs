@@ -5,28 +5,47 @@ pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field:
 
 /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
 pub struct FrameDataUnit<'a> {
-    pub segment_header: Option<SegmentHeader<'a>>,
-    pub user_data: &'a [u8],
+    buffer: &'a [u8],
+    presence_of_segment_header: bool,
 }
 
 impl<'a> FrameDataUnit<'a> {
     /// CCSDS 232.0-B-4 - 4.1.3.2.1 General
     pub fn new(buffer: &'a [u8], presence_of_segment_header: bool) -> Result<Self, FrameDataUnitError> {
-        if !presence_of_segment_header {
-            return Ok(Self { segment_header: None, user_data: buffer });
+        if presence_of_segment_header && buffer.len() < SEGMENT_HEADER_LENGTH {
+            return Err(FrameDataUnitError::InvalidLength);
         }
 
-        let (segment_header, user_data) = match buffer.split_at_checked(SEGMENT_HEADER_LENGTH) {
-            Some(buffers) => buffers,
-            None => return Err(FrameDataUnitError::InvalidLength),
-        };
+        Ok(Self { buffer, presence_of_segment_header })
+    }
 
-        let segment_header = match SegmentHeader::new(segment_header) {
-            Ok(segment_header) => segment_header,
-            Err(segment_header_error) => return Err(FrameDataUnitError::SegmentHeaderError(segment_header_error)),
-        };
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
 
-        Ok(Self { segment_header: Some(segment_header), user_data })
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
+    pub fn segment_header(&self) -> Option<SegmentHeader<'a>> {
+        if !self.presence_of_segment_header {
+            return None;
+        }
+
+        let segment_header_start = 0usize;
+        let segment_header_end = segment_header_start + SEGMENT_HEADER_LENGTH;
+
+        match SegmentHeader::new(&self.buffer[segment_header_start..segment_header_end]) {
+            Ok(segment_header) => Some(segment_header),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn user_data(&self) -> &'a [u8] {
+        let segment_header_length = if self.presence_of_segment_header { SEGMENT_HEADER_LENGTH } else { 0 };
+        let user_data_start = segment_header_length;
+        let user_data_end = self.buffer.len();
+
+        &self.buffer[user_data_start..user_data_end]
     }
 }
 
@@ -45,7 +64,7 @@ mod test {
             Err(_) => panic!("invalid frame data unit"),
         };
 
-        match frame_data_unit.segment_header {
+        match frame_data_unit.segment_header() {
             Some(segment_header) => {
                 assert_eq!(segment_header.sequence_flags(), SequenceFlags::NoSegmentation);
                 assert_eq!(segment_header.multiplexer_access_point_identifier(), 3);
@@ -53,7 +72,7 @@ mod test {
             None => panic!("missing segment header"),
         }
 
-        assert_eq!(frame_data_unit.user_data, &[0xAB, 0xCD]);
+        assert_eq!(frame_data_unit.user_data(), &[0xAB, 0xCD]);
     }
 
     #[test]
@@ -65,12 +84,24 @@ mod test {
             Err(_) => panic!("invalid frame data unit"),
         };
 
-        assert!(frame_data_unit.segment_header.is_none());
-        assert_eq!(frame_data_unit.user_data, &[0xAB, 0xCD]);
+        assert!(frame_data_unit.segment_header().is_none());
+        assert_eq!(frame_data_unit.user_data(), &[0xAB, 0xCD]);
     }
 
     #[test]
     fn rejects_missing_segment_header() {
         assert!(matches!(FrameDataUnit::new(&[], true), Err(FrameDataUnitError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 3];
+
+        let octets = match FrameDataUnit::new(&buffer, true) {
+            Ok(frame_data_unit) => frame_data_unit.buffer(),
+            Err(frame_data_unit_error) => panic!("invalid frame data unit: {:?}", frame_data_unit_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

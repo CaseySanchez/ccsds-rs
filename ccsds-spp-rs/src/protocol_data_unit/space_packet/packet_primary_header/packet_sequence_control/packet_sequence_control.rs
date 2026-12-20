@@ -7,7 +7,7 @@ pub use crate::protocol_data_unit::space_packet::packet_primary_header::packet_s
 
 /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
 pub struct PacketSequenceControl<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> PacketSequenceControl<'a> {
@@ -18,6 +18,11 @@ impl<'a> PacketSequenceControl<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 133.0-B-2 - 4.1.3.4.2 Sequence Flags
@@ -95,5 +100,17 @@ mod test {
         let buffer = [0u8; 1];
 
         assert!(PacketSequenceControl::new(&buffer).is_err());
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0x6A, 0x5C];
+
+        let octets = match PacketSequenceControl::new(&buffer) {
+            Ok(packet_sequence_control) => packet_sequence_control.buffer(),
+            Err(packet_sequence_control_error) => panic!("invalid packet sequence control: {:?}", packet_sequence_control_error),
+        };
+
+        assert_eq!(octets, &[0x6A, 0x5C]);
     }
 }

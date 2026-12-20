@@ -76,7 +76,7 @@ impl PacketLengthField for SpacePacketAndEncapsulationPacket {
             PACKET_VERSION_NUMBER_ENCAPSULATION_PACKET => match PacketHeader::new(packet_header) {
                 Ok(packet_header) => match packet_header.packet_length() {
                     Some(packet_length) => usize::try_from(packet_length).ok(),
-                    None => Some(packet_header.buffer.len()),
+                    None => Some(packet_header.buffer().len()),
                 },
                 Err(_) => None,
             },

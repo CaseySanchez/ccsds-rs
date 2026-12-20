@@ -111,8 +111,8 @@ mod test {
 
     use crate::function::MetaAmsIndication;
     use crate::function::encode_invitation_assertion_structure;
-    use crate::function::registrar_state::NotedRegistrar;
     use crate::function::invitation_assertion_procedure::invitation_assertion_procedure::InvitationAssertionProcedure;
+    use crate::function::registrar_state::NotedRegistrar;
     use crate::function::test::BEST_EFFORT;
     use crate::function::test::ModulePools;
     use crate::function::test::RESTRICTED_SUBJECT_NUMBER;

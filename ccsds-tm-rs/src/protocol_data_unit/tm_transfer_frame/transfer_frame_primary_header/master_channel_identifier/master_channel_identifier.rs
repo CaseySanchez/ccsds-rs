@@ -5,7 +5,7 @@ pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_hea
 
 /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
 pub struct MasterChannelIdentifier<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> MasterChannelIdentifier<'a> {
@@ -16,6 +16,11 @@ impl<'a> MasterChannelIdentifier<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
@@ -49,6 +54,7 @@ impl<'a> MasterChannelIdentifier<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::MASTER_CHANNEL_IDENTIFIER_LENGTH;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::MasterChannelIdentifierError;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::master_channel_identifier::MasterChannelIdentifier;
 
@@ -81,5 +87,17 @@ mod test {
                 Err(_) => panic!("invalid master channel identifier"),
             }
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; MASTER_CHANNEL_IDENTIFIER_LENGTH];
+
+        let octets = match MasterChannelIdentifier::new(&buffer) {
+            Ok(master_channel_identifier) => master_channel_identifier.buffer(),
+            Err(master_channel_identifier_error) => panic!("invalid master channel identifier: {:?}", master_channel_identifier_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

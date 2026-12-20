@@ -63,12 +63,14 @@ impl<'a> CustodySignal<'a> {
 
         if record_is_for_a_fragment {
             let fragment_offset_start = position;
+
             let (decoded_fragment_offset, fragment_offset_end) = match decode_value(buffer, fragment_offset_start) {
                 Ok(decoded) => decoded,
                 Err(error) => return Err(error),
             };
 
             let fragment_length_start = fragment_offset_end;
+
             let (decoded_fragment_length, fragment_length_end) = match decode_value(buffer, fragment_length_start) {
                 Ok(decoded) => decoded,
                 Err(error) => return Err(error),
@@ -80,26 +82,32 @@ impl<'a> CustodySignal<'a> {
         }
 
         let time_of_signal_start = position;
+
         let (time_of_signal, time_of_signal_length) = match DelayTolerantNetworkingTime::decode(&buffer[time_of_signal_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
+
         let time_of_signal_end = time_of_signal_start + time_of_signal_length;
 
         let creation_timestamp_start = time_of_signal_end;
+
         let (creation_timestamp, creation_timestamp_length) = match CreationTimestamp::decode(&buffer[creation_timestamp_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(AdministrativeRecordError::SelfDelimitingNumericValueError(error)),
         };
+
         let creation_timestamp_end = creation_timestamp_start + creation_timestamp_length;
 
         let source_endpoint_identifier_length_start = creation_timestamp_end;
+
         let (source_endpoint_identifier_length, source_endpoint_identifier_length_end) = match decode_value(buffer, source_endpoint_identifier_length_start) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
 
         let source_endpoint_identifier_start = source_endpoint_identifier_length_end;
+
         let source_endpoint_identifier_end = match usize::try_from(source_endpoint_identifier_length) {
             Ok(source_endpoint_identifier_length) => match source_endpoint_identifier_start.checked_add(source_endpoint_identifier_length) {
                 Some(source_endpoint_identifier_end) if source_endpoint_identifier_end == buffer.len() => source_endpoint_identifier_end,

@@ -5,7 +5,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.4.1 General
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DigitalSignature<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> DigitalSignature<'a> {
@@ -19,6 +19,11 @@ impl<'a> DigitalSignature<'a> {
     }
 
     /// CCSDS 735.1-B-1 - 5.1.4.1 General
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.4.1 General
     pub fn validate(&self) -> Result<(), SupplementaryDataError> {
         if !self.nonce().is_ascii() {
             return Err(SupplementaryDataError::InvalidCharacter);
@@ -29,12 +34,18 @@ impl<'a> DigitalSignature<'a> {
 
     /// CCSDS 735.1-B-1 - 5.1.4.1 General
     pub fn nonce(&self) -> &'a [u8] {
-        &self.buffer[..NONCE_LENGTH]
+        let nonce_start = 0;
+        let nonce_end = NONCE_LENGTH;
+
+        &self.buffer[nonce_start..nonce_end]
     }
 
     /// CCSDS 735.1-B-1 - 5.1.4.1 General
     pub fn encrypted_string(&self) -> &'a [u8] {
-        &self.buffer[NONCE_LENGTH..]
+        let encrypted_string_start = NONCE_LENGTH;
+        let encrypted_string_end = self.buffer.len();
+
+        &self.buffer[encrypted_string_start..encrypted_string_end]
     }
 
     /// CCSDS 735.1-B-1 - 5.1.4.1 General
@@ -62,6 +73,7 @@ impl<'a> DigitalSignature<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::NONCE_LENGTH;
     use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::SupplementaryDataError;
     use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::digital_signature::DigitalSignature;
 
@@ -82,5 +94,12 @@ mod test {
         assert_eq!(DigitalSignature::new(&[0x80, 0, 0, 0]).unwrap().validate(), Err(SupplementaryDataError::InvalidCharacter));
         assert_eq!(DigitalSignature::encode(&[0x80, 0, 0, 0], &[], &mut [0u8; 4]), Err(SupplementaryDataError::InvalidCharacter));
         assert_eq!(DigitalSignature::encode(b"abcd", &[1], &mut [0u8; 4]), Err(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [b'a'; NONCE_LENGTH];
+
+        assert_eq!(DigitalSignature::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

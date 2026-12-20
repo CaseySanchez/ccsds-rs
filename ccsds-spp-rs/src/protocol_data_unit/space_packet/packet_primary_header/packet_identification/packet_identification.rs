@@ -9,7 +9,7 @@ pub use crate::protocol_data_unit::space_packet::packet_primary_header::packet_i
 
 /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
 pub struct PacketIdentification<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> PacketIdentification<'a> {
@@ -20,6 +20,11 @@ impl<'a> PacketIdentification<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
@@ -131,5 +136,17 @@ mod test {
                 Err(_) => panic!("invalid packet identification length"),
             }
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0x15, 0xA5];
+
+        let octets = match PacketIdentification::new(&buffer) {
+            Ok(packet_identification) => packet_identification.buffer(),
+            Err(packet_identification_error) => panic!("invalid packet identification: {:?}", packet_identification_error),
+        };
+
+        assert_eq!(octets, &[0x15, 0xA5]);
     }
 }

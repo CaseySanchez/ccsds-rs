@@ -66,7 +66,9 @@ impl StartTransmissionProcedure {
                         Some(transmission_session_index) => transmission_session_index,
                         None => continue,
                     };
+
                     let transmission_session = &mut engine_state.transmission_sessions[transmission_session_index];
+
                     let state = match transmission_session.state.as_mut() {
                         Some(state) => state,
                         None => continue,
@@ -80,6 +82,7 @@ impl StartTransmissionProcedure {
 
                     loop {
                         let final_segment = scope.lower_bound + length == scope.upper_bound;
+
                         let (segment_type_code, segment_checkpoint_serial_number, segment_report_serial_number) = if final_segment {
                             (final_segment_type_code, checkpoint_serial_number, report_serial_number)
                         } else if final_segment_type_code.is_red_data() {
@@ -87,6 +90,7 @@ impl StartTransmissionProcedure {
                         } else {
                             (SegmentTypeCode::GreenData, None, None)
                         };
+
                         let data_start = scope.lower_bound as usize;
                         let data_end = data_start + length as usize;
                         let segment = Segment::new(
@@ -123,6 +127,7 @@ impl StartTransmissionProcedure {
                                 checkpoint_serial_number,
                                 report_serial_number,
                             };
+
                             engine_state.queue[queue_entry_index] = Some(remaining);
                         }
 
@@ -134,14 +139,17 @@ impl StartTransmissionProcedure {
                         Some(transmission_session) => transmission_session,
                         None => continue,
                     };
+
                     let state = match transmission_session.state {
                         Some(state) => state,
                         None => continue,
                     };
+
                     let checkpoint = match transmission_session.checkpoint_index(checkpoint_serial_number).and_then(|checkpoint_index| transmission_session.checkpoints[checkpoint_index]) {
                         Some(checkpoint) => checkpoint,
                         None => continue,
                     };
+
                     let data_start = checkpoint.lower_bound as usize;
                     let data_end = checkpoint.upper_bound as usize;
                     let segment = Segment::new(
@@ -173,10 +181,12 @@ impl StartTransmissionProcedure {
                         Some(reception_session) => reception_session,
                         None => continue,
                     };
+
                     let report_segment = match reception_session.report_segment_index(report_serial_number).and_then(|report_segment_index| reception_session.report_segments[report_segment_index]) {
                         Some(report_segment) => report_segment,
                         None => continue,
                     };
+
                     let segment = Segment::new(
                         SegmentHeader::new(SegmentTypeCode::ReportSegment, session_identifier, Extensions::Decoded(&[])),
                         SegmentContent::ReportSegment(ReportSegment::new(
@@ -227,6 +237,7 @@ impl StartTransmissionProcedure {
                     }
                 },
             };
+
             let (length, segment_type_code, session_identifier, scope, checkpoint_serial_number, report_serial_number): (usize, SegmentTypeCode, SessionIdentifier, Option<Scope>, Option<u64>, Option<u64>) = encoded;
 
             return Ok(Some(DequeuedSegment {

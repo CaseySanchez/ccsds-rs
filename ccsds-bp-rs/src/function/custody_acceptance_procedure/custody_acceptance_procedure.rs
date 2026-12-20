@@ -16,6 +16,7 @@ use crate::protocol_data_unit::administrative_record::CustodySignalReasonCode;
 use crate::protocol_data_unit::administrative_record::StatusReportReasonCode;
 use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
 use crate::protocol_data_unit::endpoint_identifier::EndpointIdentifierError;
+use crate::protocol_data_unit::endpoint_identifier::dictionary::Dictionary;
 use crate::protocol_data_unit::endpoint_identifier::dictionary_mut::DictionaryMut;
 
 /// RFC 5050 - 5.10.1 Custody Acceptance
@@ -83,6 +84,7 @@ impl CustodyAcceptanceProcedure {
         };
 
         let mut node_scheme_specific_part = [0u8; INTERPLANETARY_NETWORK_SCHEME_SPECIFIC_PART_MAXIMUM_LENGTH];
+
         let node_scheme_specific_part_length = match encode_node_scheme_specific_part(management_information_base, &mut node_scheme_specific_part) {
             Ok(node_scheme_specific_part_length) => node_scheme_specific_part_length,
             Err(error) => return Err(error),
@@ -99,17 +101,10 @@ impl CustodyAcceptanceProcedure {
                 Err(error) => return Err(error),
             };
 
-            let dictionary_length = bundle.primary_bundle_block.dictionary.buffer.len();
-
-            if dictionary_buffer.len() < dictionary_length {
-                return Err(ProcedureError::WorkingBufferTooSmall);
-            }
-
-            dictionary_buffer[..dictionary_length].copy_from_slice(bundle.primary_bundle_block.dictionary.buffer);
-
-            let mut dictionary = DictionaryMut::new(dictionary_buffer);
-
-            dictionary.length = dictionary_length;
+            let mut dictionary = match DictionaryMut::from_dictionary(&bundle.primary_bundle_block.dictionary, dictionary_buffer) {
+                Ok(dictionary) => dictionary,
+                Err(_) => return Err(ProcedureError::WorkingBufferTooSmall),
+            };
 
             let custodian = match dictionary.insert(&node_endpoint_identifier(&node_scheme_specific_part[..node_scheme_specific_part_length])) {
                 Ok(custodian) => custodian,
@@ -120,7 +115,7 @@ impl CustodyAcceptanceProcedure {
             let mut primary_bundle_block = bundle.primary_bundle_block;
 
             primary_bundle_block.custodian = custodian;
-            primary_bundle_block.dictionary = dictionary.dictionary();
+            primary_bundle_block.dictionary = Dictionary::new(dictionary.buffer());
 
             let mut bundle_writer = BundleWriter::new(bundle_buffer);
 
@@ -210,6 +205,7 @@ mod test {
             custody_transfer_countdown_interval: None,
             ..TestManagementInformationBase::new(2)
         };
+
         let index = TestBundle::new(SINGLETON | CUSTODY_TRANSFER_REQUESTED, b"data").store(&mut state, BundleState::new(None, 0)).unwrap();
 
         let outcome = CustodyAcceptanceProcedure::new().accept(&management_information_base, &mut state, index, time(5)).unwrap();

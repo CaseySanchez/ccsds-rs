@@ -1,21 +1,11 @@
-pub mod packet_send_request;
-pub mod packet_receive_indication;
-pub mod packet_failure_indication;
+pub mod primitive;
 pub mod packet_service_provider;
-
-use core::convert::Infallible;
+pub mod packet_service_user;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PacketServiceError {
     ChannelNotPermitted,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PacketServiceProviderError<SenderError = Infallible, UserError = Infallible> {
     DataExceedsMaximumTransmissionUnit,
-    UnmanagedServiceAccessPointAddress,
-    SenderError(SenderError),
-    UserError(UserError),
 }
 
 /// CCSDS 851.0-M-1 - 3.1.5 Service Class

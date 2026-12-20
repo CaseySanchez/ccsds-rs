@@ -6,7 +6,7 @@ pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field:
 
 /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
 pub struct SegmentHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> SegmentHeaderMut<'a> {
@@ -17,6 +17,16 @@ impl<'a> SegmentHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 232.0-B-4 - 4.1.3.2.2.2 Sequence Flags
@@ -63,6 +73,7 @@ impl<'a> SegmentHeaderMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::SEGMENT_HEADER_LENGTH;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::segment_header_mut::SegmentHeaderError;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::segment_header_mut::SegmentHeaderMut;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::segment_header_mut::SequenceFlags;
@@ -83,5 +94,22 @@ mod test {
         assert_eq!(segment_header.sequence_flags(), SequenceFlags::LastPortion);
         assert_eq!(segment_header.multiplexer_access_point_identifier(), 0b10_1010);
         assert_eq!(buffer, [0b1010_1010]);
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; SEGMENT_HEADER_LENGTH];
+
+        let mut segment_header = match SegmentHeaderMut::new(&mut buffer) {
+            Ok(segment_header) => segment_header,
+            Err(segment_header_error) => panic!("invalid segment header: {:?}", segment_header_error),
+        };
+
+        assert_eq!(segment_header.buffer(), &[0u8; SEGMENT_HEADER_LENGTH]);
+
+        segment_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(segment_header.buffer(), &[0xFF; SEGMENT_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; SEGMENT_HEADER_LENGTH]);
     }
 }

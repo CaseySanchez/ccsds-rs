@@ -113,5 +113,36 @@ impl LengthOfLength {
             LengthOfLength::FourOctets => 0xFFFF_FFFF,
         }
     }
+}
 
+#[cfg(test)]
+mod test {
+    use crate::protocol_data_unit::encapsulation_packet::packet_header::LengthOfLength;
+
+    #[test]
+    fn converts_length_of_length() {
+        for length_of_length in 0b00..=0b11u8 {
+            assert_eq!(LengthOfLength::try_from(length_of_length).map(u8::from), Ok(length_of_length));
+        }
+
+        assert_eq!(LengthOfLength::try_from(0b100), Err(0b100));
+    }
+
+    #[test]
+    fn determines_packet_header_fields() {
+        let cases = [
+            (LengthOfLength::Absent, 0, 1, false, false, 1),
+            (LengthOfLength::OneOctet, 1, 2, false, false, 0xFF),
+            (LengthOfLength::TwoOctets, 2, 4, true, false, 0xFFFF),
+            (LengthOfLength::FourOctets, 4, 8, true, true, 0xFFFF_FFFF),
+        ];
+
+        for (length_of_length, packet_length_field_length, packet_header_length, user_defined_field_present, ccsds_defined_field_present, packet_length_maximum) in cases {
+            assert_eq!(length_of_length.packet_length_field_length(), packet_length_field_length);
+            assert_eq!(length_of_length.packet_header_length(), packet_header_length);
+            assert_eq!(length_of_length.user_defined_field_present(), user_defined_field_present);
+            assert_eq!(length_of_length.ccsds_defined_field_present(), ccsds_defined_field_present);
+            assert_eq!(length_of_length.packet_length_maximum(), packet_length_maximum);
+        }
+    }
 }

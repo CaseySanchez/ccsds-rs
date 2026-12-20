@@ -28,7 +28,7 @@ impl<'b, RequestIdentifier> WaitQueue<'b, RequestIdentifier> {
         }
     }
 
-    /// Holds a copy of `frame_data_unit`, or returns `false` when the buffer is too small.
+    /// CCSDS 232.1-B-2 - 5.1.4 Wait_Queue
     pub fn add(&mut self, request_identifier: RequestIdentifier, frame_data_unit: &[u8]) -> bool {
         match self.buffer.get_mut(..frame_data_unit.len()) {
             Some(buffer) => buffer.copy_from_slice(frame_data_unit),

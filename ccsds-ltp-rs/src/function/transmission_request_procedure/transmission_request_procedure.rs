@@ -25,16 +25,16 @@ impl TransmissionRequestProcedure {
     }
 
     /// RFC 5326 - 4.1 Transmission Request
-    pub fn request<Mib: ManagementInformationBase, Random: RandomNumberGenerator>(
+    pub fn request<Mib: ManagementInformationBase, Random: RandomNumberGenerator, ClientServiceData: AsRef<[u8]>>(
         &self,
         management_information_base: &Mib,
         random_number_generator: &mut Random,
         engine_state: &mut EngineState<'_, Mib::Address>,
-        transmission_request: &TransmissionRequest<'_>,
+        transmission_request: &TransmissionRequest<ClientServiceData>,
         outbox: &mut IndicationOutbox<'_>,
     ) -> Result<SessionIdentifier, ProcedureError> {
         let local_engine_configuration_information = management_information_base.local_engine_configuration_information();
-        let block_length = transmission_request.client_service_data_to_send.len();
+        let block_length = transmission_request.client_service_data_to_send.as_ref().len();
         let red_part_length = transmission_request.length_of_the_red_part_of_the_data;
 
         if block_length == 0 {
@@ -81,7 +81,7 @@ impl TransmissionRequestProcedure {
         let transmission_session = &mut engine_state.transmission_sessions[transmission_session_index];
 
         transmission_session.close();
-        transmission_session.block[..transmission_request.client_service_data_to_send.len()].copy_from_slice(transmission_request.client_service_data_to_send);
+        transmission_session.block[..transmission_request.client_service_data_to_send.as_ref().len()].copy_from_slice(transmission_request.client_service_data_to_send.as_ref());
         transmission_session.state = Some(TransmissionSessionState {
             session_identifier,
             destination_client_service_identifier: transmission_request.destination_client_service_identifier,

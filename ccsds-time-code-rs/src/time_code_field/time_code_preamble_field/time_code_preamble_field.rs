@@ -8,7 +8,7 @@ pub use crate::time_code_field::time_code_preamble_field::TimeCodePreambleFieldE
 
 /// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
 pub struct TimeCodePreambleField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TimeCodePreambleField<'a> {
@@ -19,6 +19,11 @@ impl<'a> TimeCodePreambleField<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 301.0-B-4 - 3.1.1 Preamble Field (P-Field)
@@ -54,6 +59,7 @@ impl<'a> TimeCodePreambleField<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::time_code_field::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_OCTET_LENGTH;
     use crate::time_code_field::time_code_preamble_field::TimeCodePreambleFieldError;
     use crate::time_code_field::time_code_preamble_field::time_code_preamble_field::TimeCodeIdentification;
     use crate::time_code_field::time_code_preamble_field::time_code_preamble_field::TimeCodePreambleField;
@@ -89,5 +95,17 @@ mod test {
     fn rejects_invalid_length() {
         assert_eq!(TimeCodePreambleField::new(&[]).err(), Some(TimeCodePreambleFieldError::InvalidLength));
         assert_eq!(TimeCodePreambleField::new(&[0, 0]).err(), Some(TimeCodePreambleFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TIME_CODE_PREAMBLE_FIELD_OCTET_LENGTH];
+
+        let octets = match TimeCodePreambleField::new(&buffer) {
+            Ok(time_code_preamble_field) => time_code_preamble_field.buffer(),
+            Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

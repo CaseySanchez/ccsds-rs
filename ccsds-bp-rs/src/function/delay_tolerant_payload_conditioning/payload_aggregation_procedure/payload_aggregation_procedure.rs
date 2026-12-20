@@ -18,11 +18,11 @@ impl PayloadAggregationProcedure {
     }
 
     /// CCSDS 734.2-B-1 - E3.3 Transmission Procedures
-    pub fn aggregate<Elision: ElisionFunction>(
+    pub fn aggregate<Elision: ElisionFunction, ApplicationDataItem: AsRef<[u8]>>(
         &self,
         state: &mut DelayTolerantPayloadConditioningState<'_>,
         transmission_profiles: &[TransmissionProfile<'_>],
-        send_request: &SendRequest<'_>,
+        send_request: &SendRequest<'_, ApplicationDataItem>,
         now: u64,
         elision: &mut Elision,
     ) -> Result<Option<usize>, DelayTolerantPayloadConditioningProcedureError> {
@@ -30,7 +30,9 @@ impl PayloadAggregationProcedure {
             Ok(profile_index) => profile_index,
             Err(error) => return Err(error),
         };
+
         let transmission_profile = transmission_profiles[profile_index];
+
         let payload_aggregator_index = match state.payload_aggregator_index(&send_request.destination_endpoint_identifier, profile_index) {
             Some(payload_aggregator_index) => payload_aggregator_index,
             None => match Self::instantiate(state, &transmission_profile, send_request, profile_index, now) {
@@ -38,10 +40,12 @@ impl PayloadAggregationProcedure {
                 Err(error) => return Err(error),
             },
         };
+
         let topic_registration = state.topic_registration(send_request.topic_identifier);
         let payload_aggregator = &mut state.payload_aggregators[payload_aggregator_index];
         let record_start = payload_aggregator.payload_length;
-        let record_length = match ApplicationDataItemRecords::encode(send_request.topic_identifier, send_request.application_data_item, &mut payload_aggregator.payload_buffer[record_start..]) {
+
+        let record_length = match ApplicationDataItemRecords::encode(send_request.topic_identifier, send_request.application_data_item.as_ref(), &mut payload_aggregator.payload_buffer[record_start..]) {
             Some(record_length) => record_length,
             None => return Err(DelayTolerantPayloadConditioningProcedureError::PayloadBufferFull),
         };
@@ -68,10 +72,10 @@ impl PayloadAggregationProcedure {
     }
 
     /// CCSDS 734.2-B-1 - E3.3.2 Payload Aggregator Instantiation
-    fn instantiate(
+    fn instantiate<ApplicationDataItem>(
         state: &mut DelayTolerantPayloadConditioningState<'_>,
         transmission_profile: &TransmissionProfile<'_>,
-        send_request: &SendRequest<'_>,
+        send_request: &SendRequest<'_, ApplicationDataItem>,
         profile_index: usize,
         now: u64,
     ) -> Result<usize, DelayTolerantPayloadConditioningProcedureError> {
@@ -79,7 +83,9 @@ impl PayloadAggregationProcedure {
             Some(payload_aggregator_index) => payload_aggregator_index,
             None => return Err(DelayTolerantPayloadConditioningProcedureError::PayloadAggregatorPoolFull),
         };
+
         let payload_aggregator = &mut state.payload_aggregators[payload_aggregator_index];
+
         let destination_endpoint_identifier_length = match send_request.destination_endpoint_identifier.encode(payload_aggregator.destination_endpoint_identifier_buffer) {
             Ok(length) => length,
             Err(_) => return Err(DelayTolerantPayloadConditioningProcedureError::EndpointIdentifierBufferTooSmall),

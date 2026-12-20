@@ -6,7 +6,7 @@ use crate::protocol_data_unit::frame_security_report::FRAME_SECURITY_REPORT_VERS
 
 /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
 pub struct FrameSecurityReportMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> FrameSecurityReportMut<'a> {
@@ -17,6 +17,16 @@ impl<'a> FrameSecurityReportMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
@@ -163,6 +173,7 @@ impl<'a> FrameSecurityReportMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::frame_security_report::FRAME_SECURITY_REPORT_LENGTH;
     use crate::protocol_data_unit::frame_security_report::FrameSecurityReportError;
     use crate::protocol_data_unit::frame_security_report::frame_security_report_mut::FrameSecurityReportMut;
 
@@ -210,5 +221,22 @@ mod test {
         }
 
         assert_eq!(FrameSecurityReportMut::new(&mut [0u8; 3]).err(), Some(FrameSecurityReportError::InvalidLength));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; FRAME_SECURITY_REPORT_LENGTH];
+
+        let mut frame_security_report = match FrameSecurityReportMut::new(&mut buffer) {
+            Ok(frame_security_report) => frame_security_report,
+            Err(frame_security_report_error) => panic!("invalid frame security report: {:?}", frame_security_report_error),
+        };
+
+        assert_eq!(frame_security_report.buffer(), &[0u8; FRAME_SECURITY_REPORT_LENGTH]);
+
+        frame_security_report.buffer_mut().fill(0xFF);
+
+        assert_eq!(frame_security_report.buffer(), &[0xFF; FRAME_SECURITY_REPORT_LENGTH]);
+        assert_eq!(buffer, [0xFF; FRAME_SECURITY_REPORT_LENGTH]);
     }
 }

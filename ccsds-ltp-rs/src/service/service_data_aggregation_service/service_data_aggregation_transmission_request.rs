@@ -3,14 +3,14 @@ use crate::service::service_data_aggregation_service::ServiceDataAggregationServ
 
 /// CCSDS 734.1-B-1 - 7.2.2 Service Interface
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ServiceDataAggregationTransmissionRequest<'a> {
-    pub transmission_request: TransmissionRequest<'a>,
+pub struct ServiceDataAggregationTransmissionRequest<ClientServiceData> {
+    pub transmission_request: TransmissionRequest<ClientServiceData>,
 }
 
-impl<'a> ServiceDataAggregationTransmissionRequest<'a> {
+impl<ClientServiceData: AsRef<[u8]>> ServiceDataAggregationTransmissionRequest<ClientServiceData> {
     /// CCSDS 734.1-B-1 - 7.2.2 Service Interface
-    pub fn new(transmission_request: TransmissionRequest<'a>) -> Result<Self, ServiceDataAggregationServiceError> {
-        if transmission_request.length_of_the_red_part_of_the_data != transmission_request.client_service_data_to_send.len() {
+    pub fn new(transmission_request: TransmissionRequest<ClientServiceData>) -> Result<Self, ServiceDataAggregationServiceError> {
+        if transmission_request.length_of_the_red_part_of_the_data != transmission_request.client_service_data_to_send.as_ref().len() {
             return Err(ServiceDataAggregationServiceError::InvalidLengthOfTheRedPartOfTheData);
         }
 

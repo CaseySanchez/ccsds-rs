@@ -10,7 +10,7 @@ pub use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_
 
 /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
 pub struct TruncatedTransferFramePrimaryHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TruncatedTransferFramePrimaryHeaderMut<'a> {
@@ -21,6 +21,16 @@ impl<'a> TruncatedTransferFramePrimaryHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
@@ -164,14 +174,16 @@ impl<'a> TruncatedTransferFramePrimaryHeaderMut<'a> {
 
 #[cfg(test)]
 mod test {
-    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::EndOfFramePrimaryHeaderFlag;
-    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::SourceOrDestinationIdentifier;
+    use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_primary_header::TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
     use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_primary_header::TruncatedTransferFramePrimaryHeaderError;
     use crate::protocol_data_unit::truncated_transfer_frame::truncated_transfer_frame_primary_header::truncated_transfer_frame_primary_header_mut::TruncatedTransferFramePrimaryHeaderMut;
+    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::EndOfFramePrimaryHeaderFlag;
+    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::SourceOrDestinationIdentifier;
 
     #[test]
     fn encodes_fields() {
         let mut buffer = [0u8; 4];
+
         let mut truncated_transfer_frame_primary_header = match TruncatedTransferFramePrimaryHeaderMut::new(&mut buffer) {
             Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header,
             Err(error) => panic!("{error:?}"),
@@ -197,6 +209,7 @@ mod test {
     #[test]
     fn rejects_invalid_values() {
         let mut buffer = [0u8; 4];
+
         let mut truncated_transfer_frame_primary_header = match TruncatedTransferFramePrimaryHeaderMut::new(&mut buffer) {
             Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header,
             Err(error) => panic!("{error:?}"),
@@ -206,5 +219,22 @@ mod test {
         assert_eq!(truncated_transfer_frame_primary_header.set_virtual_channel_identifier(64), Err(TruncatedTransferFramePrimaryHeaderError::InvalidVirtualChannelIdentifier));
         assert_eq!(truncated_transfer_frame_primary_header.set_multiplexer_access_point_identifier(16), Err(TruncatedTransferFramePrimaryHeaderError::InvalidMultiplexerAccessPointIdentifier));
         assert!(matches!(TruncatedTransferFramePrimaryHeaderMut::new(&mut [0u8; 5]), Err(TruncatedTransferFramePrimaryHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let mut truncated_transfer_frame_primary_header = match TruncatedTransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header,
+            Err(truncated_transfer_frame_primary_header_error) => panic!("invalid truncated transfer frame primary header: {:?}", truncated_transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(truncated_transfer_frame_primary_header.buffer(), &[0u8; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+
+        truncated_transfer_frame_primary_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(truncated_transfer_frame_primary_header.buffer(), &[0xFF; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
     }
 }

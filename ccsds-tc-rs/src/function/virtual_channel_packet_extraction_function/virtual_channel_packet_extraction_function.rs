@@ -10,7 +10,6 @@ use crate::service::GlobalVirtualChannelIdentifier;
 use crate::service::PacketQualityIndicator;
 use crate::service::ServiceType;
 use crate::service::virtual_channel_packet_service::virtual_channel_packet_indication::VirtualChannelPacketIndication;
-use crate::service_data_unit::packet::packet::Packet;
 
 pub use crate::function::virtual_channel_packet_extraction_function::VirtualChannelPacketExtractionFunctionError;
 
@@ -37,41 +36,21 @@ impl<'c, Length: PacketLengthField> VirtualChannelPacketExtractionFunction<'c, L
     }
 
     /// CCSDS 232.0-B-4 - 4.4.4 VC Packet Extraction Function
-    pub fn extract<'a>(&'a self, frame_data_unit_indication: &FrameDataUnitIndication<'a>) -> Result<VirtualChannelPackets<'a, Length>, VirtualChannelPacketExtractionFunctionError> {
+    pub fn extract<'a>(&self, frame_data_unit_indication: &FrameDataUnitIndication<'a>) -> Result<VirtualChannelPackets<'a>, VirtualChannelPacketExtractionFunctionError> {
         if !self.virtual_channel.matches(&frame_data_unit_indication.global_virtual_channel_identifier) {
             return Err(VirtualChannelPacketExtractionFunctionError::UnmanagedServiceAccessPoint);
         }
 
         Ok(VirtualChannelPackets {
-            packets: Packets::new(frame_data_unit_indication.user_data, self.blocking, &self.packet_length_field),
-            packet_transfer: &self.packet_transfer,
-            packet_length_field: &self.packet_length_field,
+            packets: Packets::new(frame_data_unit_indication.user_data, self.blocking),
             global_virtual_channel_identifier: frame_data_unit_indication.global_virtual_channel_identifier,
             service_type: frame_data_unit_indication.service_type,
         })
     }
-}
-
-/// CCSDS 232.0-B-4 - 4.4.4 VC Packet Extraction Function
-pub struct VirtualChannelPackets<'a, Length> {
-    packets: Packets<'a, 'a, Length>,
-    packet_transfer: &'a PacketTransferManagedParameters<'a>,
-    packet_length_field: &'a Length,
-    global_virtual_channel_identifier: GlobalVirtualChannelIdentifier,
-    service_type: ServiceType,
-}
-
-impl<'a, Length: PacketLengthField> Iterator for VirtualChannelPackets<'a, Length> {
-    type Item = VirtualChannelPacketIndication<'a>;
 
     /// CCSDS 232.0-B-4 - 3.4.3.4 VCP.indication
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let (packet, complete) = match self.packets.next() {
-                Some(packet) => packet,
-                None => return None,
-            };
-
+    pub fn poll<'a>(&self, virtual_channel_packets: &mut VirtualChannelPackets<'a>) -> Option<VirtualChannelPacketIndication<&'a [u8]>> {
+        while let Some((packet, complete)) = virtual_channel_packets.packets.extract(&self.packet_length_field) {
             if !complete && !self.packet_transfer.incomplete_packets_required {
                 continue;
             }
@@ -88,15 +67,24 @@ impl<'a, Length: PacketLengthField> Iterator for VirtualChannelPackets<'a, Lengt
             };
 
             return Some(VirtualChannelPacketIndication {
-                packet: Packet::new(packet),
-                global_virtual_channel_identifier: self.global_virtual_channel_identifier,
+                packet,
+                global_virtual_channel_identifier: virtual_channel_packets.global_virtual_channel_identifier,
                 packet_version_number,
-                service_type: Some(self.service_type),
+                service_type: Some(virtual_channel_packets.service_type),
                 packet_quality_indicator,
                 verification_status_code: None,
             });
         }
+
+        None
     }
+}
+
+/// CCSDS 232.0-B-4 - 4.4.4 VC Packet Extraction Function
+pub struct VirtualChannelPackets<'a> {
+    packets: Packets<'a>,
+    global_virtual_channel_identifier: GlobalVirtualChannelIdentifier,
+    service_type: ServiceType,
 }
 
 #[cfg(test)]
@@ -164,9 +152,9 @@ mod test {
             Err(error) => panic!("{:?}", error),
         };
 
-        match packets.next() {
+        match function.poll(&mut packets) {
             Some(indication) => {
-                assert_eq!(indication.packet.buffer, &first);
+                assert_eq!(indication.packet, &first);
                 assert_eq!(indication.global_virtual_channel_identifier, global_virtual_channel_identifier(0x2A, 2));
                 assert_eq!(indication.packet_version_number, 0);
                 assert_eq!(indication.service_type, Some(ServiceType::Expedited));
@@ -175,12 +163,12 @@ mod test {
             None => panic!("missing packet"),
         }
 
-        match packets.next() {
-            Some(indication) => assert_eq!(indication.packet.buffer, &third),
+        match function.poll(&mut packets) {
+            Some(indication) => assert_eq!(indication.packet, &third),
             None => panic!("missing packet"),
         }
 
-        assert!(packets.next().is_none());
+        assert!(function.poll(&mut packets).is_none());
     }
 
     #[test]
@@ -197,12 +185,12 @@ mod test {
             Err(error) => panic!("{:?}", error),
         };
 
-        match packets.next() {
+        match function.poll(&mut packets) {
             Some(indication) => assert_eq!(indication.packet_quality_indicator, Some(PacketQualityIndicator::Partial)),
             None => panic!("missing packet"),
         }
 
-        assert!(packets.next().is_none());
+        assert!(function.poll(&mut packets).is_none());
     }
 
     #[test]

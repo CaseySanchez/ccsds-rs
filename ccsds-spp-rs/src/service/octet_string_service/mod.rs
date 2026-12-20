@@ -4,12 +4,15 @@ pub mod octet_string_indication;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::APPLICATION_PROCESS_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::SecondaryHeaderFlag;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_sequence_control::PACKET_SEQUENCE_COUNT_OR_PACKET_NAME_MAXIMUM;
+use crate::service_data_unit::octet_string::OctetStringError;
+use crate::service_data_unit::octet_string::octet_string::OctetString;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OctetStringServiceError {
     InvalidApplicationProcessIdentifier,
     InvalidPacketSequenceCountOrPacketName,
     MissingPacketSequenceCountOrPacketName,
+    OctetStringError(OctetStringError),
 }
 
 /// CCSDS 133.0-B-2 - 3.4.2.3 Secondary Header Indicator
@@ -57,6 +60,15 @@ pub enum PacketSequenceCountOrPacketName {
 pub(crate) fn validate_application_process_identifier(application_process_identifier: u16) -> Result<(), OctetStringServiceError> {
     if application_process_identifier > APPLICATION_PROCESS_IDENTIFIER_MAXIMUM {
         return Err(OctetStringServiceError::InvalidApplicationProcessIdentifier);
+    }
+
+    Ok(())
+}
+
+/// CCSDS 133.0-B-2 - 3.4.2.1 Octet String
+pub(crate) fn validate_octet_string(octet_string: &[u8]) -> Result<(), OctetStringServiceError> {
+    if let Err(octet_string_error) = OctetString::new(octet_string) {
+        return Err(OctetStringServiceError::OctetStringError(octet_string_error));
     }
 
     Ok(())

@@ -138,17 +138,21 @@ impl Eq for Fills<'_> {}
 
 fn decode_fill(buffer: &[u8], fill_start: usize, previous_right_edge: Option<u64>) -> Result<(Fill, usize), AdministrativeRecordError> {
     let edge_start = fill_start;
+
     let (edge, edge_length) = match SelfDelimitingNumericValue::decode(&buffer[edge_start..]) {
         Ok(decoded) => decoded,
         Err(error) => return Err(AdministrativeRecordError::SelfDelimitingNumericValueError(error)),
     };
+
     let edge_end = edge_start + edge_length;
 
     let length_start = edge_end;
+
     let (length, length_length) = match SelfDelimitingNumericValue::decode(&buffer[length_start..]) {
         Ok(decoded) => decoded,
         Err(error) => return Err(AdministrativeRecordError::SelfDelimitingNumericValueError(error)),
     };
+
     let length_end = length_start + length_length;
 
     let left_edge = match previous_right_edge {

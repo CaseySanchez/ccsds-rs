@@ -203,6 +203,7 @@ impl<'a> Iterator for ApplicationDataItemRecords<'a> {
         }
 
         let application_data_item_start = application_data_item_length_end;
+
         let application_data_item_end = match usize::try_from(application_data_item_length) {
             Ok(length) => application_data_item_start + length,
             Err(_) => return None,

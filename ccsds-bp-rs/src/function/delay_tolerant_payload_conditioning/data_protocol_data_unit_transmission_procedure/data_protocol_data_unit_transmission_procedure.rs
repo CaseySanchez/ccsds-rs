@@ -37,10 +37,12 @@ impl DataProtocolDataUnitTransmissionProcedure {
 
         let payload_aggregator = &state.payload_aggregators[outbound.payload_aggregator_index];
         let transmission_profile = transmission_profiles[payload_aggregator.profile_index];
+
         let destination_endpoint_identifier = match payload_aggregator.destination_endpoint_identifier() {
             Some(destination_endpoint_identifier) => destination_endpoint_identifier,
             None => return Err(DelayTolerantPayloadConditioningProcedureError::UnknownOutboundDataProtocolDataUnit),
         };
+
         let elapsed_lifetime = transmission_profile.nominal_round_trip_time().saturating_mul(outbound.transmission_count);
         let lifetime = transmission_profile.lifetime.saturating_sub(elapsed_lifetime).max(1);
 

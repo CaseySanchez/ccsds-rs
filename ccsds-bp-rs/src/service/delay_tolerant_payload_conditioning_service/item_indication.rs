@@ -2,15 +2,15 @@ use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier::Endpoin
 
 /// CCSDS 734.2-B-1 - E2.1.5.4 Item.indication
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ItemIndication<'a> {
-    pub application_data_item: &'a [u8],
+pub struct ItemIndication<'a, ApplicationDataItem> {
+    pub application_data_item: ApplicationDataItem,
     pub topic_identifier: u64,
     pub source_endpoint_identifier: EndpointIdentifier<'a>,
 }
 
-impl<'a> ItemIndication<'a> {
+impl<'a, ApplicationDataItem: AsRef<[u8]>> ItemIndication<'a, ApplicationDataItem> {
     /// CCSDS 734.2-B-1 - E2.1.5.4 Item.indication
-    pub fn new(application_data_item: &'a [u8], topic_identifier: u64, source_endpoint_identifier: EndpointIdentifier<'a>) -> Self {
+    pub fn new(application_data_item: ApplicationDataItem, topic_identifier: u64, source_endpoint_identifier: EndpointIdentifier<'a>) -> Self {
         Self {
             application_data_item,
             topic_identifier,

@@ -23,6 +23,17 @@ pub mod module_is_dead_indication;
 
 use crate::protocol_data_unit::application_ams_message::application_ams_message_header::SOURCE_CONTINUUM_NUMBER_MAXIMUM;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::RefusalReason;
+use crate::service::asynchronous_message_service::assert_invitation_indication::AssertInvitationIndication;
+use crate::service::asynchronous_message_service::assert_subscription_indication::AssertSubscriptionIndication;
+use crate::service::asynchronous_message_service::cancel_invitation_indication::CancelInvitationIndication;
+use crate::service::asynchronous_message_service::cancel_subscription_indication::CancelSubscriptionIndication;
+use crate::service::asynchronous_message_service::fault_indication::FaultIndication;
+use crate::service::asynchronous_message_service::message_indication::MessageIndication;
+use crate::service::asynchronous_message_service::module_is_dead_indication::ModuleIsDeadIndication;
+use crate::service::asynchronous_message_service::query_indication::QueryIndication;
+use crate::service::asynchronous_message_service::register_indication::RegisterIndication;
+use crate::service::asynchronous_message_service::reply_indication::ReplyIndication;
+use crate::service::asynchronous_message_service::unregister_indication::UnregisterIndication;
 
 /// CCSDS 735.1-B-1 - 3.1.2 Service Primitive Parameters
 pub const CONTINUUM_NUMBER_ALL_CONTINUA: u16 = 0;
@@ -64,6 +75,22 @@ pub enum AsynchronousMessageServiceError {
     InvalidApplicationDataLength,
     ApplicationDataLengthMismatch,
     InvalidDeliverySpecification,
+}
+
+/// CCSDS 735.1-B-1 - 3.1.1 Summary of Primitives
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Indication<'a> {
+    MessageIndication(MessageIndication<&'a [u8]>),
+    QueryIndication(QueryIndication<&'a [u8]>),
+    ReplyIndication(ReplyIndication<&'a [u8]>),
+    FaultIndication(FaultIndication),
+    RegisterIndication(RegisterIndication),
+    UnregisterIndication(UnregisterIndication),
+    AssertInvitationIndication(AssertInvitationIndication),
+    CancelInvitationIndication(CancelInvitationIndication),
+    AssertSubscriptionIndication(AssertSubscriptionIndication),
+    CancelSubscriptionIndication(CancelSubscriptionIndication),
+    ModuleIsDeadIndication(ModuleIsDeadIndication),
 }
 
 /// CCSDS 735.1-B-1 - 3.1.2 Service Primitive Parameters
@@ -137,13 +164,13 @@ pub(crate) fn validate_priority(priority: Option<u8>) -> Result<(), Asynchronous
 }
 
 /// CCSDS 735.1-B-1 - 3.1.2 Service Primitive Parameters
-pub(crate) fn validate_application_data(application_data_length: u16, application_data: Option<&[u8]>) -> Result<(), AsynchronousMessageServiceError> {
+pub(crate) fn validate_application_data<ApplicationData: AsRef<[u8]>>(application_data_length: u16, application_data: Option<&ApplicationData>) -> Result<(), AsynchronousMessageServiceError> {
     if application_data_length > APPLICATION_DATA_LENGTH_MAXIMUM {
         return Err(AsynchronousMessageServiceError::InvalidApplicationDataLength);
     }
 
     let length = match application_data {
-        Some(application_data) => application_data.len(),
+        Some(application_data) => application_data.as_ref().len(),
         None => 0,
     };
 
@@ -189,9 +216,9 @@ mod test {
 
     #[test]
     fn validates_application_data() {
-        assert_eq!(validate_application_data(0, None), Ok(()));
+        assert_eq!(validate_application_data(0, None::<&[u8; 0]>), Ok(()));
         assert_eq!(validate_application_data(65000, Some(&[0u8; 65000])), Ok(()));
         assert_eq!(validate_application_data(65001, Some(&[0u8; 65001])), Err(AsynchronousMessageServiceError::InvalidApplicationDataLength));
-        assert_eq!(validate_application_data(1, None), Err(AsynchronousMessageServiceError::ApplicationDataLengthMismatch));
+        assert_eq!(validate_application_data(1, None::<&[u8; 0]>), Err(AsynchronousMessageServiceError::ApplicationDataLengthMismatch));
     }
 }

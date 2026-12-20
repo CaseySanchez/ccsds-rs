@@ -12,7 +12,7 @@ pub const CONTACT_SUMMARY_START: usize = UNIT_NUMBER_LENGTH + MODULE_NUMBER_LENG
 /// CCSDS 735.1-B-1 - 5.1.5.15 Module Status Structure
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleStatusStructure<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> ModuleStatusStructure<'a> {
@@ -23,6 +23,11 @@ impl<'a> ModuleStatusStructure<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.15 Module Status Structure
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.15 Module Status Structure
@@ -81,26 +86,29 @@ impl<'a> ModuleStatusStructure<'a> {
         let contact_summary_start = CONTACT_SUMMARY_START;
         let contact_summary_end = self.contact_summary_end();
 
-        ContactSummary {
-            buffer: &self.buffer[contact_summary_start..contact_summary_end],
+        match ContactSummary::new(&self.buffer[contact_summary_start..contact_summary_end]) {
+            Ok(contact_summary) => contact_summary,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.15 Module Status Structure
     pub fn declaration_structure(&self) -> DeclarationStructure<'a> {
         let declaration_structure_start = self.contact_summary_end();
+        let declaration_structure_end = self.buffer.len();
 
-        DeclarationStructure {
-            buffer: &self.buffer[declaration_structure_start..],
+        match DeclarationStructure::new(&self.buffer[declaration_structure_start..declaration_structure_end]) {
+            Ok(declaration_structure) => declaration_structure,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.15 Module Status Structure
     pub fn encode(unit_number: u16, module_number: u8, role_number: u8, contact_summary: ContactSummary<'_>, declaration_structure: DeclarationStructure<'_>, buffer: &mut [u8]) -> Result<usize, SupplementaryDataError> {
         let contact_summary_start = CONTACT_SUMMARY_START;
-        let contact_summary_end = contact_summary_start + contact_summary.buffer.len();
+        let contact_summary_end = contact_summary_start + contact_summary.buffer().len();
         let declaration_structure_start = contact_summary_end;
-        let declaration_structure_end = declaration_structure_start + declaration_structure.buffer.len();
+        let declaration_structure_end = declaration_structure_start + declaration_structure.buffer().len();
 
         match buffer.get_mut(..declaration_structure_end) {
             Some(field) => {
@@ -108,8 +116,8 @@ impl<'a> ModuleStatusStructure<'a> {
                 field[1] = unit_number as u8;
                 field[2] = module_number;
                 field[3] = role_number;
-                field[contact_summary_start..contact_summary_end].copy_from_slice(contact_summary.buffer);
-                field[declaration_structure_start..declaration_structure_end].copy_from_slice(declaration_structure.buffer);
+                field[contact_summary_start..contact_summary_end].copy_from_slice(contact_summary.buffer());
+                field[declaration_structure_start..declaration_structure_end].copy_from_slice(declaration_structure.buffer());
             },
             None => return Err(SupplementaryDataError::InvalidLength),
         }
@@ -160,5 +168,12 @@ mod test {
         assert_eq!(ModuleStatusStructure::new(b"\x00\x01\x02\x03m\0\x00\x00\x00\x00").err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(ModuleStatusStructure::new(b"\x00\x01\x02\x03\x80\0\x00\x00\x00\x00\x00").unwrap().validate(), Err(SupplementaryDataError::InvalidCharacter));
         assert_eq!(ModuleStatusStructure::encode(0, 0, 0, ContactSummary::new(b"m\0\x00").unwrap(), DeclarationStructure::new(&[0x00; 4]).unwrap(), &mut [0u8; 10]), Err(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = *b"\x00\x01\x02\x03m\0\x00\x00\x00\x00\x00";
+
+        assert_eq!(ModuleStatusStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

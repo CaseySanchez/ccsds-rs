@@ -139,6 +139,7 @@ fn write_fragment(bundle: &Bundle<'_>, buffer: &mut [u8], payload_start: usize, 
     let primary_bundle_block = bundle.primary_bundle_block;
     let mut fragment_primary_bundle_block = primary_bundle_block;
     let fragment_offset = primary_bundle_block.fragment_offset.unwrap_or(0);
+
     let total_application_data_unit_length = match primary_bundle_block.total_application_data_unit_length {
         Some(total_application_data_unit_length) => total_application_data_unit_length,
         None => match bundle.bundle_payload_block() {

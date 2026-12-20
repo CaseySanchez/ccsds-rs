@@ -1,32 +1,81 @@
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::SEGMENT_HEADER_LENGTH;
+use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::segment_header::SegmentHeader;
 use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::segment_header_mut::SegmentHeaderMut;
 
 pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::FrameDataUnitError;
 
 /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
 pub struct FrameDataUnitMut<'a> {
-    pub segment_header: Option<SegmentHeaderMut<'a>>,
-    pub user_data: &'a mut [u8],
+    buffer: &'a mut [u8],
+    presence_of_segment_header: bool,
 }
 
 impl<'a> FrameDataUnitMut<'a> {
     /// CCSDS 232.0-B-4 - 4.1.3.2.1 General
     pub fn new(buffer: &'a mut [u8], presence_of_segment_header: bool) -> Result<Self, FrameDataUnitError> {
-        if !presence_of_segment_header {
-            return Ok(Self { segment_header: None, user_data: buffer });
+        if presence_of_segment_header && buffer.len() < SEGMENT_HEADER_LENGTH {
+            return Err(FrameDataUnitError::InvalidLength);
         }
 
-        let (segment_header, user_data) = match buffer.split_at_mut_checked(SEGMENT_HEADER_LENGTH) {
-            Some(buffers) => buffers,
-            None => return Err(FrameDataUnitError::InvalidLength),
-        };
+        Ok(Self { buffer, presence_of_segment_header })
+    }
 
-        let segment_header = match SegmentHeaderMut::new(segment_header) {
-            Ok(segment_header) => segment_header,
-            Err(segment_header_error) => return Err(FrameDataUnitError::SegmentHeaderError(segment_header_error)),
-        };
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
 
-        Ok(Self { segment_header: Some(segment_header), user_data })
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
+    pub fn segment_header(&self) -> Option<SegmentHeader<'_>> {
+        if !self.presence_of_segment_header {
+            return None;
+        }
+
+        let segment_header_start = 0usize;
+        let segment_header_end = segment_header_start + SEGMENT_HEADER_LENGTH;
+
+        match SegmentHeader::new(&self.buffer[segment_header_start..segment_header_end]) {
+            Ok(segment_header) => Some(segment_header),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
+    pub fn segment_header_mut(&mut self) -> Option<SegmentHeaderMut<'_>> {
+        if !self.presence_of_segment_header {
+            return None;
+        }
+
+        let segment_header_start = 0usize;
+        let segment_header_end = segment_header_start + SEGMENT_HEADER_LENGTH;
+
+        match SegmentHeaderMut::new(&mut self.buffer[segment_header_start..segment_header_end]) {
+            Ok(segment_header) => Some(segment_header),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn user_data(&self) -> &[u8] {
+        let segment_header_length = if self.presence_of_segment_header { SEGMENT_HEADER_LENGTH } else { 0 };
+        let user_data_start = segment_header_length;
+        let user_data_end = self.buffer.len();
+
+        &self.buffer[user_data_start..user_data_end]
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn user_data_mut(&mut self) -> &mut [u8] {
+        let segment_header_length = if self.presence_of_segment_header { SEGMENT_HEADER_LENGTH } else { 0 };
+        let user_data_start = segment_header_length;
+        let user_data_end = self.buffer.len();
+
+        &mut self.buffer[user_data_start..user_data_end]
     }
 }
 
@@ -40,12 +89,12 @@ mod test {
     fn writes_segment_header_and_user_data() {
         let mut buffer = [0u8; 3];
 
-        let frame_data_unit = match FrameDataUnitMut::new(&mut buffer, true) {
+        let mut frame_data_unit = match FrameDataUnitMut::new(&mut buffer, true) {
             Ok(frame_data_unit) => frame_data_unit,
             Err(_) => panic!("invalid frame data unit"),
         };
 
-        match frame_data_unit.segment_header {
+        match frame_data_unit.segment_header_mut() {
             Some(mut segment_header) => {
                 segment_header.set_sequence_flags(SequenceFlags::FirstPortion);
 
@@ -54,7 +103,7 @@ mod test {
             None => panic!("missing segment header"),
         }
 
-        frame_data_unit.user_data.copy_from_slice(&[0xAB, 0xCD]);
+        frame_data_unit.user_data_mut().copy_from_slice(&[0xAB, 0xCD]);
 
         assert_eq!(buffer, [0b0100_0101, 0xAB, 0xCD]);
     }
@@ -62,5 +111,49 @@ mod test {
     #[test]
     fn rejects_missing_segment_header() {
         assert!(matches!(FrameDataUnitMut::new(&mut [], true), Err(FrameDataUnitError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 3];
+
+        let mut frame_data_unit = match FrameDataUnitMut::new(&mut buffer, true) {
+            Ok(frame_data_unit) => frame_data_unit,
+            Err(frame_data_unit_error) => panic!("invalid frame data unit: {:?}", frame_data_unit_error),
+        };
+
+        assert_eq!(frame_data_unit.buffer(), &[0u8; 3]);
+
+        frame_data_unit.buffer_mut().fill(0xFF);
+
+        assert_eq!(frame_data_unit.buffer(), &[0xFF; 3]);
+        assert_eq!(buffer, [0xFF; 3]);
+    }
+
+    #[test]
+    fn reads_segment_header_and_user_data() {
+        let mut buffer = [0b1100_0011, 0xAB, 0xCD];
+
+        match FrameDataUnitMut::new(&mut buffer, true) {
+            Ok(frame_data_unit) => {
+                assert_eq!(frame_data_unit.segment_header().map(|segment_header| segment_header.multiplexer_access_point_identifier()), Some(3));
+                assert_eq!(frame_data_unit.user_data(), &[0xAB, 0xCD]);
+            },
+            Err(frame_data_unit_error) => panic!("{frame_data_unit_error:?}"),
+        }
+    }
+
+    #[test]
+    fn omits_absent_segment_header() {
+        let mut buffer = [0xAB, 0xCD];
+
+        match FrameDataUnitMut::new(&mut buffer, false) {
+            Ok(mut frame_data_unit) => {
+                assert!(frame_data_unit.segment_header().is_none());
+                assert!(frame_data_unit.segment_header_mut().is_none());
+                assert_eq!(frame_data_unit.user_data(), &[0xAB, 0xCD]);
+            },
+            Err(frame_data_unit_error) => panic!("{frame_data_unit_error:?}"),
+        }
     }
 }

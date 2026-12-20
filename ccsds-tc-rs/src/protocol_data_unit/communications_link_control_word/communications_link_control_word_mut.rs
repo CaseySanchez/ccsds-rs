@@ -1,18 +1,18 @@
-use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_OPERATION_PROCEDURE_IN_EFFECT_MAXIMUM;
-use crate::protocol_data_unit::communications_link_control_word::FARM_B_COUNTER_MAXIMUM;
-use crate::protocol_data_unit::communications_link_control_word::STATUS_FIELD_MAXIMUM;
-use crate::protocol_data_unit::communications_link_control_word::VIRTUAL_CHANNEL_IDENTIFICATION_MAXIMUM;
 use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH;
 use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_LINK_CONTROL_WORD_VERSION_NUMBER;
+use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_OPERATION_PROCEDURE_IN_EFFECT_MAXIMUM;
 use crate::protocol_data_unit::communications_link_control_word::CONTROL_WORD_TYPE;
+use crate::protocol_data_unit::communications_link_control_word::FARM_B_COUNTER_MAXIMUM;
 use crate::protocol_data_unit::communications_link_control_word::RESERVED_SPARE_1;
 use crate::protocol_data_unit::communications_link_control_word::RESERVED_SPARE_2;
+use crate::protocol_data_unit::communications_link_control_word::STATUS_FIELD_MAXIMUM;
+use crate::protocol_data_unit::communications_link_control_word::VIRTUAL_CHANNEL_IDENTIFICATION_MAXIMUM;
 
 pub use crate::protocol_data_unit::communications_link_control_word::CommunicationsLinkControlWordError;
 
 /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
 pub struct CommunicationsLinkControlWordMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> CommunicationsLinkControlWordMut<'a> {
@@ -23,6 +23,16 @@ impl<'a> CommunicationsLinkControlWordMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
@@ -254,6 +264,7 @@ impl<'a> CommunicationsLinkControlWordMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::communications_link_control_word::COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH;
     use crate::protocol_data_unit::communications_link_control_word::communications_link_control_word_mut::CommunicationsLinkControlWordError;
     use crate::protocol_data_unit::communications_link_control_word::communications_link_control_word_mut::CommunicationsLinkControlWordMut;
 
@@ -310,5 +321,22 @@ mod test {
         assert_eq!(communications_link_control_word.set_communications_operation_procedure_in_effect(4), Err(CommunicationsLinkControlWordError::InvalidCommunicationsOperationProcedureInEffect));
         assert_eq!(communications_link_control_word.set_virtual_channel_identification(64), Err(CommunicationsLinkControlWordError::InvalidVirtualChannelIdentification));
         assert_eq!(communications_link_control_word.set_farm_b_counter(4), Err(CommunicationsLinkControlWordError::InvalidFarmBCounter));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH];
+
+        let mut communications_link_control_word = match CommunicationsLinkControlWordMut::new(&mut buffer) {
+            Ok(communications_link_control_word) => communications_link_control_word,
+            Err(communications_link_control_word_error) => panic!("invalid communications link control word: {:?}", communications_link_control_word_error),
+        };
+
+        assert_eq!(communications_link_control_word.buffer(), &[0u8; COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH]);
+
+        communications_link_control_word.buffer_mut().fill(0xFF);
+
+        assert_eq!(communications_link_control_word.buffer(), &[0xFF; COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH]);
+        assert_eq!(buffer, [0xFF; COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH]);
     }
 }

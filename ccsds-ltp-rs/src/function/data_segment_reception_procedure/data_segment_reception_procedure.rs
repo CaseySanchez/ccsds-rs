@@ -61,6 +61,7 @@ impl DataSegmentReceptionProcedure {
                     Some(reception_session_index) => reception_session_index,
                     None => return Err(ProcedureError::ReceptionSessionPoolFull),
                 };
+
                 let reception_session = &mut engine_state.reception_sessions[reception_session_index];
 
                 reception_session.close();
@@ -109,6 +110,7 @@ impl DataSegmentReceptionProcedure {
         }
 
         let offset = data_segment.offset;
+
         let miscolored = if segment_type_code.is_red_data() {
             state.lowest_green_part_offset.is_some_and(|lowest_green_part_offset| offset > lowest_green_part_offset)
         } else {
@@ -123,6 +125,7 @@ impl DataSegmentReceptionProcedure {
             Some(upper_bound) => upper_bound,
             None => return Ok(DataSegmentReception::Discarded),
         };
+
         let reception_session = &mut engine_state.reception_sessions[reception_session_index];
 
         if segment_type_code.is_green_data() {
@@ -139,6 +142,7 @@ impl DataSegmentReceptionProcedure {
 
         let data_start = offset as usize;
         let data_end = upper_bound as usize;
+
         let stored = match reception_session.block.get_mut(data_start..data_end) {
             Some(block) => {
                 block.copy_from_slice(data_segment.client_service_data);
@@ -179,7 +183,6 @@ mod test {
     use crate::function::data_segment_reception_procedure::data_segment_reception_procedure::DataSegmentReception;
     use crate::function::data_segment_reception_procedure::data_segment_reception_procedure::DataSegmentReceptionProcedure;
     use crate::function::engine_state::QueuedSegment;
-    use crate::function::test::client_service_data;
     use crate::function::test::CLIENT_SERVICE_IDENTIFIER;
     use crate::function::test::INITIAL_SERIAL_NUMBER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
@@ -187,6 +190,7 @@ mod test {
     use crate::function::test::TestManagementInformationBase;
     use crate::function::test::TestRandomNumberGenerator;
     use crate::function::test::UNCONFIGURED_ENGINE_IDENTIFIER;
+    use crate::function::test::client_service_data;
     use crate::function::test::test_engine_state;
     use crate::protocol_data_unit::segment::cancel_segment::ReasonCode;
     use crate::protocol_data_unit::segment::data_segment::data_segment::DataSegment;

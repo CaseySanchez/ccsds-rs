@@ -42,26 +42,20 @@ use ccsds_time_code_rs::ccsds_unsegmented_time_code::time_code_preamble_field::t
 
 use crate::function::management_information_base::CommonManagementInformationBase;
 use crate::function::management_information_base::ModuleManagementInformationBase;
-use crate::function::module_state::NotedAssertion;
+use crate::function::management_information_base::RemoteAmsGatewayManagementInformationBase;
 use crate::function::meta_ams_module_state::meta_ams_module_state::MetaAmsModuleState;
 use crate::function::module_state::ModuleStateError;
 use crate::function::module_state::NUMBER_OF_DELIVERY_VECTORS;
+use crate::function::module_state::NotedAssertion;
 use crate::function::module_state::NotedModule;
-use crate::function::registrar_state::registrar_state::RegistrarState;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::ModuleIdentifier;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::INVITATION_ASSERTION_STRUCTURE_LENGTH;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::MODULE_NUMBER_LENGTH;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::NUMBER_OF_ASSERTION_STRUCTURES_LENGTH;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::NUMBER_OF_MODULE_STATUS_STRUCTURES_LENGTH;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::ROLE_NUMBER_LENGTH;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::UNIT_NUMBER_LENGTH;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::contact_summary::ContactSummary;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::delivery_point_name::DeliveryPointName;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::invitation_assertion_structure_mut::InvitationAssertionStructureMut;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::subscription_assertion_structure_mut::SubscriptionAssertionStructureMut;
-use crate::service::asynchronous_message_service::AsynchronousMessageServiceError;
 use crate::function::module_state::module_state::ModuleState;
+use crate::function::registrar_state::registrar_state::RegistrarState;
+use crate::function::remote_ams_gateway_state::NetworkConfiguration;
+use crate::function::remote_ams_gateway_state::RemoteAmsGatewayStateError;
+use crate::function::remote_ams_gateway_state::SubscriptionSpecification;
+use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::RemoteAmsGatewayState;
+use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::neighbor_bit;
+use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::pseudo_subject_number;
 use crate::protocol_data_unit::application_ams_message::ApplicationAmsMessageError;
 use crate::protocol_data_unit::application_ams_message::CHECKSUM_LENGTH;
 use crate::protocol_data_unit::application_ams_message::application_ams_message_header::APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
@@ -75,11 +69,34 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_da
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::LENGTH_OF_SUPPLEMENTARY_DATA_MAXIMUM;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitHeaderError;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::ModuleIdentifier;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::TIME_TAG_START;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::VERSION_NUMBER_META_AMS;
-use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitHeader;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_mut::MetaAmsProtocolDataUnitMut;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::INVITATION_ASSERTION_STRUCTURE_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::MODULE_NUMBER_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::NUMBER_OF_ASSERTION_STRUCTURES_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::NUMBER_OF_MODULE_STATUS_STRUCTURES_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::ROLE_NUMBER_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH;
 use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::SupplementaryDataError;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::UNIT_NUMBER_LENGTH;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::contact_summary::ContactSummary;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::delivery_point_name::DeliveryPointName;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::invitation_assertion_structure_mut::InvitationAssertionStructureMut;
+use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::subscription_assertion_structure_mut::SubscriptionAssertionStructureMut;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ControlCode;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ENVELOPE_HEADER_LENGTH;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::EnvelopeHeaderError;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::FIRST_RESERVED;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::SECOND_RESERVED;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::VERSION_NUMBER_REMOTE_AMS;
+use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::envelope_header_mut::EnvelopeHeaderMut;
+use crate::service::asynchronous_message_service::AsynchronousMessageServiceError;
+use crate::service::asynchronous_message_service::CONTINUUM_NUMBER_ALL_CONTINUA;
+use crate::service::asynchronous_message_service::FaultExpression;
+use crate::service::asynchronous_message_service::ROLE_NUMBER_ALL_ROLES;
+use crate::service::asynchronous_message_service::SUBJECT_NUMBER_ALL_SUBJECTS;
 use crate::service::asynchronous_message_service::assert_invitation_indication::AssertInvitationIndication;
 use crate::service::asynchronous_message_service::assert_subscription_indication::AssertSubscriptionIndication;
 use crate::service::asynchronous_message_service::cancel_invitation_indication::CancelInvitationIndication;
@@ -88,24 +105,6 @@ use crate::service::asynchronous_message_service::fault_indication::FaultIndicat
 use crate::service::asynchronous_message_service::module_is_dead_indication::ModuleIsDeadIndication;
 use crate::service::asynchronous_message_service::register_indication::RegisterIndication;
 use crate::service::asynchronous_message_service::unregister_indication::UnregisterIndication;
-use crate::service::asynchronous_message_service::CONTINUUM_NUMBER_ALL_CONTINUA;
-use crate::service::asynchronous_message_service::FaultExpression;
-use crate::service::asynchronous_message_service::ROLE_NUMBER_ALL_ROLES;
-use crate::service::asynchronous_message_service::SUBJECT_NUMBER_ALL_SUBJECTS;
-use crate::function::management_information_base::RemoteAmsGatewayManagementInformationBase;
-use crate::function::remote_ams_gateway_state::NetworkConfiguration;
-use crate::function::remote_ams_gateway_state::RemoteAmsGatewayStateError;
-use crate::function::remote_ams_gateway_state::SubscriptionSpecification;
-use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::RemoteAmsGatewayState;
-use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::neighbor_bit;
-use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::pseudo_subject_number;
-use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ControlCode;
-use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::ENVELOPE_HEADER_LENGTH;
-use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::EnvelopeHeaderError;
-use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::FIRST_RESERVED;
-use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::SECOND_RESERVED;
-use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::VERSION_NUMBER_REMOTE_AMS;
-use crate::protocol_data_unit::remote_ams_protocol_data_unit::envelope_header::envelope_header_mut::EnvelopeHeaderMut;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApplicationAmsMessageConstructionError<ManagementInformationBaseError> {
@@ -390,6 +389,16 @@ impl<'o, Address> Outbox<'o, Address> {
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn take_transmission(&mut self) -> Option<Transmission<Address>> {
+        self.transmissions.iter_mut().find_map(|transmission| transmission.take())
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn take_indication(&mut self) -> Option<MetaAmsIndication> {
+        self.indications.iter_mut().find_map(|indication| indication.take())
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
     pub fn indicate<ManagementInformationBaseError>(&mut self, indication: MetaAmsIndication) -> Result<(), MetaAmsProcedureError<ManagementInformationBaseError>> {
         match self.indications.iter_mut().find(|entry| entry.is_none()) {
             Some(entry) => {
@@ -630,10 +639,7 @@ pub fn receive_meta_ams_protocol_data_unit<'a, ManagementInformationBase: Common
         return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error));
     }
 
-    let meta_ams_protocol_data_unit_header = match meta_ams_protocol_data_unit.meta_ams_protocol_data_unit_header() {
-        Ok(meta_ams_protocol_data_unit_header) => meta_ams_protocol_data_unit_header,
-        Err(meta_ams_protocol_data_unit_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error)),
-    };
+    let meta_ams_protocol_data_unit_header = meta_ams_protocol_data_unit.meta_ams_protocol_data_unit_header();
 
     let meta_ams_header = MetaAmsHeader {
         meta_ams_protocol_data_unit_type: meta_ams_protocol_data_unit_header.meta_ams_protocol_data_unit_type(),
@@ -643,18 +649,14 @@ pub fn receive_meta_ams_protocol_data_unit<'a, ManagementInformationBase: Common
         reference: meta_ams_protocol_data_unit_header.reference(),
     };
 
-    let digital_signature_start = match MetaAmsProtocolDataUnitHeader::length(transport_service_data_unit) {
-        Ok(meta_ams_protocol_data_unit_header_length) => meta_ams_protocol_data_unit_header_length,
-        Err(meta_ams_protocol_data_unit_header_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitHeaderError(meta_ams_protocol_data_unit_header_error)),
+    let digital_signature = match meta_ams_protocol_data_unit.digital_signature() {
+        Ok(digital_signature) => digital_signature,
+        Err(meta_ams_protocol_data_unit_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error)),
     };
 
-    let digital_signature_end = digital_signature_start + usize::from(meta_ams_protocol_data_unit_header.length_of_digital_signature());
-    let supplementary_data_start = digital_signature_end;
-    let supplementary_data_end = supplementary_data_start + usize::from(meta_ams_protocol_data_unit_header.length_of_supplementary_data());
-
-    let (digital_signature, supplementary_data) = match (transport_service_data_unit.get(digital_signature_start..digital_signature_end), transport_service_data_unit.get(supplementary_data_start..supplementary_data_end)) {
-        (Some(digital_signature), Some(supplementary_data)) => (digital_signature, supplementary_data),
-        _ => return Err(MetaAmsProcedureError::InvalidLength),
+    let supplementary_data = match meta_ams_protocol_data_unit.supplementary_data() {
+        Ok(supplementary_data) => supplementary_data,
+        Err(meta_ams_protocol_data_unit_error) => return Err(MetaAmsProcedureError::MetaAmsProtocolDataUnitError(meta_ams_protocol_data_unit_error)),
     };
 
     if !management_information_base.is_authentic(meta_ams_header.senders_venture_number, meta_ams_header.senders_unit_number, meta_ams_header.senders_role_number, digital_signature) {
@@ -1141,6 +1143,16 @@ impl<'o, Neighbor> RemoteAmsOutbox<'o, Neighbor> {
     }
 
     /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+    pub fn take_transmission(&mut self) -> Option<Transmission<Neighbor>> {
+        self.transmissions.iter_mut().find_map(|transmission| transmission.take())
+    }
+
+    /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+    pub fn take_request(&mut self) -> Option<RemoteAmsRequest> {
+        self.requests.iter_mut().find_map(|request| request.take())
+    }
+
+    /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
     pub fn request<ManagementInformationBaseError>(&mut self, request: RemoteAmsRequest) -> Result<(), RemoteAmsProcedureError<ManagementInformationBaseError>> {
         match self.requests.iter_mut().find(|entry| entry.is_none()) {
             Some(entry) => {
@@ -1383,47 +1395,36 @@ pub(crate) mod test {
     use core::time::Duration;
 
     use crate::function::Destination;
+    use crate::function::Envelope;
     use crate::function::MessageParameters;
     use crate::function::MetaAmsConfiguration;
     use crate::function::MetaAmsHeader;
     use crate::function::MetaAmsIndication;
     use crate::function::MetaAmsMessage;
     use crate::function::Outbox;
+    use crate::function::RemoteAmsOutbox;
+    use crate::function::RemoteAmsRequest;
     use crate::function::Transmission;
+    use crate::function::applicable_assertion;
+    use crate::function::construct_application_ams_message;
     use crate::function::construct_meta_ams_protocol_data_unit;
     use crate::function::copy_supplementary_data;
+    use crate::function::domain_includes;
+    use crate::function::management_information_base::CommonManagementInformationBase;
+    use crate::function::management_information_base::ConfigurationServerManagementInformationBase;
+    use crate::function::management_information_base::ModuleManagementInformationBase;
+    use crate::function::management_information_base::RegistrarManagementInformationBase;
+    use crate::function::management_information_base::RemoteAmsGatewayManagementInformationBase;
     use crate::function::meta_ams_module_state::RegistrationState;
     use crate::function::meta_ams_module_state::meta_ams_module_state::MetaAmsModuleState;
+    use crate::function::module_state::NotedAssertion;
+    use crate::function::module_state::NotedModule;
     use crate::function::module_state::module_state::ModuleState;
     use crate::function::receive_meta_ams_protocol_data_unit;
     use crate::function::registrar_state::NotedRegistrar;
     use crate::function::registrar_state::RegisteredModule;
     use crate::function::registrar_state::RegistrarStatus;
     use crate::function::registrar_state::registrar_state::RegistrarState;
-    use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
-    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::delivery_point_name::DeliveryPointName;
-    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::delivery_vector::DeliveryVector;
-    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::meta_ams_endpoint_name::MetaAmsEndpointName;
-    use crate::function::applicable_assertion;
-    use crate::function::construct_application_ams_message;
-    use crate::function::domain_includes;
-    use crate::function::management_information_base::CommonManagementInformationBase;
-    use crate::function::management_information_base::ConfigurationServerManagementInformationBase;
-    use crate::function::management_information_base::ModuleManagementInformationBase;
-    use crate::function::management_information_base::RegistrarManagementInformationBase;
-    use crate::function::module_state::NotedAssertion;
-    use crate::function::module_state::NotedModule;
-    use crate::protocol_data_unit::application_ams_message::application_ams_message::ApplicationAmsMessage;
-    use crate::protocol_data_unit::application_ams_message::application_ams_message_header::MessageType;
-    use crate::service::asynchronous_message_service::DeliveryPointSpecification;
-    use crate::service::asynchronous_message_service::Diligence;
-    use crate::service::asynchronous_message_service::Sequence;
-    use crate::service::asynchronous_message_service::ServiceMode;
-    use crate::function::Envelope;
-    use crate::function::RemoteAmsOutbox;
-    use crate::function::RemoteAmsRequest;
-    use crate::function::store_remote_ams_protocol_data_unit;
-    use crate::function::management_information_base::RemoteAmsGatewayManagementInformationBase;
     use crate::function::remote_ams_gateway_state::DestinationModule;
     use crate::function::remote_ams_gateway_state::KnownNeighbor;
     use crate::function::remote_ams_gateway_state::NetworkConfiguration;
@@ -1432,7 +1433,18 @@ pub(crate) mod test {
     use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::RemoteAmsGatewayState;
     use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::declaration_petition_specification;
     use crate::function::remote_ams_gateway_state::remote_ams_gateway_state::neighbor_bit;
+    use crate::function::store_remote_ams_protocol_data_unit;
+    use crate::protocol_data_unit::application_ams_message::application_ams_message::ApplicationAmsMessage;
+    use crate::protocol_data_unit::application_ams_message::application_ams_message_header::MessageType;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::delivery_point_name::DeliveryPointName;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::delivery_vector::DeliveryVector;
+    use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::meta_ams_endpoint_name::MetaAmsEndpointName;
     use crate::protocol_data_unit::remote_ams_protocol_data_unit::remote_ams_protocol_data_unit::RemoteAmsProtocolDataUnit;
+    use crate::service::asynchronous_message_service::DeliveryPointSpecification;
+    use crate::service::asynchronous_message_service::Diligence;
+    use crate::service::asynchronous_message_service::Sequence;
+    use crate::service::asynchronous_message_service::ServiceMode;
 
     pub(crate) const LOCAL_CONTINUUM_NUMBER: u16 = 1;
     pub(crate) const RESTRICTED_SUBJECT_NUMBER: i16 = 99;
@@ -1492,6 +1504,7 @@ pub(crate) mod test {
                 senders_role_number,
                 reference,
             };
+
             let mut buffer = [0u8; 512];
             let length = construct_meta_ams_protocol_data_unit(&TestManagementInformationBase, &TEST_META_AMS_CONFIGURATION, &meta_ams_header, Duration::ZERO, |field| copy_supplementary_data(supplementary_data, field), &mut buffer).unwrap();
 
@@ -1605,7 +1618,9 @@ pub(crate) mod test {
                 return None;
             }
 
-            number = number * 10 + u32::from(octet - b'0');
+            let digit = octet - b'0';
+
+            number = number * 10 + u32::from(digit);
         }
 
         Some(number)
@@ -1701,6 +1716,7 @@ pub(crate) mod test {
                 Some(port) => port,
                 None => transport_service_endpoint_specification,
             };
+
             let host_end = 4;
             let endpoint_name_end = host_end + endpoint_specification.len();
 
@@ -2057,6 +2073,7 @@ pub(crate) mod test {
             subject_number: 5,
             application_data: &[1, 2, 3],
         };
+
         let mut buffer = [0u8; 32];
 
         let length = construct_application_ams_message(&management_information_base, &message_parameters, true, &mut buffer).unwrap();

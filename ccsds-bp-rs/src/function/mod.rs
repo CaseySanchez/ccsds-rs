@@ -24,6 +24,7 @@ use crate::protocol_data_unit::custody_transfer_enhancement_block::BLOCK_TYPE_CO
 use crate::protocol_data_unit::custody_transfer_enhancement_block::custody_transfer_enhancement_block::CustodyTransferEnhancementBlock;
 use crate::protocol_data_unit::endpoint_identifier::EndpointIdentifierError;
 use crate::protocol_data_unit::endpoint_identifier::SCHEME_NAME_IPN;
+use crate::protocol_data_unit::endpoint_identifier::dictionary::Dictionary;
 use crate::protocol_data_unit::endpoint_identifier::dictionary_mut::DictionaryMut;
 use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier::EndpointIdentifier;
 use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier_reference::EndpointIdentifierReference;
@@ -101,7 +102,6 @@ pub enum ProcedureError {
     UnknownBundle,
     UnknownAggregateCustodySignal,
     BundleCannotBeFragmented,
-    UnknownLocalBundleIdentifier,
     RegistrationPoolFull,
     AlreadyRegistered,
     NotRegistered,
@@ -308,7 +308,7 @@ pub(crate) fn encode_new_bundle(new_bundle: &NewBundle<'_>, dictionary_buffer: &
         references[3],
         new_bundle.creation_timestamp,
         new_bundle.lifetime,
-        dictionary.dictionary(),
+        Dictionary::new(dictionary.buffer()),
         new_bundle.fragment.map(|(fragment_offset, _)| fragment_offset),
         new_bundle.fragment.map(|(_, total_application_data_unit_length)| total_application_data_unit_length),
     );
@@ -395,6 +395,7 @@ pub(crate) fn generate_administrative_record<Mib: ManagementInformationBase, Nei
     let creation_timestamp = state.next_creation_timestamp(now);
     let reception_number = state.next_reception_number();
     let mut node_scheme_specific_part = [0u8; INTERPLANETARY_NETWORK_SCHEME_SPECIFIC_PART_MAXIMUM_LENGTH];
+
     let node_scheme_specific_part_length = match encode_node_scheme_specific_part(management_information_base, &mut node_scheme_specific_part) {
         Ok(node_scheme_specific_part_length) => node_scheme_specific_part_length,
         Err(error) => return Err(error),
@@ -410,6 +411,7 @@ pub(crate) fn generate_administrative_record<Mib: ManagementInformationBase, Nei
         };
 
         let primary_bundle_block = subject.primary_bundle_block;
+
         let destination = match administrative_record_request {
             AdministrativeRecordRequest::BundleStatusReport { .. } => primary_bundle_block.report_to_endpoint_identifier(),
             AdministrativeRecordRequest::CustodySignal { .. } => primary_bundle_block.custodian_endpoint_identifier(),
@@ -473,6 +475,7 @@ pub(crate) fn generate_administrative_record<Mib: ManagementInformationBase, Nei
         };
 
         let mut bundle_processing_control_flags = BundleProcessingControlFlags::default();
+
         let priority = match primary_bundle_block.bundle_processing_control_flags.priority() {
             Priority::Reserved(_) => Priority::Normal,
             priority => priority,
@@ -548,6 +551,7 @@ pub(crate) fn encode_aggregate_custody_signal_bundle<Mib: ManagementInformationB
     };
 
     let mut node_scheme_specific_part = [0u8; INTERPLANETARY_NETWORK_SCHEME_SPECIFIC_PART_MAXIMUM_LENGTH];
+
     let node_scheme_specific_part_length = match encode_node_scheme_specific_part(management_information_base, &mut node_scheme_specific_part) {
         Ok(node_scheme_specific_part_length) => node_scheme_specific_part_length,
         Err(error) => return Err(error),
@@ -559,6 +563,7 @@ pub(crate) fn encode_aggregate_custody_signal_bundle<Mib: ManagementInformationB
     };
 
     let aggregate_custody_signal = AggregateCustodySignal::new(status.custody_transfer_succeeded, status.reason_code, Fills::CustodyIdentifiers(pending_aggregate_custody_signal.custody_identifiers()));
+
     let record_length = match AdministrativeRecord::AggregateCustodySignal(aggregate_custody_signal).encode(record_buffer) {
         Ok(record_length) => record_length,
         Err(AdministrativeRecordError::InvalidLength) => return Err(ProcedureError::WorkingBufferTooSmall),
@@ -598,6 +603,7 @@ pub(crate) fn emit_aggregate_custody_signal<Mib: ManagementInformationBase, Neig
 ) -> Result<usize, ProcedureError> {
     let creation_timestamp = state.next_creation_timestamp(now);
     let reception_number = state.next_reception_number();
+
     let pending_aggregate_custody_signal = match state.pending_aggregate_custody_signals.get(pending_index) {
         Some(pending_aggregate_custody_signal) => pending_aggregate_custody_signal,
         None => return Err(ProcedureError::UnknownAggregateCustodySignal),
@@ -652,6 +658,7 @@ pub(crate) fn aggregate_custody_signal<Mib: ManagementInformationBase, Neighbor:
         };
 
         let pending_aggregate_custody_signals = &mut *state.pending_aggregate_custody_signals;
+
         let pending_index = match pending_aggregate_custody_signals.iter().position(|pending| pending.matches(&custodian, custody_transfer_succeeded, reason_code)) {
             Some(pending_index) => pending_index,
             None => match pending_aggregate_custody_signals.iter().position(|pending| pending.status.is_none()) {
@@ -689,6 +696,7 @@ pub(crate) fn aggregate_custody_signal<Mib: ManagementInformationBase, Neighbor:
     pending_aggregate_custody_signal.insert(custody_identifier);
 
     let creation_timestamp = state.peek_creation_timestamp(now);
+
     let bundle_length = match encode_aggregate_custody_signal_bundle(management_information_base, &state.pending_aggregate_custody_signals[pending_index], state.working_buffer, creation_timestamp) {
         Ok(bundle_length) => bundle_length,
         Err(ProcedureError::WorkingBufferTooSmall) => usize::MAX,
@@ -717,6 +725,7 @@ pub(crate) fn aggregate_custody_signal<Mib: ManagementInformationBase, Neighbor:
 
 pub(crate) fn copy_stored_bundle<Neighbor: Copy>(state: &mut BundleProtocolAgentState<'_, Neighbor>, index: usize, bundle_state: BundleState<Neighbor>) -> Result<usize, ProcedureError> {
     let bundle_length = state.stored_bundles[index].length;
+
     let (_, _, bundle_buffer) = match split_working_buffer(state.working_buffer) {
         Ok(buffers) => buffers,
         Err(error) => return Err(error),

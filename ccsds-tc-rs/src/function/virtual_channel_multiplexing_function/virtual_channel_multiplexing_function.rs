@@ -42,7 +42,7 @@ impl<'c> VirtualChannelMultiplexingFunction<'c> {
             return Err(VirtualChannelMultiplexingFunctionError::TcTransferFrameError(tc_transfer_frame_error));
         }
 
-        let global_virtual_channel_identifier = GlobalVirtualChannelIdentifier::from_transfer_frame_primary_header(&tc_transfer_frame.transfer_frame_primary_header);
+        let global_virtual_channel_identifier = GlobalVirtualChannelIdentifier::from_transfer_frame_primary_header(&tc_transfer_frame.transfer_frame_primary_header());
 
         if global_virtual_channel_identifier.master_channel_identifier != self.master_channel_identifier || !self.master_channel.valid_virtual_channel_identifiers.contains(&global_virtual_channel_identifier.virtual_channel_identifier) {
             return Err(VirtualChannelMultiplexingFunctionError::UnmanagedServiceAccessPoint);

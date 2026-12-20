@@ -5,7 +5,7 @@ pub use crate::agency_defined_time_code::time_specification_field::TimeSpecifica
 
 /// CCSDS 301.0-B-4 - 3.6.1 T-Field
 pub struct TimeSpecificationField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TimeSpecificationField<'a> {
@@ -17,10 +17,16 @@ impl<'a> TimeSpecificationField<'a> {
 
         Ok(Self { buffer })
     }
+
+    /// CCSDS 301.0-B-4 - 3.6.1 T-Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::agency_defined_time_code::time_specification_field::TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM;
     use crate::agency_defined_time_code::time_specification_field::TimeSpecificationFieldError;
     use crate::agency_defined_time_code::time_specification_field::time_specification_field::TimeSpecificationField;
 
@@ -34,5 +40,17 @@ mod test {
     fn rejects_invalid_length() {
         assert_eq!(TimeSpecificationField::new(&[]).err(), Some(TimeSpecificationFieldError::InvalidLength));
         assert_eq!(TimeSpecificationField::new(&[0; 17]).err(), Some(TimeSpecificationFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM];
+
+        let octets = match TimeSpecificationField::new(&buffer) {
+            Ok(time_specification_field) => time_specification_field.buffer(),
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

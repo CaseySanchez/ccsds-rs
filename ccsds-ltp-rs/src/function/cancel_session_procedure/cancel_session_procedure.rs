@@ -25,6 +25,7 @@ impl CancelSessionProcedure {
 
 #[cfg(test)]
 mod test {
+    use core::time::Duration;
     use crate::function::Timer;
     use crate::function::cancel_session_procedure::cancel_session_procedure::CancelSessionProcedure;
     use crate::function::engine_state::QueuedSegment;
@@ -35,7 +36,6 @@ mod test {
     use crate::function::test::transmission_session_state;
     use crate::function::transmission_session::Checkpoint;
     use crate::protocol_data_unit::segment::segment_header::SegmentTypeCode;
-    use core::time::Duration;
 
     #[test]
     fn deletes_queued_segments_and_timers() {

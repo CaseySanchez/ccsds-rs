@@ -28,7 +28,7 @@ impl PublishedMessageForwardingProcedure {
     }
 
     /// CCSDS 735.1-B-1 - 4.4.9 Forwarding of Published Messages via RAMS
-    pub fn forward<ManagementInformationBase: RemoteAmsGatewayManagementInformationBase>(&self, management_information_base: &ManagementInformationBase, remote_ams_gateway_state: &RemoteAmsGatewayState<'_, ManagementInformationBase::Neighbor>, message_indication: &MessageIndication<'_>, outbox: &mut RemoteAmsOutbox<'_, ManagementInformationBase::Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBase::Error>> {
+    pub fn forward<ManagementInformationBase: RemoteAmsGatewayManagementInformationBase, ApplicationData: AsRef<[u8]>>(&self, management_information_base: &ManagementInformationBase, remote_ams_gateway_state: &RemoteAmsGatewayState<'_, ManagementInformationBase::Neighbor>, message_indication: &MessageIndication<ApplicationData>, outbox: &mut RemoteAmsOutbox<'_, ManagementInformationBase::Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBase::Error>> {
         let source_role_number = match remote_ams_gateway_state.role_number(message_indication.unit_number_of_source, message_indication.module_number_of_source) {
             Some(source_role_number) => source_role_number,
             None => return Ok(()),
@@ -48,8 +48,8 @@ impl PublishedMessageForwardingProcedure {
 
         let context_number = message_indication.context.unwrap_or_default();
 
-        let application_data = match message_indication.application_data {
-            Some(application_data) => application_data,
+        let application_data = match &message_indication.application_data {
+            Some(application_data) => application_data.as_ref(),
             None => &[],
         };
 

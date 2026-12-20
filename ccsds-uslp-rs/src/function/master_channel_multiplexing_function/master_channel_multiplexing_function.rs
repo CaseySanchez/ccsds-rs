@@ -189,10 +189,12 @@ mod test {
     fn multiplexes_transfer_frames() {
         let mut buffer = [0u8; 24];
         let master_channels = [master_channel(TransferFrameType::FixedLength, false)];
+
         let mut master_channel_multiplexing_function = match MasterChannelMultiplexingFunction::new(physical_channel(TransferFrameType::FixedLength, 24, false), &master_channels, Some(master_channel_identifier(SPACECRAFT_IDENTIFIER)), &mut buffer) {
             Ok(master_channel_multiplexing_function) => master_channel_multiplexing_function,
             Err(master_channel_multiplexing_function_error) => panic!("invalid master channel multiplexing function: {:?}", master_channel_multiplexing_function_error),
         };
+
         let mut transfer_frame = [0u8; 24];
 
         transfer_frame[..4].copy_from_slice(&[0xC1, 0x23, 0x40, 0x20]);
@@ -211,6 +213,7 @@ mod test {
     fn creates_only_idle_data_transfer_frames() {
         let mut buffer = [0u8; 24];
         let master_channels = [master_channel(TransferFrameType::FixedLength, false)];
+
         let mut master_channel_multiplexing_function = match MasterChannelMultiplexingFunction::new(physical_channel(TransferFrameType::FixedLength, 24, false), &master_channels, Some(master_channel_identifier(SPACECRAFT_IDENTIFIER)), &mut buffer) {
             Ok(master_channel_multiplexing_function) => master_channel_multiplexing_function,
             Err(master_channel_multiplexing_function_error) => panic!("invalid master channel multiplexing function: {:?}", master_channel_multiplexing_function_error),
@@ -223,6 +226,7 @@ mod test {
     fn creates_only_idle_data_transfer_frames_with_operational_control_fields() {
         let mut buffer = [0u8; 24];
         let master_channels = [master_channel(TransferFrameType::FixedLength, true)];
+
         let mut master_channel_multiplexing_function = match MasterChannelMultiplexingFunction::new(physical_channel(TransferFrameType::FixedLength, 24, false), &master_channels, Some(master_channel_identifier(SPACECRAFT_IDENTIFIER)), &mut buffer) {
             Ok(master_channel_multiplexing_function) => master_channel_multiplexing_function,
             Err(master_channel_multiplexing_function_error) => panic!("invalid master channel multiplexing function: {:?}", master_channel_multiplexing_function_error),
@@ -234,10 +238,12 @@ mod test {
     #[test]
     fn creates_nothing_on_variable_length_physical_channels() {
         let master_channels = [master_channel(TransferFrameType::VariableLength, false)];
+
         let mut master_channel_multiplexing_function = match MasterChannelMultiplexingFunction::new(physical_channel(TransferFrameType::VariableLength, 24, false), &master_channels, None, &mut []) {
             Ok(master_channel_multiplexing_function) => master_channel_multiplexing_function,
             Err(master_channel_multiplexing_function_error) => panic!("invalid master channel multiplexing function: {:?}", master_channel_multiplexing_function_error),
         };
+
         let transfer_frame = [0xC1, 0x23, 0x40, 0x20, 0x00, 0x09, 0x80, 0xE5, 0x01, 0x00];
 
         assert_eq!(master_channel_multiplexing_function.multiplex(None), Ok(None));

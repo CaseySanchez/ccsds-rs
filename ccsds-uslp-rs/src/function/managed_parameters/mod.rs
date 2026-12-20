@@ -364,8 +364,9 @@ impl<'c> VirtualChannelManagedParameters<'c> {
                     }
 
                     let duplicate_start = index + 1;
+                    let duplicate_end = multiplexer_access_point_channels.len();
 
-                    if multiplexer_access_point_channels[duplicate_start..].iter().any(|other| other.multiplexer_access_point_identifier == multiplexer_access_point_channel.multiplexer_access_point_identifier) {
+                    if multiplexer_access_point_channels[duplicate_start..duplicate_end].iter().any(|other| other.multiplexer_access_point_identifier == multiplexer_access_point_channel.multiplexer_access_point_identifier) {
                         return Err(ManagedParametersError::InvalidMultiplexerAccessPointIdentifier);
                     }
                 }

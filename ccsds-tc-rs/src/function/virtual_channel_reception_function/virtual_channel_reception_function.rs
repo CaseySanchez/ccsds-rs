@@ -103,31 +103,31 @@ where
                 return Err(VirtualChannelReceptionFunctionError::TcTransferFrameError(tc_transfer_frame_error));
             }
 
-            if GlobalVirtualChannelIdentifier::from_transfer_frame_primary_header(&tc_transfer_frame.transfer_frame_primary_header) != global_virtual_channel_identifier {
+            if GlobalVirtualChannelIdentifier::from_transfer_frame_primary_header(&tc_transfer_frame.transfer_frame_primary_header()) != global_virtual_channel_identifier {
                 return Err(VirtualChannelReceptionFunctionError::UnmanagedVirtualChannel);
             }
 
-            let transfer_frame_type = match tc_transfer_frame.transfer_frame_primary_header.transfer_frame_type() {
+            let transfer_frame_type = match tc_transfer_frame.transfer_frame_primary_header().transfer_frame_type() {
                 Ok(transfer_frame_type) => transfer_frame_type,
                 Err(transfer_frame_primary_header_error) => return Err(VirtualChannelReceptionFunctionError::TcTransferFrameError(TcTransferFrameError::TransferFramePrimaryHeaderError(transfer_frame_primary_header_error))),
             };
 
             let (bypass_flag, control_command_flag, transfer_frame_data_field) = match transfer_frame_type {
-                TransferFrameType::TypeAD => (BypassFlag::TypeA, ControlCommandFlag::TypeD, TransferFrameDataField::FrameDataUnit(tc_transfer_frame.transfer_frame_data_field.buffer)),
-                TransferFrameType::TypeBD => (BypassFlag::TypeB, ControlCommandFlag::TypeD, TransferFrameDataField::FrameDataUnit(tc_transfer_frame.transfer_frame_data_field.buffer)),
-                TransferFrameType::TypeBC => match tc_transfer_frame.transfer_frame_data_field.control_command() {
+                TransferFrameType::TypeAD => (BypassFlag::TypeA, ControlCommandFlag::TypeD, TransferFrameDataField::FrameDataUnit(tc_transfer_frame.transfer_frame_data_field().buffer())),
+                TransferFrameType::TypeBD => (BypassFlag::TypeB, ControlCommandFlag::TypeD, TransferFrameDataField::FrameDataUnit(tc_transfer_frame.transfer_frame_data_field().buffer())),
+                TransferFrameType::TypeBC => match tc_transfer_frame.transfer_frame_data_field().control_command() {
                     Ok(control_command) => (BypassFlag::TypeB, ControlCommandFlag::TypeC, TransferFrameDataField::ControlCommand(ccsds_cop1_rs::service::ControlCommand::from(control_command))),
                     Err(_) => return Ok(None),
                 },
             };
 
-            let valid_frame_arrived_indication = ValidFrameArrivedIndication::new(global_virtual_channel_identifier, bypass_flag, control_command_flag, tc_transfer_frame.transfer_frame_primary_header.frame_sequence_number(), transfer_frame_data_field);
+            let valid_frame_arrived_indication = ValidFrameArrivedIndication::new(global_virtual_channel_identifier, bypass_flag, control_command_flag, tc_transfer_frame.transfer_frame_primary_header().frame_sequence_number(), transfer_frame_data_field);
             let accepted = self.frame_acceptance_and_reporting_mechanism.accept(&valid_frame_arrived_indication, true).is_some();
             let presence_of_segment_header = matches!(self.virtual_channel.presence_of_segment_header, PresenceOfSegmentHeader::Present { .. });
 
             let segment_header = if accepted && presence_of_segment_header && transfer_frame_type != TransferFrameType::TypeBC {
-                match tc_transfer_frame.transfer_frame_data_field.frame_data_unit(true) {
-                    Ok(frame_data_unit) => frame_data_unit.segment_header.map(|segment_header| SegmentHeaderParameters { sequence_flags: segment_header.sequence_flags(), multiplexer_access_point_identifier: segment_header.multiplexer_access_point_identifier() }),
+                match tc_transfer_frame.transfer_frame_data_field().frame_data_unit(true) {
+                    Ok(frame_data_unit) => frame_data_unit.segment_header().map(|segment_header| SegmentHeaderParameters { sequence_flags: segment_header.sequence_flags(), multiplexer_access_point_identifier: segment_header.multiplexer_access_point_identifier() }),
                     Err(transfer_frame_data_field_error) => return Err(VirtualChannelReceptionFunctionError::TransferFrameDataFieldError(transfer_frame_data_field_error)),
                 }
             } else {
@@ -197,7 +197,7 @@ where
         let communications_link_control_word_start = 0usize;
         let communications_link_control_word_end = COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH;
 
-        communications_link_control_word.buffer[communications_link_control_word_start..communications_link_control_word_end].fill(0);
+        communications_link_control_word.buffer_mut()[communications_link_control_word_start..communications_link_control_word_end].fill(0);
 
         if let Err(communications_link_control_word_error) = communications_link_control_word.set_status_field(status_field) {
             return Err(VirtualChannelReceptionFunctionError::CommunicationsLinkControlWordError(communications_link_control_word_error));

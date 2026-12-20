@@ -17,17 +17,21 @@ impl CreationTimestamp {
     /// RFC 5050 - 4.5.1 Primary Bundle Block
     pub fn decode(buffer: &[u8]) -> Result<(Self, usize), SelfDelimitingNumericValueError> {
         let time_start = 0;
+
         let (time, time_length) = match SelfDelimitingNumericValue::decode(&buffer[time_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
+
         let time_end = time_start + time_length;
 
         let sequence_number_start = time_end;
+
         let (sequence_number, sequence_number_length) = match SelfDelimitingNumericValue::decode(&buffer[sequence_number_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
+
         let sequence_number_end = sequence_number_start + sequence_number_length;
 
         Ok((Self::new(time.value, sequence_number.value), sequence_number_end))
@@ -41,6 +45,7 @@ impl CreationTimestamp {
     /// RFC 5050 - 4.5.1 Primary Bundle Block
     pub fn encode(&self, buffer: &mut [u8]) -> Result<usize, SelfDelimitingNumericValueError> {
         let time_start = 0;
+
         let time_end = match SelfDelimitingNumericValue::new(self.time).encode(&mut buffer[time_start..]) {
             Ok(time_length) => time_start + time_length,
             Err(error) => return Err(error),

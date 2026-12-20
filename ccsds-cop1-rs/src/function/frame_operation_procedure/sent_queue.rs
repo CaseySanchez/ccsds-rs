@@ -87,7 +87,7 @@ impl<'q, 'b, RequestIdentifier> SentQueue<'q, 'b, RequestIdentifier> {
         }
     }
 
-    /// Appends an entry and returns its index, or `None` when the queue is full.
+    /// CCSDS 232.1-B-2 - 5.1.7 Sent_Queue
     pub fn push_back(&mut self) -> Option<usize> {
         if self.is_full() {
             return None;
@@ -98,7 +98,7 @@ impl<'q, 'b, RequestIdentifier> SentQueue<'q, 'b, RequestIdentifier> {
         Some(self.length - 1)
     }
 
-    /// Removes the first entry and returns it.
+    /// CCSDS 232.1-B-2 - 5.1.7 Sent_Queue
     pub fn pop_front(&mut self) -> Option<&SentQueueEntry<'b, RequestIdentifier>> {
         let physical_index = match self.physical_index(0) {
             Some(physical_index) => physical_index,

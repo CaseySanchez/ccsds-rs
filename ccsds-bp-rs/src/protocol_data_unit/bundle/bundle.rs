@@ -30,17 +30,21 @@ impl<'a> Bundle<'a> {
     /// RFC 5050 - 4 Bundle Format
     pub fn decode(buffer: &'a [u8]) -> Result<(Self, usize), BundleError> {
         let primary_bundle_block_start = 0;
+
         let (primary_bundle_block, primary_bundle_block_length) = match PrimaryBundleBlock::decode(&buffer[primary_bundle_block_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(BundleError::PrimaryBundleBlockError(error)),
         };
+
         let primary_bundle_block_end = primary_bundle_block_start + primary_bundle_block_length;
 
         let canonical_bundle_blocks_start = primary_bundle_block_end;
+
         let (canonical_bundle_blocks, canonical_bundle_blocks_length) = match CanonicalBundleBlocks::decode(&buffer[canonical_bundle_blocks_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
+
         let canonical_bundle_blocks_end = canonical_bundle_blocks_start + canonical_bundle_blocks_length;
 
         Ok((Self::new(primary_bundle_block, canonical_bundle_blocks), canonical_bundle_blocks_end))
@@ -191,6 +195,7 @@ impl<'a> Bundle<'a> {
         }
 
         let primary_bundle_block_start = 0;
+
         let primary_bundle_block_end = match self.primary_bundle_block.encode(&mut buffer[primary_bundle_block_start..]) {
             Ok(primary_bundle_block_length) => primary_bundle_block_start + primary_bundle_block_length,
             Err(error) => return Err(BundleError::PrimaryBundleBlockError(error)),

@@ -17,7 +17,7 @@ impl QueryProcedure {
     }
 
     /// CCSDS 735.1-B-1 - 4.3.5 Query
-    pub fn query<ManagementInformationBase: ModuleManagementInformationBase, Address>(&self, management_information_base: &ManagementInformationBase, module_state: &ModuleState<'_, Address>, query_request: &QueryRequest<'_>) -> Result<PrivateMessageTransmission, FaultExpression> {
+    pub fn query<ManagementInformationBase: ModuleManagementInformationBase, Address, ApplicationData: AsRef<[u8]>>(&self, management_information_base: &ManagementInformationBase, module_state: &ModuleState<'_, Address>, query_request: &QueryRequest<ApplicationData>) -> Result<PrivateMessageTransmission, FaultExpression> {
         if query_request.context == 0 {
             return Err(FaultExpression::ZeroContext);
         }
@@ -51,19 +51,19 @@ mod test {
         let mut pending_queries = [Some(PendingQuery { context: 8, deadline: None })];
         let module_state = ModuleState::new(0, 1, 3, &mut noted_modules, &mut [], &mut noted_invitations, &mut pending_queries);
 
-        let query_request = QueryRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, None, 0, None, None, 7).unwrap();
+        let query_request = QueryRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, None, 0, None::<&[u8]>, None, 7).unwrap();
 
         assert_eq!(QueryProcedure::new().query(&TestManagementInformationBase, &module_state, &query_request), Ok(PrivateMessageTransmission::Local(Destination { noted_module_index: 0, delivery_vector_number: 1, priority: 4, flow_label: 6 })));
 
-        let query_request = QueryRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, None, 0, None, None, 0).unwrap();
+        let query_request = QueryRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, None, 0, None::<&[u8]>, None, 0).unwrap();
 
         assert_eq!(QueryProcedure::new().query(&TestManagementInformationBase, &module_state, &query_request), Err(FaultExpression::ZeroContext));
 
-        let query_request = QueryRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, None, 0, None, None, 8).unwrap();
+        let query_request = QueryRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 2, 5, None, None, 0, None::<&[u8]>, None, 8).unwrap();
 
         assert_eq!(QueryProcedure::new().query(&TestManagementInformationBase, &module_state, &query_request), Err(FaultExpression::DuplicateContext));
 
-        let query_request = QueryRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 3, 5, None, None, 0, None, None, 9).unwrap();
+        let query_request = QueryRequest::new(LOCAL_CONTINUUM_NUMBER, 0, 3, 5, None, None, 0, None::<&[u8]>, None, 9).unwrap();
 
         assert_eq!(QueryProcedure::new().query(&TestManagementInformationBase, &module_state, &query_request), Err(FaultExpression::NoInvitation));
     }

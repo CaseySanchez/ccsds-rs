@@ -6,13 +6,18 @@ use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier_referenc
 /// RFC 5050 - 4.5.1 Primary Bundle Block
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dictionary<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> Dictionary<'a> {
     /// RFC 5050 - 4.5.1 Primary Bundle Block
     pub fn new(buffer: &'a [u8]) -> Self {
         Self { buffer }
+    }
+
+    /// RFC 5050 - 4.5.1 Primary Bundle Block
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// RFC 5050 - 4.4 Endpoint IDs
@@ -75,5 +80,13 @@ mod test {
     #[test]
     fn rejects_an_unterminated_string() {
         assert_eq!(Dictionary::new(b"ipn\x009.37").string(4), Err(EndpointIdentifierError::InvalidOffset));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = *b"ipn\x009.37\x00";
+        let octets = Dictionary::new(&buffer).buffer();
+
+        assert_eq!(octets, &buffer);
     }
 }

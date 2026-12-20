@@ -82,8 +82,9 @@ where
         }
 
         let extended_procedures_protocol_data_unit_data_field_start = reply.len() - extended_procedures_protocol_data_unit.extended_procedures_protocol_data_unit_data_field().len();
+        let extended_procedures_protocol_data_unit_data_field_end = reply.len();
 
-        Ok(&reply[extended_procedures_protocol_data_unit_data_field_start..])
+        Ok(&reply[extended_procedures_protocol_data_unit_data_field_start..extended_procedures_protocol_data_unit_data_field_end])
     }
 
     /// CCSDS 355.1-B-1 - 5.3.2 Extended Procedures PDU
@@ -326,6 +327,7 @@ where
             new_anti_replay_sequence_number,
             new_initialization_vector,
         };
+
         let managed_parameters = self.managed_parameters;
 
         Self::command(buffer, service_group, u8::from(SecurityAssociationManagementProcedure::RekeySecurityAssociation), |data_field| match rekey_security_association.encode(&managed_parameters, data_field) {
@@ -562,9 +564,9 @@ mod test {
     use crate::service::security_association_management_service::SecurityAssociationState;
     use crate::service::security_association_management_service::read_anti_replay_sequence_number::ReadAntiReplaySequenceNumberReply;
     use crate::service::security_association_management_service::security_association::SecurityAssociation;
+    use crate::service::security_association_management_service::security_association::test::AUTHENTICATED_ENCRYPTION_KEY_IDENTIFIER;
     use crate::service::security_association_management_service::security_association::test::AUTHENTICATION_KEY_IDENTIFIER;
     use crate::service::security_association_management_service::security_association::test::AUTHENTICATION_MASK;
-    use crate::service::security_association_management_service::security_association::test::AUTHENTICATED_ENCRYPTION_KEY_IDENTIFIER;
     use crate::service::security_association_management_service::security_association::test::ENCRYPTION_KEY_IDENTIFIER;
     use crate::service::security_association_management_service::security_association::test::security_association;
     use crate::service::security_association_management_service::security_association_data_base::End;

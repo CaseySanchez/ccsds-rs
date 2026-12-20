@@ -4,7 +4,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field
 
 /// CCSDS 732.0-B-5 - 4.1.4.2 Multiplexing Protocol Data Unit
 pub struct MultiplexingProtocolDataUnitHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> MultiplexingProtocolDataUnitHeaderMut<'a> {
@@ -15,6 +15,16 @@ impl<'a> MultiplexingProtocolDataUnitHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.2 Multiplexing Protocol Data Unit
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.2 Multiplexing Protocol Data Unit
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.2.2 First Header Pointer
@@ -37,6 +47,7 @@ impl<'a> MultiplexingProtocolDataUnitHeaderMut<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::multiplexing_protocol_data_unit::multiplexing_protocol_data_unit_header::FIRST_HEADER_POINTER_ONLY_IDLE_DATA;
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::multiplexing_protocol_data_unit::multiplexing_protocol_data_unit_header::MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::multiplexing_protocol_data_unit::multiplexing_protocol_data_unit_header::MultiplexingProtocolDataUnitHeaderError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::multiplexing_protocol_data_unit::multiplexing_protocol_data_unit_header::multiplexing_protocol_data_unit_header_mut::MultiplexingProtocolDataUnitHeaderMut;
 
@@ -58,5 +69,22 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(MultiplexingProtocolDataUnitHeaderMut::new(&mut [0u8; 3]), Err(MultiplexingProtocolDataUnitHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let mut multiplexing_protocol_data_unit_header = match MultiplexingProtocolDataUnitHeaderMut::new(&mut buffer) {
+            Ok(multiplexing_protocol_data_unit_header) => multiplexing_protocol_data_unit_header,
+            Err(multiplexing_protocol_data_unit_header_error) => panic!("invalid multiplexing protocol data unit header: {:?}", multiplexing_protocol_data_unit_header_error),
+        };
+
+        assert_eq!(multiplexing_protocol_data_unit_header.buffer(), &[0u8; MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+
+        multiplexing_protocol_data_unit_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(multiplexing_protocol_data_unit_header.buffer(), &[0xFF; MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
     }
 }

@@ -98,10 +98,12 @@ mod test {
     #[test]
     fn demultiplexes_transfer_frames() {
         let master_channels = [master_channel(TransferFrameType::VariableLength, false)];
+
         let mut master_channel_demultiplexing_function = match MasterChannelDemultiplexingFunction::new(physical_channel(TransferFrameType::VariableLength, 16, false), &master_channels, &mut []) {
             Ok(master_channel_demultiplexing_function) => master_channel_demultiplexing_function,
             Err(master_channel_demultiplexing_function_error) => panic!("invalid master channel demultiplexing function: {:?}", master_channel_demultiplexing_function_error),
         };
+
         let mut transfer_frame = TRANSFER_FRAME;
 
         assert_eq!(master_channel_demultiplexing_function.demultiplex(&transfer_frame), Ok(Some(MasterChannelDemultiplexingRoute::MasterChannelReception(master_channel_identifier(SPACECRAFT_IDENTIFIER)))));
@@ -116,6 +118,7 @@ mod test {
     fn delivers_frame_loss_flags() {
         let master_channels = [master_channel(TransferFrameType::VariableLength, false)];
         let mut master_channel_frame_service_access_points = [MasterChannelFrameServiceAccessPoint::new(master_channel_identifier(SPACECRAFT_IDENTIFIER))];
+
         let mut master_channel_demultiplexing_function = match MasterChannelDemultiplexingFunction::new(physical_channel(TransferFrameType::VariableLength, 16, false), &master_channels, &mut master_channel_frame_service_access_points) {
             Ok(master_channel_demultiplexing_function) => master_channel_demultiplexing_function,
             Err(master_channel_demultiplexing_function_error) => panic!("invalid master channel demultiplexing function: {:?}", master_channel_demultiplexing_function_error),

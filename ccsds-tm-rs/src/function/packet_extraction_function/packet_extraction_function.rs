@@ -34,7 +34,7 @@ impl<'c, 'b, Length: PacketLengthField> PacketExtractionFunction<'c, 'b, Length>
     }
 
     /// CCSDS 132.0-B-3 - 4.3.2.2 Packet Extraction Function
-    pub fn extract<'f, 'p>(&'f mut self, transfer_frame_data_field_indication: TransferFrameDataFieldIndication<'p>) -> Result<PacketExtraction<'f, 'c, 'b, 'p, Length>, PacketExtractionFunctionError> {
+    pub fn extract<'p>(&self, transfer_frame_data_field_indication: TransferFrameDataFieldIndication<'p>) -> Result<PacketExtraction<'p>, PacketExtractionFunctionError> {
         if transfer_frame_data_field_indication.global_virtual_channel_identifier != self.global_virtual_channel_identifier {
             return Err(PacketExtractionFunctionError::InvalidGlobalVirtualChannelIdentifier);
         }
@@ -57,7 +57,7 @@ impl<'c, 'b, Length: PacketLengthField> PacketExtractionFunction<'c, 'b, Length>
 
         let only_idle_data = transfer_frame_data_field_indication.first_header_pointer == FIRST_HEADER_POINTER_ONLY_IDLE_DATA;
 
-        Ok(PacketExtraction { packet_extraction_function: self, transfer_frame_data_field: transfer_frame_data_field_indication.transfer_frame_data_field, first_header_pointer, only_idle_data, loss_flag: transfer_frame_data_field_indication.loss_flag, offset: 0, continued: false })
+        Ok(PacketExtraction { transfer_frame_data_field: transfer_frame_data_field_indication.transfer_frame_data_field, first_header_pointer, only_idle_data, loss_flag: transfer_frame_data_field_indication.loss_flag, offset: 0, continued: false })
     }
 
     /// CCSDS 132.0-B-3 - 4.3.2.5 Packet Extraction Function
@@ -161,87 +161,97 @@ impl<'c, 'b, Length: PacketLengthField> PacketExtractionFunction<'c, 'b, Length>
             None => false,
         }
     }
-}
 
-/// CCSDS 132.0-B-3 - 4.3.2.2 Packet Extraction Function
-pub struct PacketExtraction<'f, 'c, 'b, 'p, Length> {
-    packet_extraction_function: &'f mut PacketExtractionFunction<'c, 'b, Length>,
-    transfer_frame_data_field: &'p [u8],
-    first_header_pointer: Option<usize>,
-    only_idle_data: bool,
-    loss_flag: bool,
-    offset: usize,
-    continued: bool,
-}
-
-impl<Length: PacketLengthField> PacketExtraction<'_, '_, '_, '_, Length> {
     /// CCSDS 132.0-B-3 - 4.3.2.2 Packet Extraction Function
-    pub fn next_packet(&mut self) -> Option<Result<PacketExtractionOutput<'_>, PacketExtractionFunctionError>> {
-        let transfer_frame_data_field_length = self.transfer_frame_data_field.len();
+    pub fn poll<'a, 'p: 'a>(&'a mut self, packet_extraction: &mut PacketExtraction<'p>) -> Option<Result<PacketExtractionOutput<'a>, PacketExtractionFunctionError>> {
+        match self.next_packet(packet_extraction) {
+            Some(Ok(extracted_packet)) => Some(Ok(self.packet(extracted_packet))),
+            Some(Err(packet_extraction_function_error)) => Some(Err(packet_extraction_function_error)),
+            None => None,
+        }
+    }
 
-        if !self.continued {
-            self.continued = true;
+    /// CCSDS 132.0-B-3 - 4.3.2.5 Packet Extraction Function
+    pub(crate) fn packet<'a>(&'a self, extracted_packet: ExtractedPacket<'a>) -> PacketExtractionOutput<'a> {
+        let packet = match extracted_packet.packet_location {
+            PacketLocation::TransferFrameDataField(packet) => packet,
+            PacketLocation::Buffer { packet_end } => {
+                let packet_start = 0usize;
 
-            let continuation_end = if self.only_idle_data { transfer_frame_data_field_length } else { self.first_header_pointer.unwrap_or(transfer_frame_data_field_length) };
+                &self.buffer[packet_start..packet_end]
+            },
+        };
 
-            self.offset = continuation_end;
+        PacketExtractionOutput { packet, packet_version_number: extracted_packet.packet_version_number, packet_quality_indicator: extracted_packet.packet_quality_indicator }
+    }
 
-            if self.packet_extraction_function.length > 0 {
-                let complete = if self.only_idle_data || self.loss_flag {
+    /// CCSDS 132.0-B-3 - 4.3.2.2 Packet Extraction Function
+    pub(crate) fn next_packet<'p>(&mut self, packet_extraction: &mut PacketExtraction<'p>) -> Option<Result<ExtractedPacket<'p>, PacketExtractionFunctionError>> {
+        let transfer_frame_data_field_length = packet_extraction.transfer_frame_data_field.len();
+
+        if !packet_extraction.continued {
+            packet_extraction.continued = true;
+
+            let continuation_end = if packet_extraction.only_idle_data { transfer_frame_data_field_length } else { packet_extraction.first_header_pointer.unwrap_or(transfer_frame_data_field_length) };
+
+            packet_extraction.offset = continuation_end;
+
+            if self.length > 0 {
+                let complete = if packet_extraction.only_idle_data || packet_extraction.loss_flag {
                     false
                 } else {
                     let continuation_start = 0usize;
 
-                    match self.packet_extraction_function.append(&self.transfer_frame_data_field[continuation_start..continuation_end]) {
+                    match self.append(&packet_extraction.transfer_frame_data_field[continuation_start..continuation_end]) {
                         Ok((_, complete)) => complete,
                         Err(packet_extraction_function_error) => {
-                            self.packet_extraction_function.length = 0;
+                            self.length = 0;
 
                             return Some(Err(packet_extraction_function_error));
                         },
                     }
                 };
 
-                if !complete && self.first_header_pointer.is_none() && !self.only_idle_data && !self.loss_flag {
+                if !complete && packet_extraction.first_header_pointer.is_none() && !packet_extraction.only_idle_data && !packet_extraction.loss_flag {
                     return None;
                 }
 
-                let packet_end = self.packet_extraction_function.length;
+                let packet_end = self.length;
 
-                self.packet_extraction_function.length = 0;
+                self.length = 0;
 
-                if complete || self.packet_extraction_function.packet_transfer.incomplete_packets_required {
+                if complete || self.packet_transfer.incomplete_packets_required {
                     let packet_start = 0usize;
-                    let packet = &self.packet_extraction_function.buffer[packet_start..packet_end];
+                    let packet = &self.buffer[packet_start..packet_end];
 
-                    if !self.packet_extraction_function.idle_packet(packet) {
-                        let packet_version_number = PacketExtractionFunction::<Length>::packet_version_number(packet[packet_start]);
+                    if !self.idle_packet(packet) {
+                        let packet_version_number = Self::packet_version_number(packet[packet_start]);
                         let packet_quality_indicator = if complete { PacketQualityIndicator::Complete } else { PacketQualityIndicator::Partial };
 
-                        return Some(Ok(PacketExtractionOutput { packet: &self.packet_extraction_function.buffer[packet_start..packet_end], packet_version_number, packet_quality_indicator }));
+                        return Some(Ok(ExtractedPacket { packet_location: PacketLocation::Buffer { packet_end }, packet_version_number, packet_quality_indicator }));
                     }
                 }
             }
         }
 
-        while self.offset < transfer_frame_data_field_length {
-            let packet_start = self.offset;
-            let remaining = &self.transfer_frame_data_field[packet_start..transfer_frame_data_field_length];
+        while packet_extraction.offset < transfer_frame_data_field_length {
+            let packet_start = packet_extraction.offset;
+            let remaining = &packet_extraction.transfer_frame_data_field[packet_start..transfer_frame_data_field_length];
 
-            let (required_length, complete) = match self.packet_extraction_function.required_length(remaining) {
+            let (required_length, complete) = match self.required_length(remaining) {
                 Ok(required_length) => required_length,
                 Err(packet_extraction_function_error) => {
-                    self.offset = transfer_frame_data_field_length;
+                    packet_extraction.offset = transfer_frame_data_field_length;
 
                     return Some(Err(packet_extraction_function_error));
                 },
             };
 
             if !complete || required_length > remaining.len() {
-                self.offset = transfer_frame_data_field_length;
+                packet_extraction.offset = transfer_frame_data_field_length;
 
-                if let Err(packet_extraction_function_error) = self.packet_extraction_function.append(remaining) {
-                    self.packet_extraction_function.length = 0;
+                if let Err(packet_extraction_function_error) = self.append(remaining) {
+                    self.length = 0;
 
                     return Some(Err(packet_extraction_function_error));
                 }
@@ -250,19 +260,42 @@ impl<Length: PacketLengthField> PacketExtraction<'_, '_, '_, '_, Length> {
             }
 
             let packet_end = packet_start + required_length;
-            let packet = &self.transfer_frame_data_field[packet_start..packet_end];
+            let packet = &packet_extraction.transfer_frame_data_field[packet_start..packet_end];
 
-            self.offset = packet_end;
+            packet_extraction.offset = packet_end;
 
-            if !self.packet_extraction_function.idle_packet(packet) {
-                let packet_version_number = PacketExtractionFunction::<Length>::packet_version_number(self.transfer_frame_data_field[packet_start]);
+            if !self.idle_packet(packet) {
+                let packet_version_number = Self::packet_version_number(packet_extraction.transfer_frame_data_field[packet_start]);
 
-                return Some(Ok(PacketExtractionOutput { packet, packet_version_number, packet_quality_indicator: PacketQualityIndicator::Complete }));
+                return Some(Ok(ExtractedPacket { packet_location: PacketLocation::TransferFrameDataField(packet), packet_version_number, packet_quality_indicator: PacketQualityIndicator::Complete }));
             }
         }
 
         None
     }
+}
+
+/// CCSDS 132.0-B-3 - 4.3.2.2 Packet Extraction Function
+pub struct PacketExtraction<'p> {
+    transfer_frame_data_field: &'p [u8],
+    first_header_pointer: Option<usize>,
+    only_idle_data: bool,
+    loss_flag: bool,
+    offset: usize,
+    continued: bool,
+}
+
+/// CCSDS 132.0-B-3 - 4.3.2.2 Packet Extraction Function
+enum PacketLocation<'p> {
+    TransferFrameDataField(&'p [u8]),
+    Buffer { packet_end: usize },
+}
+
+/// CCSDS 132.0-B-3 - 4.3.2.5 Packet Extraction Function
+pub(crate) struct ExtractedPacket<'p> {
+    packet_location: PacketLocation<'p>,
+    packet_version_number: u8,
+    packet_quality_indicator: PacketQualityIndicator,
 }
 
 #[cfg(test)]
@@ -298,7 +331,7 @@ mod test {
         TransferFrameDataFieldIndication { global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1), transfer_frame_data_field, first_header_pointer, loss_flag }
     }
 
-    fn extraction<'f, 'b, 'p>(packet_extraction_function: &'f mut PacketExtractionFunction<'static, 'b, SpacePacketAndEncapsulationPacket>, transfer_frame_data_field: &'p [u8], first_header_pointer: u16, loss_flag: bool) -> PacketExtraction<'f, 'static, 'b, 'p, SpacePacketAndEncapsulationPacket> {
+    fn extraction<'p>(packet_extraction_function: &PacketExtractionFunction<'static, '_, SpacePacketAndEncapsulationPacket>, transfer_frame_data_field: &'p [u8], first_header_pointer: u16, loss_flag: bool) -> PacketExtraction<'p> {
         match packet_extraction_function.extract(indication(transfer_frame_data_field, first_header_pointer, loss_flag)) {
             Ok(packet_extraction) => packet_extraction,
             Err(packet_extraction_function_error) => panic!("extract failed: {:?}", packet_extraction_function_error),
@@ -315,7 +348,7 @@ mod test {
 
         assert!(matches!(PacketExtractionFunction::new(global_virtual_channel_identifier(1, 1), packet_transfer(false), SpacePacketAndEncapsulationPacket, &mut buffer[..15]), Err(PacketExtractionFunctionError::InvalidBufferLength)));
 
-        let mut packet_extraction_function = packet_extraction_function(&mut buffer, false);
+        let packet_extraction_function = packet_extraction_function(&mut buffer, false);
 
         assert!(packet_extraction_function.matches(&global_virtual_channel_identifier(1, 1)));
         assert!(!packet_extraction_function.matches(&global_virtual_channel_identifier(1, 0)));
@@ -333,11 +366,11 @@ mod test {
         transfer_frame_data_field[8..15].copy_from_slice(&IDLE_SPACE_PACKET);
         transfer_frame_data_field[15..18].copy_from_slice(&ENCAPSULATION_PACKET);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &transfer_frame_data_field, 0, false);
+        let mut packet_extraction = extraction(&packet_extraction_function, &transfer_frame_data_field, 0, false);
 
-        assert_eq!(packet_extraction.next_packet(), complete(&SPACE_PACKET));
-        assert_eq!(packet_extraction.next_packet(), complete(&ENCAPSULATION_PACKET));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), complete(&SPACE_PACKET));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), complete(&ENCAPSULATION_PACKET));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
     }
 
     #[test]
@@ -352,16 +385,16 @@ mod test {
         second[0..4].copy_from_slice(&SPACE_PACKET[4..8]);
         second[4..12].copy_from_slice(&SPACE_PACKET);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &first, 0, false);
+        let mut packet_extraction = extraction(&packet_extraction_function, &first, 0, false);
 
-        assert_eq!(packet_extraction.next_packet(), complete(&SPACE_PACKET));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), complete(&SPACE_PACKET));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &second, 4, false);
+        let mut packet_extraction = extraction(&packet_extraction_function, &second, 4, false);
 
-        assert_eq!(packet_extraction.next_packet(), complete(&SPACE_PACKET));
-        assert_eq!(packet_extraction.next_packet(), complete(&SPACE_PACKET));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), complete(&SPACE_PACKET));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), complete(&SPACE_PACKET));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
     }
 
     #[test]
@@ -369,13 +402,13 @@ mod test {
         let mut buffer = [0u8; 16];
         let mut packet_extraction_function = packet_extraction_function(&mut buffer, false);
 
-        assert_eq!(extraction(&mut packet_extraction_function, &SPACE_PACKET[0..3], 0, false).next_packet(), None);
-        assert_eq!(extraction(&mut packet_extraction_function, &SPACE_PACKET[3..6], 0x7FF, false).next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut extraction(&packet_extraction_function, &SPACE_PACKET[0..3], 0, false)), None);
+        assert_eq!(packet_extraction_function.poll(&mut extraction(&packet_extraction_function, &SPACE_PACKET[3..6], 0x7FF, false)), None);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &SPACE_PACKET[6..8], 0x7FF, false);
+        let mut packet_extraction = extraction(&packet_extraction_function, &SPACE_PACKET[6..8], 0x7FF, false);
 
-        assert_eq!(packet_extraction.next_packet(), complete(&SPACE_PACKET));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), complete(&SPACE_PACKET));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
     }
 
     #[test]
@@ -383,13 +416,13 @@ mod test {
         let mut buffer = [0u8; 16];
         let mut packet_extraction_function = packet_extraction_function(&mut buffer, true);
 
-        assert_eq!(extraction(&mut packet_extraction_function, &[0x00; 8], 0x7FE, false).next_packet(), None);
-        assert_eq!(extraction(&mut packet_extraction_function, &SPACE_PACKET[0..4], 0, false).next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut extraction(&packet_extraction_function, &[0x00; 8], 0x7FE, false)), None);
+        assert_eq!(packet_extraction_function.poll(&mut extraction(&packet_extraction_function, &SPACE_PACKET[0..4], 0, false)), None);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &[0x00; 8], 0x7FE, false);
+        let mut packet_extraction = extraction(&packet_extraction_function, &[0x00; 8], 0x7FE, false);
 
-        assert_eq!(packet_extraction.next_packet(), Some(Ok(PacketExtractionOutput { packet: &SPACE_PACKET[0..4], packet_version_number: 0, packet_quality_indicator: PacketQualityIndicator::Partial })));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), Some(Ok(PacketExtractionOutput { packet: &SPACE_PACKET[0..4], packet_version_number: 0, packet_quality_indicator: PacketQualityIndicator::Partial })));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
     }
 
     #[test]
@@ -401,12 +434,12 @@ mod test {
         second[0..4].copy_from_slice(&SPACE_PACKET[4..8]);
         second[4..12].copy_from_slice(&SPACE_PACKET);
 
-        assert_eq!(extraction(&mut packet_extraction_function, &SPACE_PACKET[0..4], 0, false).next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut extraction(&packet_extraction_function, &SPACE_PACKET[0..4], 0, false)), None);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &second, 4, true);
+        let mut packet_extraction = extraction(&packet_extraction_function, &second, 4, true);
 
-        assert_eq!(packet_extraction.next_packet(), complete(&SPACE_PACKET));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), complete(&SPACE_PACKET));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
     }
 
     #[test]
@@ -418,13 +451,13 @@ mod test {
         second[0..4].copy_from_slice(&SPACE_PACKET[4..8]);
         second[4..12].copy_from_slice(&SPACE_PACKET);
 
-        assert_eq!(extraction(&mut packet_extraction_function, &SPACE_PACKET[0..4], 0, false).next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut extraction(&packet_extraction_function, &SPACE_PACKET[0..4], 0, false)), None);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &second, 4, true);
+        let mut packet_extraction = extraction(&packet_extraction_function, &second, 4, true);
 
-        assert_eq!(packet_extraction.next_packet(), Some(Ok(PacketExtractionOutput { packet: &SPACE_PACKET[0..4], packet_version_number: 0, packet_quality_indicator: PacketQualityIndicator::Partial })));
-        assert_eq!(packet_extraction.next_packet(), complete(&SPACE_PACKET));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), Some(Ok(PacketExtractionOutput { packet: &SPACE_PACKET[0..4], packet_version_number: 0, packet_quality_indicator: PacketQualityIndicator::Partial })));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), complete(&SPACE_PACKET));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
     }
 
     #[test]
@@ -436,12 +469,12 @@ mod test {
         second[0..2].copy_from_slice(&SPACE_PACKET[4..6]);
         second[2..10].copy_from_slice(&SPACE_PACKET);
 
-        assert_eq!(extraction(&mut packet_extraction_function, &SPACE_PACKET[0..4], 0, false).next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut extraction(&packet_extraction_function, &SPACE_PACKET[0..4], 0, false)), None);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &second, 2, false);
+        let mut packet_extraction = extraction(&packet_extraction_function, &second, 2, false);
 
-        assert_eq!(packet_extraction.next_packet(), complete(&SPACE_PACKET));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), complete(&SPACE_PACKET));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
     }
 
     #[test]
@@ -449,14 +482,14 @@ mod test {
         let mut buffer = [0u8; 16];
         let mut packet_extraction_function = packet_extraction_function(&mut buffer, false);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &[0x20, 0x00, 0x00, 0x00], 0, false);
+        let mut packet_extraction = extraction(&packet_extraction_function, &[0x20, 0x00, 0x00, 0x00], 0, false);
 
-        assert_eq!(packet_extraction.next_packet(), Some(Err(PacketExtractionFunctionError::InvalidPacketVersionNumber)));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), Some(Err(PacketExtractionFunctionError::InvalidPacketVersionNumber)));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
 
-        let mut packet_extraction = extraction(&mut packet_extraction_function, &[0x00, 0x01, 0xC0, 0x00, 0x00, 0x10, 0x00, 0x00], 0, false);
+        let mut packet_extraction = extraction(&packet_extraction_function, &[0x00, 0x01, 0xC0, 0x00, 0x00, 0x10, 0x00, 0x00], 0, false);
 
-        assert_eq!(packet_extraction.next_packet(), Some(Err(PacketExtractionFunctionError::InvalidPacketLength)));
-        assert_eq!(packet_extraction.next_packet(), None);
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), Some(Err(PacketExtractionFunctionError::InvalidPacketLength)));
+        assert_eq!(packet_extraction_function.poll(&mut packet_extraction), None);
     }
 }

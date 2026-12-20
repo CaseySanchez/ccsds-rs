@@ -48,12 +48,8 @@ impl<'c, 'b> BitstreamProcessingFunction<'c, 'b> {
     }
 
     /// CCSDS 732.0-B-5 - 4.2.3.2 Bitstream Processing Function
-    pub fn process<'f, 'p>(&'f mut self, bitstream_data: BitstreamData<'p>) -> Result<BitstreamProcessing<'f, 'c, 'b, 'p>, BitstreamProcessingFunctionError> {
-        if bitstream_data.number_of_bits > bitstream_data.buffer.len() * 8 {
-            return Err(BitstreamProcessingFunctionError::InvalidNumberOfBits);
-        }
-
-        Ok(BitstreamProcessing { bitstream_processing_function: self, bitstream_data, bit_offset: 0 })
+    pub fn process<'f, 'p>(&'f mut self, bitstream_data: BitstreamData<'p>) -> BitstreamProcessing<'f, 'c, 'b, 'p> {
+        BitstreamProcessing { bitstream_processing_function: self, bitstream_data, bit_offset: 0 }
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3.4 B_PDU Bitstream Data Zone
@@ -84,8 +80,9 @@ impl<'c, 'b> BitstreamProcessingFunction<'c, 'b> {
 
         if self.number_of_bits == 0 {
             let bitstream_data_zone_start = BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+            let bitstream_data_zone_end = self.buffer.len();
 
-            for (index, octet) in self.buffer[bitstream_data_zone_start..].iter_mut().enumerate() {
+            for (index, octet) in self.buffer[bitstream_data_zone_start..bitstream_data_zone_end].iter_mut().enumerate() {
                 *octet = self.idle_pattern[index % self.idle_pattern.len()];
             }
         }
@@ -99,10 +96,10 @@ impl<'c, 'b> BitstreamProcessingFunction<'c, 'b> {
                 let bitstream_data_pointer = bitstream_protocol_data_unit_header.set_bitstream_data_pointer(bitstream_data_pointer);
 
                 if reserved_spare.is_err() || bitstream_data_pointer.is_err() {
-                    unreachable!("reserved spare and bitstream data pointer are within their bit widths");
+                    unreachable!();
                 }
             },
-            Err(_) => unreachable!("bitstream protocol data unit length is validated in new"),
+            Err(_) => unreachable!(),
         }
 
         self.buffer
@@ -125,10 +122,10 @@ impl BitstreamProcessing<'_, '_, '_, '_> {
 
         let bitstream_data_zone_bits = bitstream_processing_function.bitstream_data_zone_length() * 8;
 
-        while bitstream_processing_function.number_of_bits < bitstream_data_zone_bits && self.bit_offset < self.bitstream_data.number_of_bits {
+        while bitstream_processing_function.number_of_bits < bitstream_data_zone_bits && self.bit_offset < self.bitstream_data.number_of_bits() {
             let mut bit = 0u8;
 
-            bit |= (self.bitstream_data.buffer[self.bit_offset / 8] >> (7 - self.bit_offset % 8)) & 0b1;
+            bit |= (self.bitstream_data.buffer()[self.bit_offset / 8] >> (7 - self.bit_offset % 8)) & 0b1;
 
             let octet_index = BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH + bitstream_processing_function.number_of_bits / 8;
             let shift = 7 - bitstream_processing_function.number_of_bits % 8;
@@ -164,15 +161,19 @@ mod test {
         }
     }
 
+    fn bitstream_data(buffer: &[u8], number_of_bits: usize) -> BitstreamData<'_> {
+        match BitstreamData::new(buffer, number_of_bits) {
+            Ok(bitstream_data) => bitstream_data,
+            Err(bitstream_data_error) => panic!("invalid bitstream data: {:?}", bitstream_data_error),
+        }
+    }
+
     #[test]
     fn completes_bitstream_protocol_data_unit_with_idle_data() {
         let mut buffer = [0u8; 5];
         let mut bitstream_processing_function = bitstream_processing_function(&mut buffer);
 
-        match bitstream_processing_function.process(BitstreamData { buffer: &[0xAB, 0xC0], number_of_bits: 12 }) {
-            Ok(mut bitstream_processing) => assert!(bitstream_processing.next_bitstream_protocol_data_unit().is_none()),
-            Err(bitstream_processing_function_error) => panic!("process failed: {:?}", bitstream_processing_function_error),
-        }
+        assert!(bitstream_processing_function.process(bitstream_data(&[0xAB, 0xC0], 12)).next_bitstream_protocol_data_unit().is_none());
 
         assert!(!bitstream_processing_function.is_empty());
         assert_eq!(bitstream_processing_function.release(), &[0x00, 0x0B, 0xAB, 0xCA, 0x55]);
@@ -184,13 +185,10 @@ mod test {
         let mut buffer = [0u8; 5];
         let mut bitstream_processing_function = bitstream_processing_function(&mut buffer);
 
-        match bitstream_processing_function.process(BitstreamData { buffer: &[0x12, 0x34, 0x56, 0x78], number_of_bits: 28 }) {
-            Ok(mut bitstream_processing) => {
-                assert_eq!(bitstream_processing.next_bitstream_protocol_data_unit(), Some(&[0x3F, 0xFF, 0x12, 0x34, 0x56][..]));
-                assert!(bitstream_processing.next_bitstream_protocol_data_unit().is_none());
-            },
-            Err(bitstream_processing_function_error) => panic!("process failed: {:?}", bitstream_processing_function_error),
-        }
+        let mut bitstream_processing = bitstream_processing_function.process(bitstream_data(&[0x12, 0x34, 0x56, 0x78], 28));
+
+        assert_eq!(bitstream_processing.next_bitstream_protocol_data_unit(), Some([0x3F, 0xFF, 0x12, 0x34, 0x56].as_slice()));
+        assert!(bitstream_processing.next_bitstream_protocol_data_unit().is_none());
 
         assert_eq!(bitstream_processing_function.release(), &[0x00, 0x03, 0x75, 0xAA, 0x55]);
     }
@@ -205,11 +203,10 @@ mod test {
     }
 
     #[test]
-    fn rejects_invalid_bitstream_data() {
+    fn matches_global_virtual_channel_identifier() {
         let mut buffer = [0u8; 5];
-        let mut bitstream_processing_function = bitstream_processing_function(&mut buffer);
+        let bitstream_processing_function = bitstream_processing_function(&mut buffer);
 
-        assert!(matches!(bitstream_processing_function.process(BitstreamData { buffer: &[0xFF], number_of_bits: 9 }), Err(BitstreamProcessingFunctionError::InvalidNumberOfBits)));
         assert!(bitstream_processing_function.matches(&global_virtual_channel_identifier(1, 2)));
         assert!(!bitstream_processing_function.matches(&global_virtual_channel_identifier(1, 1)));
         assert_eq!(bitstream_processing_function.global_virtual_channel_identifier(), global_virtual_channel_identifier(1, 2));

@@ -5,7 +5,7 @@ use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MIN
 
 /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
 pub struct SecurityTrailer<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> SecurityTrailer<'a> {
@@ -19,6 +19,11 @@ impl<'a> SecurityTrailer<'a> {
     }
 
     /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
+
+    /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
     pub fn message_authentication_code(&self) -> &'a [u8] {
         self.buffer
     }
@@ -26,6 +31,7 @@ impl<'a> SecurityTrailer<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::security_trailer::MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH;
     use crate::protocol_data_unit::security_trailer::SecurityTrailerError;
     use crate::protocol_data_unit::security_trailer::security_trailer::SecurityTrailer;
 
@@ -39,5 +45,17 @@ mod test {
     fn rejects_invalid_lengths() {
         assert_eq!(SecurityTrailer::new(&[0u8; 7]).err(), Some(SecurityTrailerError::InvalidLength));
         assert_eq!(SecurityTrailer::new(&[0u8; 65]).err(), Some(SecurityTrailerError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH];
+
+        let octets = match SecurityTrailer::new(&buffer) {
+            Ok(security_trailer) => security_trailer.buffer(),
+            Err(security_trailer_error) => panic!("invalid security trailer: {:?}", security_trailer_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

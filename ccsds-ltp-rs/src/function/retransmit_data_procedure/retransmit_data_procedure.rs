@@ -32,12 +32,15 @@ impl RetransmitDataProcedure {
         outbox: &mut IndicationOutbox<'_>,
     ) -> Result<Option<usize>, ProcedureError> {
         let local_engine_configuration_information = management_information_base.local_engine_configuration_information();
+
         let transmission_session_index = if session_identifier.session_originator == local_engine_configuration_information.local_engine_identifier {
             engine_state.transmission_session_index(session_identifier.session_number)
         } else {
             None
         };
+
         let state = transmission_session_index.and_then(|transmission_session_index| engine_state.transmission_sessions[transmission_session_index].state);
+
         let (remote_engine_identifier, address) = match state.and_then(|state| management_information_base.remote_engine_configuration_information(state.destination_ltp_engine_identifier)) {
             Some(remote_engine_configuration_information) => (Some(remote_engine_configuration_information.remote_engine_identifier), remote_engine_configuration_information.underlying_communication_protocols_address),
             None => (None, underlying_communication_protocols_address),
@@ -137,6 +140,7 @@ impl RetransmitDataProcedure {
                 Some(missing) => missing,
                 None => break,
             };
+
             let last = missing_index + 1 == missing_count;
             let queued_segment = QueuedSegment::DataSegment {
                 session_number: session_identifier.session_number,
@@ -157,16 +161,17 @@ impl RetransmitDataProcedure {
 
 #[cfg(test)]
 mod test {
+    use core::time::Duration;
     use crate::function::EngineIndication;
     use crate::function::Timer;
     use crate::function::engine_state::QueuedSegment;
     use crate::function::retransmit_data_procedure::retransmit_data_procedure::RetransmitDataProcedure;
     use crate::function::scope_list::Scope;
-    use crate::function::test::client_service_data;
     use crate::function::test::INITIAL_SERIAL_NUMBER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::REMOTE_ENGINE_IDENTIFIER;
     use crate::function::test::TestManagementInformationBase;
+    use crate::function::test::client_service_data;
     use crate::function::test::test_engine_state;
     use crate::function::test::transmission_session_state;
     use crate::function::transmission_session::Checkpoint;
@@ -176,7 +181,6 @@ mod test {
     use crate::protocol_data_unit::segment::report_segment::report_segment::ReportSegment;
     use crate::protocol_data_unit::segment::segment_header::SegmentTypeCode;
     use crate::protocol_data_unit::segment::segment_header::session_identifier::SessionIdentifier;
-    use core::time::Duration;
 
     #[test]
     fn acknowledges_the_report_and_retransmits_missing_data() {

@@ -1,28 +1,42 @@
+use crate::service::ServiceError;
 use crate::service_data_unit::insert_service_data_unit::insert_service_data_unit::InsertServiceDataUnit;
 
 /// CCSDS 732.0-B-5 - 3.9.3.3 INSERT.indication
-pub struct InsertIndication<'a> {
-    pub insert_service_data_unit: InsertServiceDataUnit<'a>,
+pub struct InsertIndication<'a, InsertServiceDataUnitBuffer> {
+    pub insert_service_data_unit: InsertServiceDataUnitBuffer,
     pub physical_channel_name: &'a str,
     pub insert_service_data_unit_loss_flag: Option<bool>,
 }
 
+impl<'a, InsertServiceDataUnitBuffer: AsRef<[u8]>> InsertIndication<'a, InsertServiceDataUnitBuffer> {
+    /// CCSDS 732.0-B-5 - 3.9.3.3 INSERT.indication
+    pub fn new(insert_service_data_unit: InsertServiceDataUnitBuffer, physical_channel_name: &'a str, insert_service_data_unit_loss_flag: Option<bool>) -> Result<Self, ServiceError> {
+        if let Err(insert_service_data_unit_error) = InsertServiceDataUnit::new(insert_service_data_unit.as_ref()) {
+            return Err(ServiceError::InsertServiceDataUnitError(insert_service_data_unit_error));
+        }
+
+        Ok(Self { insert_service_data_unit, physical_channel_name, insert_service_data_unit_loss_flag })
+    }
+}
+
 #[cfg(test)]
 mod test {
+    use crate::service::ServiceError;
     use crate::service::insert_service::insert_indication::InsertIndication;
-    use crate::service_data_unit::insert_service_data_unit::insert_service_data_unit::InsertServiceDataUnit;
+    use crate::service_data_unit::insert_service_data_unit::InsertServiceDataUnitError;
 
     #[test]
-    fn holds_parameters() {
+    fn validates_insert_service_data_unit() {
         let buffer = [0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAB, 0xCD];
 
-        let insert_service_data_unit = match InsertServiceDataUnit::new(&buffer) {
-            Ok(insert_service_data_unit) => insert_service_data_unit,
-            Err(_) => panic!("invalid insert service data unit"),
-        };
+        match InsertIndication::new(&buffer, "physical channel", None) {
+            Ok(insert_indication) => {
+                assert_eq!(insert_indication.insert_service_data_unit, &buffer);
+                assert_eq!(insert_indication.physical_channel_name, "physical channel");
+            },
+            Err(service_error) => panic!("{service_error:?}"),
+        }
 
-        let insert_indication = InsertIndication { insert_service_data_unit, physical_channel_name: "physical channel", insert_service_data_unit_loss_flag: None };
-
-        assert_eq!(insert_indication.physical_channel_name, "physical channel");
+        assert!(matches!(InsertIndication::new(&[], "physical channel", None), Err(ServiceError::InsertServiceDataUnitError(InsertServiceDataUnitError::InvalidLength))));
     }
 }

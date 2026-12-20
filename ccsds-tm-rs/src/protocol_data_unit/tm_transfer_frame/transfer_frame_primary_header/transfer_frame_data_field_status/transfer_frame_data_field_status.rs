@@ -7,7 +7,7 @@ pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_hea
 
 /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
 pub struct TransferFrameDataFieldStatus<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFrameDataFieldStatus<'a> {
@@ -18,6 +18,11 @@ impl<'a> TransferFrameDataFieldStatus<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
@@ -85,6 +90,7 @@ impl<'a> TransferFrameDataFieldStatus<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::SynchronizationFlag;
+    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::TransferFrameDataFieldStatusError;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::TransferFrameSecondaryHeaderFlag;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::transfer_frame_data_field_status::TransferFrameDataFieldStatus;
@@ -125,5 +131,17 @@ mod test {
                 Err(_) => panic!("invalid transfer frame data field status"),
             }
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH];
+
+        let octets = match TransferFrameDataFieldStatus::new(&buffer) {
+            Ok(transfer_frame_data_field_status) => transfer_frame_data_field_status.buffer(),
+            Err(transfer_frame_data_field_status_error) => panic!("invalid transfer frame data field status: {:?}", transfer_frame_data_field_status_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

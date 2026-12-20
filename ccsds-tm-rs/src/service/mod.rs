@@ -9,6 +9,7 @@ pub mod master_channel_frame_service;
 pub mod sending_end;
 pub mod receiving_end;
 
+use crate::protocol_data_unit::tm_transfer_frame::TmTransferFrameError;
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::VIRTUAL_CHANNEL_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::SPACECRAFT_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::TRANSFER_FRAME_VERSION_NUMBER_VERSION_1;
@@ -16,6 +17,8 @@ use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header:
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::PACKET_ORDER_FLAG_MAXIMUM;
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::SEGMENT_LENGTH_IDENTIFIER_MAXIMUM;
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header::TransferFramePrimaryHeader;
+use crate::service_data_unit::frame_secondary_header_service_data_unit::FrameSecondaryHeaderServiceDataUnitError;
+use crate::service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnitError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceError {
@@ -25,6 +28,9 @@ pub enum ServiceError {
     InvalidPacketOrderFlag,
     InvalidSegmentLengthIdentifier,
     InvalidFirstHeaderPointer,
+    TmTransferFrameError(TmTransferFrameError),
+    FrameSecondaryHeaderServiceDataUnitError(FrameSecondaryHeaderServiceDataUnitError),
+    OperationalControlFieldServiceDataUnitError(OperationalControlFieldServiceDataUnitError),
 }
 
 /// CCSDS 132.0-B-3 - 2.1.3 Addressing
@@ -124,37 +130,23 @@ impl VirtualChannelAccessStatusFields {
 
 #[cfg(test)]
 pub(crate) mod test {
-    use core::convert::Infallible;
-    use core::future::Future;
-    use core::pin::pin;
-    use core::task::Context;
-    use core::task::Poll;
-    use core::task::Waker;
-
-    use ccsds_io_rs::sender::Sender;
-
+    use crate::function::ApplySecurity;
+    use crate::function::PacketLengthField;
+    use crate::function::ProcessSecurity;
     use crate::service::GlobalVirtualChannelIdentifier;
     use crate::service::MasterChannelIdentifier;
     use crate::service::PacketQualityIndicator;
     use crate::service::ServiceError;
     use crate::service::VirtualChannelAccessStatusFields;
-    use crate::service::sending_end::ChannelCodingRequest;
-    use crate::service::virtual_channel_packet_service::virtual_channel_packet_indication::VirtualChannelPacketIndication;
-    use crate::service::virtual_channel_access_service::virtual_channel_access_indication::VirtualChannelAccessIndication;
-    use crate::service::virtual_channel_frame_secondary_header_service::virtual_channel_frame_secondary_header_indication::VirtualChannelFrameSecondaryHeaderIndication;
-    use crate::service::virtual_channel_operational_control_field_service::virtual_channel_operational_control_field_indication::VirtualChannelOperationalControlFieldIndication;
-    use crate::service::virtual_channel_frame_service::virtual_channel_frame_indication::VirtualChannelFrameIndication;
-    use crate::service::master_channel_frame_secondary_header_service::master_channel_frame_secondary_header_indication::MasterChannelFrameSecondaryHeaderIndication;
-    use crate::service::master_channel_operational_control_field_service::master_channel_operational_control_field_indication::MasterChannelOperationalControlFieldIndication;
-    use crate::service::master_channel_frame_service::master_channel_frame_indication::MasterChannelFrameIndication;
     use crate::service::master_channel_operational_control_field_service::master_channel_operational_control_field_request::MasterChannelOperationalControlFieldRequest;
+    use crate::service::receiving_end::Indication;
+    use crate::service::receiving_end::ReceivingEndError;
+    use crate::service::receiving_end::receiving_end::ReceivingEndIndications;
+    use crate::service::sending_end::ChannelCodingRequest;
+    use crate::service::sending_end::sending_end::ChannelCodingRequests;
     use crate::service::virtual_channel_access_service::virtual_channel_access_request::VirtualChannelAccessRequest;
     use crate::service::virtual_channel_frame_secondary_header_service::virtual_channel_frame_secondary_header_request::VirtualChannelFrameSecondaryHeaderRequest;
     use crate::service::virtual_channel_packet_service::virtual_channel_packet_request::VirtualChannelPacketRequest;
-    use crate::service_data_unit::frame_secondary_header_service_data_unit::frame_secondary_header_service_data_unit::FrameSecondaryHeaderServiceDataUnit;
-    use crate::service_data_unit::operational_control_field_service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnit;
-    use crate::service_data_unit::packet::packet::Packet;
-    use crate::service_data_unit::virtual_channel_access_service_data_unit::virtual_channel_access_service_data_unit::VirtualChannelAccessServiceDataUnit;
 
     pub(crate) const TRANSFER_FRAME_LENGTH: usize = 32;
     pub(crate) const VALID_VIRTUAL_CHANNEL_IDENTIFIERS: [u8; 3] = [0, 1, 2];
@@ -165,17 +157,6 @@ pub(crate) mod test {
     const RECORD_COUNT: usize = 8;
     const RECORD_LENGTH: usize = 32;
 
-    pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
-        let mut future = pin!(future);
-        let mut context = Context::from_waker(Waker::noop());
-
-        loop {
-            if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-                return output;
-            }
-        }
-    }
-
     pub(crate) struct Loopback {
         pub(crate) buffer: [u8; LOOPBACK_LENGTH],
         pub(crate) length: usize,
@@ -185,19 +166,27 @@ pub(crate) mod test {
         pub(crate) fn new() -> Self {
             Self { buffer: [0u8; LOOPBACK_LENGTH], length: 0 }
         }
-    }
 
-    impl Sender<ChannelCodingRequest<'_>> for Loopback {
-        type Error = Infallible;
+        pub(crate) fn store<'a>(&mut self, channel_coding_request: impl Into<Option<ChannelCodingRequest<'a>>>) {
+            let channel_coding_request = match channel_coding_request.into() {
+                Some(channel_coding_request) => channel_coding_request,
+                None => return,
+            };
 
-        async fn send(&mut self, channel_coding_request: &ChannelCodingRequest<'_>) -> Result<(), Self::Error> {
             let transfer_frame_start = self.length;
             let transfer_frame_end = transfer_frame_start + channel_coding_request.transfer_frame.len();
 
             self.buffer[transfer_frame_start..transfer_frame_end].copy_from_slice(channel_coding_request.transfer_frame);
             self.length = transfer_frame_end;
+        }
 
-            Ok(())
+        pub(crate) fn store_all<Security: ApplySecurity>(&mut self, mut channel_coding_requests: ChannelCodingRequests<'_, '_, '_, Security>)
+        where
+            Security::Error: core::fmt::Debug,
+        {
+            while let Some(channel_coding_request) = expect(channel_coding_requests.poll()) {
+                self.store(channel_coding_request);
+            }
         }
     }
 
@@ -227,99 +216,69 @@ pub(crate) mod test {
         pub(crate) fn packet(&self, index: usize) -> &[u8] {
             &self.packets[index][..self.packet_lengths[index]]
         }
-    }
 
-    impl Sender<VirtualChannelPacketIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, indication: &VirtualChannelPacketIndication<'_>) -> Result<(), Self::Error> {
-            self.packets[self.packet_count][..indication.packet.buffer.len()].copy_from_slice(indication.packet.buffer);
-            self.packet_lengths[self.packet_count] = indication.packet.buffer.len();
-            self.packet_global_virtual_channel_identifiers[self.packet_count] = Some(indication.global_virtual_channel_identifier);
-            self.packet_quality_indicators[self.packet_count] = indication.packet_quality_indicator;
-            self.packet_count += 1;
-
-            Ok(())
+        pub(crate) fn record(&mut self, indication: Indication<'_>) {
+            match indication {
+                Indication::VirtualChannelPacketIndication(indication) => {
+                    self.packets[self.packet_count][..indication.packet.len()].copy_from_slice(indication.packet);
+                    self.packet_lengths[self.packet_count] = indication.packet.len();
+                    self.packet_global_virtual_channel_identifiers[self.packet_count] = Some(indication.global_virtual_channel_identifier);
+                    self.packet_quality_indicators[self.packet_count] = indication.packet_quality_indicator;
+                    self.packet_count += 1;
+                },
+                Indication::VirtualChannelAccessIndication(indication) => {
+                    self.virtual_channel_access_service_data_unit[..indication.virtual_channel_access_service_data_unit.len()].copy_from_slice(indication.virtual_channel_access_service_data_unit);
+                    self.virtual_channel_access_count += 1;
+                },
+                Indication::VirtualChannelFrameSecondaryHeaderIndication(indication) => {
+                    self.virtual_channel_frame_secondary_header_service_data_unit[..indication.frame_secondary_header_service_data_unit.len()].copy_from_slice(indication.frame_secondary_header_service_data_unit);
+                    self.virtual_channel_frame_secondary_header_count += 1;
+                },
+                Indication::VirtualChannelOperationalControlFieldIndication(indication) => {
+                    self.virtual_channel_operational_control_field_count += 1;
+                    self.loss_flags |= indication.operational_control_field_service_data_unit_loss_flag == Some(true);
+                },
+                Indication::VirtualChannelFrameIndication(indication) => {
+                    self.virtual_channel_frame_count += 1;
+                    self.frame_loss_flags[self.frame_loss_flag_count] = indication.frame_loss_flag;
+                    self.frame_loss_flag_count += 1;
+                },
+                Indication::MasterChannelFrameSecondaryHeaderIndication(indication) => {
+                    self.master_channel_frame_secondary_header_count += 1;
+                    self.loss_flags |= indication.frame_secondary_header_service_data_unit_loss_flag == Some(true);
+                },
+                Indication::MasterChannelOperationalControlFieldIndication(indication) => {
+                    self.master_channel_operational_control_field_service_data_unit.copy_from_slice(indication.operational_control_field_service_data_unit);
+                    self.master_channel_operational_control_field_count += 1;
+                    self.loss_flags |= indication.operational_control_field_service_data_unit_loss_flag == Some(true);
+                },
+                Indication::MasterChannelFrameIndication(indication) => {
+                    self.master_channel_frame_count += 1;
+                    self.frame_loss_flags[self.frame_loss_flag_count] = indication.frame_loss_flag;
+                    self.frame_loss_flag_count += 1;
+                },
+            }
         }
-    }
 
-    impl Sender<VirtualChannelAccessIndication<'_>> for RecordingUser {
-        type Error = Infallible;
+        pub(crate) fn receive<Security: ProcessSecurity, Length: PacketLengthField>(&mut self, receiving_end_indications: Result<ReceivingEndIndications<'_, '_, '_, '_, Security, Length>, ReceivingEndError<Security::Error>>) -> Result<(), ReceivingEndError<Security::Error>> {
+            let mut receiving_end_indications = match receiving_end_indications {
+                Ok(receiving_end_indications) => receiving_end_indications,
+                Err(receiving_end_error) => return Err(receiving_end_error),
+            };
 
-        async fn send(&mut self, indication: &VirtualChannelAccessIndication<'_>) -> Result<(), Self::Error> {
-            self.virtual_channel_access_service_data_unit[..indication.virtual_channel_access_service_data_unit.buffer.len()].copy_from_slice(indication.virtual_channel_access_service_data_unit.buffer);
-            self.virtual_channel_access_count += 1;
+            let mut result = Ok(());
 
-            Ok(())
-        }
-    }
-
-    impl Sender<VirtualChannelFrameSecondaryHeaderIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, indication: &VirtualChannelFrameSecondaryHeaderIndication<'_>) -> Result<(), Self::Error> {
-            self.virtual_channel_frame_secondary_header_service_data_unit[..indication.frame_secondary_header_service_data_unit.buffer.len()].copy_from_slice(indication.frame_secondary_header_service_data_unit.buffer);
-            self.virtual_channel_frame_secondary_header_count += 1;
-
-            Ok(())
-        }
-    }
-
-    impl Sender<VirtualChannelOperationalControlFieldIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, indication: &VirtualChannelOperationalControlFieldIndication<'_>) -> Result<(), Self::Error> {
-            self.virtual_channel_operational_control_field_count += 1;
-            self.loss_flags |= indication.operational_control_field_service_data_unit_loss_flag == Some(true);
-
-            Ok(())
-        }
-    }
-
-    impl Sender<VirtualChannelFrameIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, indication: &VirtualChannelFrameIndication<'_>) -> Result<(), Self::Error> {
-            self.virtual_channel_frame_count += 1;
-            self.frame_loss_flags[self.frame_loss_flag_count] = indication.frame_loss_flag;
-            self.frame_loss_flag_count += 1;
-
-            Ok(())
-        }
-    }
-
-    impl Sender<MasterChannelFrameSecondaryHeaderIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, indication: &MasterChannelFrameSecondaryHeaderIndication<'_>) -> Result<(), Self::Error> {
-            self.master_channel_frame_secondary_header_count += 1;
-            self.loss_flags |= indication.frame_secondary_header_service_data_unit_loss_flag == Some(true);
-
-            Ok(())
-        }
-    }
-
-    impl Sender<MasterChannelOperationalControlFieldIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, indication: &MasterChannelOperationalControlFieldIndication<'_>) -> Result<(), Self::Error> {
-            self.master_channel_operational_control_field_service_data_unit.copy_from_slice(indication.operational_control_field_service_data_unit.buffer);
-            self.master_channel_operational_control_field_count += 1;
-            self.loss_flags |= indication.operational_control_field_service_data_unit_loss_flag == Some(true);
-
-            Ok(())
-        }
-    }
-
-    impl Sender<MasterChannelFrameIndication<'_>> for RecordingUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, indication: &MasterChannelFrameIndication<'_>) -> Result<(), Self::Error> {
-            self.master_channel_frame_count += 1;
-            self.frame_loss_flags[self.frame_loss_flag_count] = indication.frame_loss_flag;
-            self.frame_loss_flag_count += 1;
-
-            Ok(())
+            loop {
+                match receiving_end_indications.poll() {
+                    Ok(Some(indication)) => self.record(indication),
+                    Ok(None) => return result,
+                    Err(receiving_end_error) => {
+                        if result.is_ok() {
+                            result = Err(receiving_end_error);
+                        }
+                    },
+                }
+            }
         }
     }
 
@@ -350,7 +309,8 @@ pub(crate) mod test {
             let mut virtual_channel_multiplexing_functions = [crate::service::test::expect(crate::function::virtual_channel_multiplexing_function::virtual_channel_multiplexing_function::VirtualChannelMultiplexingFunction::new(physical_channel, master_channel, Some(virtual_channel_0), &mut only_idle_data_buffer))];
             let mut master_channel_generation_functions = [crate::service::test::expect(crate::function::master_channel_generation_function::master_channel_generation_function::MasterChannelGenerationFunction::new(physical_channel, master_channel, master_channel_generation_buffer))];
             let all_frames_generation_function = crate::service::test::expect(crate::function::all_frames_generation_function::all_frames_generation_function::AllFramesGenerationFunction::new(physical_channel, all_frames_generation_buffer));
-            let mut $sending_end = crate::service::sending_end::sending_end::SendingEnd::new(&mut packet_processing_functions, &mut virtual_channel_generation_functions, &mut virtual_channel_multiplexing_functions, &mut master_channel_generation_functions, None, all_frames_generation_function, crate::service::test::Loopback::new());
+            #[allow(unused_mut)]
+            let mut $sending_end = crate::service::sending_end::sending_end::SendingEnd::new(&mut packet_processing_functions, &mut virtual_channel_generation_functions, &mut virtual_channel_multiplexing_functions, &mut master_channel_generation_functions, None, all_frames_generation_function);
             let mut master_channel_reception_functions = [crate::service::test::expect(crate::function::master_channel_reception_function::master_channel_reception_function::MasterChannelReceptionFunction::new(physical_channel, master_channel))];
             let mut virtual_channel_demultiplexing_functions = [crate::service::test::expect(crate::function::virtual_channel_demultiplexing_function::virtual_channel_demultiplexing_function::VirtualChannelDemultiplexingFunction::new(master_channel, &mut []))];
             let mut virtual_channel_reception_functions = [
@@ -363,6 +323,7 @@ pub(crate) mod test {
                 crate::service::test::expect(crate::function::packet_extraction_function::packet_extraction_function::PacketExtractionFunction::new(crate::service::test::global_virtual_channel_identifier(1, 2), packet_transfer, crate::function::SpacePacketAndEncapsulationPacket, packet_extraction_buffer_2)),
             ];
             let all_frames_reception_function = crate::service::test::expect(crate::function::all_frames_reception_function::all_frames_reception_function::AllFramesReceptionFunction::new(physical_channel));
+            #[allow(unused_mut)]
             let mut $receiving_end = crate::service::receiving_end::receiving_end::ReceivingEnd::new(all_frames_reception_function, None, &mut master_channel_reception_functions, &mut virtual_channel_demultiplexing_functions, &mut virtual_channel_reception_functions, &mut packet_extraction_functions);
         };
     }
@@ -376,7 +337,7 @@ pub(crate) mod test {
         }
     }
 
-    fn assert_received(user: &RecordingUser) {
+    pub(crate) fn assert_received(user: &RecordingUser) {
         assert_eq!(user.packet_count, 3);
         assert_eq!(user.packet(0), &LONG_SPACE_PACKET);
         assert_eq!(user.packet(1), &LONG_SPACE_PACKET);
@@ -397,22 +358,24 @@ pub(crate) mod test {
     fn transfers_service_data_units() {
         loopback_fixture!(sending_end, receiving_end);
 
-        expect(block_on(sending_end.send(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: expect(OperationalControlFieldServiceDataUnit::new(&[0x01, 0x02, 0x03, 0x04])), master_channel_identifier: master_channel_identifier(1) })));
-        expect(block_on(sending_end.send(&VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: expect(FrameSecondaryHeaderServiceDataUnit::new(&[0x01, 0xAB])), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2) })));
-        expect(block_on(sending_end.send(&VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
-        expect(block_on(sending_end.send(&VirtualChannelPacketRequest { packet: Packet::new(&LONG_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
-        expect(block_on(sending_end.release()));
-        expect(block_on(sending_end.send(&VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: VirtualChannelAccessServiceDataUnit::new(&[0xC0; 20]), virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
-        expect(block_on(sending_end.send(&VirtualChannelPacketRequest { packet: Packet::new(&SHORT_SPACE_PACKET), global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), packet_version_number: 0 })));
-        expect(block_on(sending_end.release()));
-        expect(block_on(sending_end.release()));
+        let mut channel_coding = Loopback::new();
 
-        assert_eq!(sending_end.channel_coding.length, 5 * TRANSFER_FRAME_LENGTH);
+        expect(sending_end.master_channel_operational_control_field_request(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: &[0x01, 0x02, 0x03, 0x04], master_channel_identifier: master_channel_identifier(1) }));
+        expect(sending_end.virtual_channel_frame_secondary_header_request(&VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: &[0x01, 0xAB], global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2) }));
+        channel_coding.store_all(expect(sending_end.virtual_channel_packet_request(&VirtualChannelPacketRequest { packet: &LONG_SPACE_PACKET, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
+        channel_coding.store_all(expect(sending_end.virtual_channel_packet_request(&VirtualChannelPacketRequest { packet: &LONG_SPACE_PACKET, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
+        channel_coding.store_all(sending_end.release());
+        channel_coding.store(expect(sending_end.virtual_channel_access_request(&VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: &[0xC0; 20], virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
+        channel_coding.store_all(expect(sending_end.virtual_channel_packet_request(&VirtualChannelPacketRequest { packet: &SHORT_SPACE_PACKET, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), packet_version_number: 0 })));
+        channel_coding.store_all(sending_end.release());
+        channel_coding.store_all(sending_end.release());
+
+        assert_eq!(channel_coding.length, 5 * TRANSFER_FRAME_LENGTH);
 
         let mut user = RecordingUser::default();
-        let length = sending_end.channel_coding.length;
+        let length = channel_coding.length;
 
-        expect(block_on(receiving_end.receive(&mut sending_end.channel_coding.buffer[..length], &mut user)));
+        expect(user.receive(receiving_end.receive(&mut channel_coding.buffer[..length])));
 
         assert_received(&user);
     }
@@ -446,5 +409,183 @@ pub(crate) mod test {
         assert_eq!(VirtualChannelAccessStatusFields::new(2, 0, 0), Err(ServiceError::InvalidPacketOrderFlag));
         assert_eq!(VirtualChannelAccessStatusFields::new(0, 4, 0), Err(ServiceError::InvalidSegmentLengthIdentifier));
         assert_eq!(VirtualChannelAccessStatusFields::new(0, 0, 0x800), Err(ServiceError::InvalidFirstHeaderPointer));
+    }
+}
+
+#[cfg(all(test, feature = "async"))]
+pub(crate) mod async_test {
+    use core::future::ready;
+
+    use ccsds_io_rs::deliver::Deliver;
+    use ccsds_io_rs::error_type::ErrorType;
+    use ccsds_io_rs::receive::Receive;
+
+    use crate::service::receiving_end::Indication;
+    use crate::service::sending_end::ChannelCodingRequest;
+    use crate::service::test::Loopback;
+    use crate::service::test::RecordingUser;
+
+    const RECEIVED_LENGTH: usize = 512;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum TestIoError {
+        Rejected,
+        Exhausted,
+    }
+
+    pub(crate) struct TestChannelCoding {
+        pub(crate) sent: Loopback,
+        pub(crate) count: usize,
+        pub(crate) capacity: usize,
+    }
+
+    impl TestChannelCoding {
+        pub(crate) fn new() -> Self {
+            Self { sent: Loopback::new(), count: 0, capacity: usize::MAX }
+        }
+    }
+
+    impl ErrorType for TestChannelCoding {
+        type Error = TestIoError;
+    }
+
+    impl<'a> Deliver<ChannelCodingRequest<'a>> for TestChannelCoding {
+        fn deliver(&mut self, channel_coding_request: ChannelCodingRequest<'a>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.count >= self.capacity {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.sent.store(channel_coding_request);
+            self.count += 1;
+
+            ready(Ok(()))
+        }
+    }
+
+    pub(crate) struct TestChannelDecoding {
+        pub(crate) received: [u8; RECEIVED_LENGTH],
+        pub(crate) length: Option<usize>,
+        pub(crate) failing: bool,
+    }
+
+    impl TestChannelDecoding {
+        pub(crate) fn new() -> Self {
+            Self { received: [0; RECEIVED_LENGTH], length: None, failing: false }
+        }
+
+        pub(crate) fn store(&mut self, data: &[u8]) {
+            let data_start = 0usize;
+            let data_end = data.len();
+
+            self.received[data_start..data_end].copy_from_slice(data);
+            self.length = Some(data_end);
+        }
+    }
+
+    impl ErrorType for TestChannelDecoding {
+        type Error = TestIoError;
+    }
+
+    impl Receive for TestChannelDecoding {
+        type Item<'r> = &'r mut [u8];
+
+        async fn receive<'r>(&mut self, buffer: &'r mut [u8]) -> Result<&'r mut [u8], TestIoError> {
+            if self.failing {
+                return Err(TestIoError::Rejected);
+            }
+
+            match self.length.take() {
+                Some(length) => {
+                    let data_start = 0usize;
+                    let data_end = length;
+
+                    buffer[data_start..data_end].copy_from_slice(&self.received[data_start..data_end]);
+
+                    Ok(&mut buffer[data_start..data_end])
+                },
+                None => Err(TestIoError::Exhausted),
+            }
+        }
+    }
+
+    pub(crate) struct TestUser {
+        pub(crate) indications: RecordingUser,
+        pub(crate) failing: bool,
+    }
+
+    impl TestUser {
+        pub(crate) fn new() -> Self {
+            Self { indications: RecordingUser::default(), failing: false }
+        }
+    }
+
+    impl ErrorType for TestUser {
+        type Error = TestIoError;
+    }
+
+    impl<'a> Deliver<Indication<'a>> for TestUser {
+        fn deliver(&mut self, indication: Indication<'a>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.indications.record(indication);
+
+            ready(Ok(()))
+        }
+    }
+}
+
+#[cfg(all(test, feature = "async"))]
+mod async_end_to_end {
+    use ccsds_io_rs::test_support::block_on;
+
+    use crate::service::VirtualChannelAccessStatusFields;
+    use crate::service::async_test::TestChannelCoding;
+    use crate::service::async_test::TestChannelDecoding;
+    use crate::service::async_test::TestUser;
+    use crate::service::master_channel_operational_control_field_service::master_channel_operational_control_field_request::MasterChannelOperationalControlFieldRequest;
+    use crate::service::receiving_end::async_receiving_end::AsyncReceivingEnd;
+    use crate::service::sending_end::async_sending_end::AsyncSendingEnd;
+    use crate::service::test::LONG_SPACE_PACKET;
+    use crate::service::test::SHORT_SPACE_PACKET;
+    use crate::service::test::TRANSFER_FRAME_LENGTH;
+    use crate::service::test::assert_received;
+    use crate::service::test::expect;
+    use crate::service::test::global_virtual_channel_identifier;
+    use crate::service::test::loopback_fixture;
+    use crate::service::test::master_channel_identifier;
+    use crate::service::virtual_channel_access_service::virtual_channel_access_request::VirtualChannelAccessRequest;
+    use crate::service::virtual_channel_frame_secondary_header_service::virtual_channel_frame_secondary_header_request::VirtualChannelFrameSecondaryHeaderRequest;
+    use crate::service::virtual_channel_packet_service::virtual_channel_packet_request::VirtualChannelPacketRequest;
+
+    #[test]
+    fn transfers_service_data_units_through_the_async_ends() {
+        loopback_fixture!(sending_end, receiving_end);
+
+        let mut async_sending_end = AsyncSendingEnd::new(sending_end, TestChannelCoding::new());
+
+        expect(async_sending_end.sending_end_mut().master_channel_operational_control_field_request(&MasterChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: &[0x01, 0x02, 0x03, 0x04], master_channel_identifier: master_channel_identifier(1) }));
+        expect(async_sending_end.sending_end_mut().virtual_channel_frame_secondary_header_request(&VirtualChannelFrameSecondaryHeaderRequest { frame_secondary_header_service_data_unit: &[0x01, 0xAB], global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2) }));
+        expect(block_on(async_sending_end.virtual_channel_packet_request(&VirtualChannelPacketRequest { packet: &LONG_SPACE_PACKET, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
+        expect(block_on(async_sending_end.virtual_channel_packet_request(&VirtualChannelPacketRequest { packet: &LONG_SPACE_PACKET, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 })));
+        expect(block_on(async_sending_end.release()));
+        expect(block_on(async_sending_end.virtual_channel_access_request(&VirtualChannelAccessRequest { virtual_channel_access_service_data_unit: &[0xC0; 20], virtual_channel_access_status_fields: VirtualChannelAccessStatusFields { packet_order_flag: 0, segment_length_identifier: 3, first_header_pointer: 0 }, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 1) })));
+        expect(block_on(async_sending_end.virtual_channel_packet_request(&VirtualChannelPacketRequest { packet: &SHORT_SPACE_PACKET, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), packet_version_number: 0 })));
+        expect(block_on(async_sending_end.release()));
+        expect(block_on(async_sending_end.release()));
+
+        let channel_coding = async_sending_end.lower();
+
+        assert_eq!(channel_coding.sent.length, 5 * TRANSFER_FRAME_LENGTH);
+
+        let mut async_receiving_end = AsyncReceivingEnd::new(receiving_end, TestChannelDecoding::new(), TestUser::new());
+        let mut buffer = [0u8; 5 * TRANSFER_FRAME_LENGTH];
+
+        async_receiving_end.lower_mut().store(&channel_coding.sent.buffer[..channel_coding.sent.length]);
+
+        expect(block_on(async_receiving_end.receive(&mut buffer)));
+
+        assert_received(&async_receiving_end.user().indications);
     }
 }

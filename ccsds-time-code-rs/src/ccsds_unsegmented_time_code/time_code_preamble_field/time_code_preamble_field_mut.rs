@@ -14,7 +14,7 @@ pub use crate::time_code_field::time_code_preamble_field::TimeCodePreambleFieldE
 
 /// CCSDS 301.0-B-4 - 3.2.2 P-Field Description
 pub struct TimeCodePreambleFieldMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TimeCodePreambleFieldMut<'a> {
@@ -25,6 +25,16 @@ impl<'a> TimeCodePreambleFieldMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 301.0-B-4 - 3.2.2 P-Field Description
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 301.0-B-4 - 3.2.2 P-Field Description
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 301.0-B-4 - 3.2.2 P-Field Description
@@ -168,6 +178,7 @@ impl<'a> TimeCodePreambleFieldMut<'a> {
 
         fractional_time_unit_length
     }
+
     /// CCSDS 301.0-B-4 - 3.2.2 P-Field Description
     pub fn set_time_code_preamble_field_extension(&mut self, time_code_preamble_field_extension: TimeCodePreambleFieldExtension) -> Result<(), TimeCodePreambleFieldError> {
         let time_code_preamble_field_length = match time_code_preamble_field_extension {
@@ -296,6 +307,7 @@ impl<'a> TimeCodePreambleFieldMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::ccsds_unsegmented_time_code::time_code_preamble_field::TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM;
     use crate::ccsds_unsegmented_time_code::time_code_preamble_field::TimeCodePreambleFieldError;
     use crate::ccsds_unsegmented_time_code::time_code_preamble_field::time_code_preamble_field::TimeCodePreambleField;
     use crate::ccsds_unsegmented_time_code::time_code_preamble_field::time_code_preamble_field_mut::TimeCodeIdentification;
@@ -352,5 +364,22 @@ mod test {
         assert_eq!(TimeCodePreambleFieldMut::new(&mut [0b0001_0000, 0]).and_then(|view| view.validate()).err(), Some(TimeCodePreambleFieldError::InvalidLength));
         assert_eq!(TimeCodePreambleFieldMut::new(&mut [0b1001_0000, 0b1000_0000]).and_then(|view| view.validate()).err(), Some(TimeCodePreambleFieldError::InvalidTimeCodePreambleFieldExtension));
         assert_eq!(TimeCodePreambleFieldMut::new(&mut [0b1001_0000, 0, 0]).and_then(|view| view.validate()).err(), Some(TimeCodePreambleFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM];
+
+        let mut time_code_preamble_field = match TimeCodePreambleFieldMut::new(&mut buffer) {
+            Ok(time_code_preamble_field) => time_code_preamble_field,
+            Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
+        };
+
+        assert_eq!(time_code_preamble_field.buffer(), &[0u8; TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM]);
+
+        time_code_preamble_field.buffer_mut().fill(0xFF);
+
+        assert_eq!(time_code_preamble_field.buffer(), &[0xFF; TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM]);
+        assert_eq!(buffer, [0xFF; TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM]);
     }
 }

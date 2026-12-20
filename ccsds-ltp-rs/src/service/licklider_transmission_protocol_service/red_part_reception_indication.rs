@@ -2,16 +2,16 @@ use crate::protocol_data_unit::segment::segment_header::session_identifier::Sess
 
 /// CCSDS 734.1-B-1 - 4.4.7 RedPartReception.indication
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RedPartReceptionIndication<'a> {
+pub struct RedPartReceptionIndication<RedPartBytes> {
     pub session_identifier: SessionIdentifier,
-    pub red_part_bytes: &'a [u8],
+    pub red_part_bytes: RedPartBytes,
     pub end_of_block: bool,
     pub source_ltp_engine_identifier: u64,
 }
 
-impl<'a> RedPartReceptionIndication<'a> {
+impl<RedPartBytes: AsRef<[u8]>> RedPartReceptionIndication<RedPartBytes> {
     /// CCSDS 734.1-B-1 - 4.4.7 RedPartReception.indication
-    pub fn new(session_identifier: SessionIdentifier, red_part_bytes: &'a [u8], end_of_block: bool, source_ltp_engine_identifier: u64) -> Self {
+    pub fn new(session_identifier: SessionIdentifier, red_part_bytes: RedPartBytes, end_of_block: bool, source_ltp_engine_identifier: u64) -> Self {
         Self {
             session_identifier,
             red_part_bytes,

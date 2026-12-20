@@ -6,7 +6,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field
 
 /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
 pub struct BitstreamProtocolDataUnit<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> BitstreamProtocolDataUnit<'a> {
@@ -20,6 +20,11 @@ impl<'a> BitstreamProtocolDataUnit<'a> {
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
     pub fn validate(&self) -> Result<(), BitstreamProtocolDataUnitError> {
         if let Err(bitstream_protocol_data_unit_header_error) = self.bitstream_protocol_data_unit_header().validate() {
             return Err(BitstreamProtocolDataUnitError::BitstreamProtocolDataUnitHeaderError(bitstream_protocol_data_unit_header_error));
@@ -29,26 +34,31 @@ impl<'a> BitstreamProtocolDataUnit<'a> {
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3.1 Overview
-    pub fn bitstream_protocol_data_unit_header(&self) -> BitstreamProtocolDataUnitHeader<'_> {
+    pub fn bitstream_protocol_data_unit_header(&self) -> BitstreamProtocolDataUnitHeader<'a> {
         let bitstream_protocol_data_unit_header_start = 0usize;
         let bitstream_protocol_data_unit_header_end = bitstream_protocol_data_unit_header_start + BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
 
-        BitstreamProtocolDataUnitHeader { buffer: &self.buffer[bitstream_protocol_data_unit_header_start..bitstream_protocol_data_unit_header_end] }
+        match BitstreamProtocolDataUnitHeader::new(&self.buffer[bitstream_protocol_data_unit_header_start..bitstream_protocol_data_unit_header_end]) {
+            Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3.4 B_PDU Bitstream Data Zone
-    pub fn bitstream_data_zone(&self) -> &[u8] {
+    pub fn bitstream_data_zone(&self) -> &'a [u8] {
         let bitstream_data_zone_start = BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+        let bitstream_data_zone_end = self.buffer.len();
 
-        &self.buffer[bitstream_data_zone_start..]
+        &self.buffer[bitstream_data_zone_start..bitstream_data_zone_end]
     }
 }
 
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::BitstreamProtocolDataUnitError;
-    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BitstreamProtocolDataUnitHeaderError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit::BitstreamProtocolDataUnit;
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BitstreamProtocolDataUnitHeaderError;
 
     #[test]
     fn decodes_fields() {
@@ -77,5 +87,17 @@ mod test {
         assert!(matches!(BitstreamProtocolDataUnit::new(&[0u8; 1]), Err(BitstreamProtocolDataUnitError::InvalidLength)));
         assert!(BitstreamProtocolDataUnit::new(&[0u8; 2049]).is_ok());
         assert!(matches!(BitstreamProtocolDataUnit::new(&[0u8; 2050]), Err(BitstreamProtocolDataUnitError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let octets = match BitstreamProtocolDataUnit::new(&buffer) {
+            Ok(bitstream_protocol_data_unit) => bitstream_protocol_data_unit.buffer(),
+            Err(bitstream_protocol_data_unit_error) => panic!("invalid bitstream protocol data unit: {:?}", bitstream_protocol_data_unit_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

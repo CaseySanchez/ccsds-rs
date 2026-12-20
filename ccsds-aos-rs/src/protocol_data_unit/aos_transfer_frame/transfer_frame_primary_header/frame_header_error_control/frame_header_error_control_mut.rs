@@ -4,7 +4,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_he
 
 /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
 pub struct FrameHeaderErrorControlMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> FrameHeaderErrorControlMut<'a> {
@@ -15,6 +15,16 @@ impl<'a> FrameHeaderErrorControlMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
@@ -36,6 +46,7 @@ impl<'a> FrameHeaderErrorControlMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FRAME_HEADER_ERROR_CONTROL_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FrameHeaderErrorControlError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::frame_header_error_control_mut::FrameHeaderErrorControlMut;
 
@@ -57,5 +68,22 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(FrameHeaderErrorControlMut::new(&mut [0u8; 1]), Err(FrameHeaderErrorControlError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; FRAME_HEADER_ERROR_CONTROL_LENGTH];
+
+        let mut frame_header_error_control = match FrameHeaderErrorControlMut::new(&mut buffer) {
+            Ok(frame_header_error_control) => frame_header_error_control,
+            Err(frame_header_error_control_error) => panic!("invalid frame header error control: {:?}", frame_header_error_control_error),
+        };
+
+        assert_eq!(frame_header_error_control.buffer(), &[0u8; FRAME_HEADER_ERROR_CONTROL_LENGTH]);
+
+        frame_header_error_control.buffer_mut().fill(0xFF);
+
+        assert_eq!(frame_header_error_control.buffer(), &[0xFF; FRAME_HEADER_ERROR_CONTROL_LENGTH]);
+        assert_eq!(buffer, [0xFF; FRAME_HEADER_ERROR_CONTROL_LENGTH]);
     }
 }

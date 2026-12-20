@@ -2,17 +2,17 @@ use crate::protocol_data_unit::segment::segment_header::session_identifier::Sess
 
 /// CCSDS 734.1-B-1 - 4.4.6 GreenPartSegmentArrival.indication
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GreenPartSegmentArrivalIndication<'a> {
+pub struct GreenPartSegmentArrivalIndication<GreenPartBytes> {
     pub session_identifier: SessionIdentifier,
-    pub green_part_bytes: &'a [u8],
+    pub green_part_bytes: GreenPartBytes,
     pub offset: u64,
     pub end_of_block: bool,
     pub source_ltp_engine_identifier: u64,
 }
 
-impl<'a> GreenPartSegmentArrivalIndication<'a> {
+impl<GreenPartBytes: AsRef<[u8]>> GreenPartSegmentArrivalIndication<GreenPartBytes> {
     /// CCSDS 734.1-B-1 - 4.4.6 GreenPartSegmentArrival.indication
-    pub fn new(session_identifier: SessionIdentifier, green_part_bytes: &'a [u8], offset: u64, end_of_block: bool, source_ltp_engine_identifier: u64) -> Self {
+    pub fn new(session_identifier: SessionIdentifier, green_part_bytes: GreenPartBytes, offset: u64, end_of_block: bool, source_ltp_engine_identifier: u64) -> Self {
         Self {
             session_identifier,
             green_part_bytes,

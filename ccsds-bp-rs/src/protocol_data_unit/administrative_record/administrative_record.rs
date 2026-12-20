@@ -1,5 +1,5 @@
-use crate::protocol_data_unit::administrative_record::ADMINISTRATIVE_RECORD_FLAG_RECORD_IS_FOR_A_FRAGMENT;
 use crate::protocol_data_unit::administrative_record::ADMINISTRATIVE_RECORD_FLAGS_MASK;
+use crate::protocol_data_unit::administrative_record::ADMINISTRATIVE_RECORD_FLAG_RECORD_IS_FOR_A_FRAGMENT;
 use crate::protocol_data_unit::administrative_record::AdministrativeRecordError;
 use crate::protocol_data_unit::administrative_record::RECORD_TYPE_CODE_AND_FLAGS_LENGTH;
 use crate::protocol_data_unit::administrative_record::RECORD_TYPE_CODE_MASK;
@@ -116,6 +116,7 @@ impl<'a> AdministrativeRecord<'a> {
         buffer[0] = (record_type_code << RECORD_TYPE_CODE_SHIFT) | administrative_record_flags;
 
         let record_content_start = RECORD_TYPE_CODE_AND_FLAGS_LENGTH;
+
         let record_content_length = match self {
             AdministrativeRecord::BundleStatusReport(bundle_status_report) => bundle_status_report.encode(&mut buffer[record_content_start..]),
             AdministrativeRecord::CustodySignal(custody_signal) => custody_signal.encode(&mut buffer[record_content_start..]),

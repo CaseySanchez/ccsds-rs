@@ -11,8 +11,6 @@ pub use crate::service::module::Clock;
 
 use core::time::Duration;
 
-use ccsds_io_rs::sender::Sender;
-
 use crate::function::MetaAmsMessage;
 use crate::function::MetaAmsProcedureError;
 use crate::function::configuration_server_state::ConfigurationServerStatus;
@@ -26,7 +24,7 @@ use crate::service::transport_service::TransportIndication;
 use crate::service::transport_service::TransportRequest;
 
 /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
-pub struct ConfigurationServer<'s, ManagementInformationBase, ConfigurationServerClock, Address, LowerLayer, User> {
+pub struct ConfigurationServer<'s, ManagementInformationBase, ConfigurationServerClock, Address> {
     pub management_information_base: ManagementInformationBase,
     pub clock: ConfigurationServerClock,
     pub configuration_server_state: ConfigurationServerState<'s, Address>,
@@ -35,14 +33,12 @@ pub struct ConfigurationServer<'s, ManagementInformationBase, ConfigurationServe
     pub registrar_location_procedure: RegistrarLocationProcedure<'s>,
     pub heartbeat_procedure: HeartbeatProcedure<'s>,
     pub outbox: Outbox<'s, Address>,
-    pub lower_layer: LowerLayer,
-    pub user: User,
 }
 
-impl<'s, ManagementInformationBase, ConfigurationServerClock, Address, LowerLayer, User> ConfigurationServer<'s, ManagementInformationBase, ConfigurationServerClock, Address, LowerLayer, User> {
+impl<'s, ManagementInformationBase, ConfigurationServerClock, Address> ConfigurationServer<'s, ManagementInformationBase, ConfigurationServerClock, Address> {
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
     #[allow(clippy::too_many_arguments)]
-    pub fn new(management_information_base: ManagementInformationBase, clock: ConfigurationServerClock, configuration_server_state: ConfigurationServerState<'s, Address>, meta_ams_configuration: MetaAmsConfiguration<'s>, outbox: Outbox<'s, Address>, lower_layer: LowerLayer, user: User) -> Self {
+    pub fn new(management_information_base: ManagementInformationBase, clock: ConfigurationServerClock, configuration_server_state: ConfigurationServerState<'s, Address>, meta_ams_configuration: MetaAmsConfiguration<'s>, outbox: Outbox<'s, Address>) -> Self {
         Self {
             management_information_base,
             clock,
@@ -52,41 +48,37 @@ impl<'s, ManagementInformationBase, ConfigurationServerClock, Address, LowerLaye
             registrar_location_procedure: RegistrarLocationProcedure::new(meta_ams_configuration),
             heartbeat_procedure: HeartbeatProcedure::new(meta_ams_configuration),
             outbox,
-            lower_layer,
-            user,
         }
     }
 }
 
-impl<'s, ManagementInformationBase, ConfigurationServerClock, Address, LowerLayer, User, UserError> ConfigurationServer<'s, ManagementInformationBase, ConfigurationServerClock, Address, LowerLayer, User>
+impl<'s, ManagementInformationBase, ConfigurationServerClock, Address> ConfigurationServer<'s, ManagementInformationBase, ConfigurationServerClock, Address>
 where
     ManagementInformationBase: ConfigurationServerManagementInformationBase<Address = Address>,
     ConfigurationServerClock: Clock,
     Address: Clone + PartialEq,
-    LowerLayer: for<'p> Sender<TransportRequest<'p, Address>>,
-    User: Sender<MetaAmsIndication, Error = UserError>,
 {
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
-    pub async fn transport_indication(&mut self, transport_indication: &TransportIndication<'_, Address>) -> Result<(), ConfigurationServerError<ManagementInformationBase::Error, UserError>> {
+    pub fn transport_indication(&mut self, transport_indication: TransportIndication<'_, Address>) -> ConfigurationServerOutputs<'_, 's, Address, ManagementInformationBase::Error> {
         if self.configuration_server_state.status == ConfigurationServerStatus::Stopped {
-            return Ok(());
+            return self.outputs(None);
         }
 
         let meta_ams_message = match receive_meta_ams_protocol_data_unit(&self.management_information_base, transport_indication.transport_service_data_unit) {
             Ok(meta_ams_message) => meta_ams_message,
-            Err(_) => return Ok(()),
+            Err(_) => return self.outputs(None),
         };
 
         let now = self.clock.now();
         let result = self.receive_meta_ams_message(&meta_ams_message, now);
 
-        self.conclude(result).await
+        self.conclude(result)
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
-    pub async fn poll(&mut self) -> Result<(), ConfigurationServerError<ManagementInformationBase::Error, UserError>> {
+    pub fn expire_timers(&mut self) -> ConfigurationServerOutputs<'_, 's, Address, ManagementInformationBase::Error> {
         if self.configuration_server_state.status == ConfigurationServerStatus::Stopped {
-            return Ok(());
+            return self.outputs(None);
         }
 
         let now = self.clock.now();
@@ -99,7 +91,19 @@ where
             Err(meta_ams_procedure_error) => Err(meta_ams_procedure_error),
         };
 
-        self.conclude(result).await
+        self.conclude(result)
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn next_expiration(&self) -> Option<Duration> {
+        if self.configuration_server_state.status == ConfigurationServerStatus::Stopped {
+            return None;
+        }
+
+        let initialization = self.configuration_server_initialization_procedure.next_expiration(&self.management_information_base, &self.configuration_server_state);
+        let heartbeat = self.heartbeat_procedure.next_configuration_server_expiration(&self.management_information_base, &self.configuration_server_state);
+
+        initialization.into_iter().chain(heartbeat).min()
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
@@ -118,63 +122,81 @@ where
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
-    async fn conclude(&mut self, result: Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>>) -> Result<(), ConfigurationServerError<ManagementInformationBase::Error, UserError>> {
+    fn conclude(&mut self, result: Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>>) -> ConfigurationServerOutputs<'_, 's, Address, ManagementInformationBase::Error> {
         match result {
-            Ok(()) => self.flush().await,
+            Ok(()) => self.outputs(None),
             Err(MetaAmsProcedureError::SupplementaryDataError(_) | MetaAmsProcedureError::InvalidSupplementaryDataLength | MetaAmsProcedureError::InvalidMetaAmsEndpointName) => {
                 self.outbox.clear();
 
-                Ok(())
+                self.outputs(None)
             },
             Err(meta_ams_procedure_error) => {
                 self.outbox.clear();
 
-                Err(ConfigurationServerError::MetaAmsProcedureError(meta_ams_procedure_error))
+                self.outputs(Some(ConfigurationServerError::MetaAmsProcedureError(meta_ams_procedure_error)))
             },
         }
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
-    async fn flush(&mut self) -> Result<(), ConfigurationServerError<ManagementInformationBase::Error, UserError>> {
-        for index in 0..self.outbox.transmissions.len() {
-            let transmission = match &self.outbox.transmissions[index] {
-                Some(transmission) => transmission,
-                None => continue,
-            };
+    fn outputs(&mut self, configuration_server_error: Option<ConfigurationServerError<ManagementInformationBase::Error>>) -> ConfigurationServerOutputs<'_, 's, Address, ManagementInformationBase::Error> {
+        ConfigurationServerOutputs {
+            outbox: &mut self.outbox,
+            configuration_server_error,
+        }
+    }
+}
 
-            let transport_request = TransportRequest {
-                transport_service_data_unit: self.outbox.message(transmission.start, transmission.end),
-                destination_transport_service_address: transmission.address.clone(),
-                flow_label: FLOW_LABEL_DEFAULT,
-            };
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigurationServerOutput<'o, Address> {
+    TransportRequest(TransportRequest<'o, Address>),
+    MetaAmsIndication(MetaAmsIndication),
+}
 
-            if self.lower_layer.send(&transport_request).await.is_err()
-                && let Err(user_error) = self.user.send(&MetaAmsIndication::FaultIndication(FaultIndication::new(FaultExpression::TransmissionFailed))).await
-            {
-                self.outbox.clear();
+/// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+#[must_use]
+pub struct ConfigurationServerOutputs<'r, 's, Address, ManagementInformationBaseError> {
+    outbox: &'r mut Outbox<'s, Address>,
+    configuration_server_error: Option<ConfigurationServerError<ManagementInformationBaseError>>,
+}
 
-                return Err(ConfigurationServerError::UserError(user_error));
-            }
+impl<'r, 's, Address, ManagementInformationBaseError> ConfigurationServerOutputs<'r, 's, Address, ManagementInformationBaseError> {
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn poll(&mut self) -> Result<Option<ConfigurationServerOutput<'_, Address>>, ConfigurationServerError<ManagementInformationBaseError>> {
+        if let Some(transmission) = self.outbox.take_transmission() {
+            let transport_service_data_unit = self.outbox.message(transmission.start, transmission.end);
+
+            return Ok(Some(ConfigurationServerOutput::TransportRequest(TransportRequest::new(transport_service_data_unit, transmission.address, FLOW_LABEL_DEFAULT))));
         }
 
-        for index in 0..self.outbox.indications.len() {
-            if let Some(indication) = self.outbox.indications[index]
-                && let Err(user_error) = self.user.send(&indication).await
-            {
-                self.outbox.clear();
-
-                return Err(ConfigurationServerError::UserError(user_error));
-            }
+        if let Some(meta_ams_indication) = self.outbox.take_indication() {
+            return Ok(Some(ConfigurationServerOutput::MetaAmsIndication(meta_ams_indication)));
         }
 
+        match self.configuration_server_error.take() {
+            Some(configuration_server_error) => Err(configuration_server_error),
+            None => Ok(None),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    pub fn transmission_failed(&mut self) -> MetaAmsIndication {
+        MetaAmsIndication::FaultIndication(FaultIndication::new(FaultExpression::TransmissionFailed))
+    }
+}
+
+impl<'r, 's, Address, ManagementInformationBaseError> Drop for ConfigurationServerOutputs<'r, 's, Address, ManagementInformationBaseError> {
+    /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
+    fn drop(&mut self) {
         self.outbox.clear();
-
-        Ok(())
     }
 }
 
 #[cfg(test)]
 mod test {
+    use core::time::Duration;
+
     use crate::function::MetaAmsIndication;
     use crate::function::configuration_server_state::ConfigurationServerStatus;
     use crate::function::test::TestMessage;
@@ -182,51 +204,70 @@ mod test {
     use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_data_unit_header::MetaAmsProtocolDataUnitType;
     use crate::service::asynchronous_message_service::FaultExpression;
     use crate::service::asynchronous_message_service::fault_indication::FaultIndication;
+    use crate::service::test::CONFIGURATION_SERVER_ADDRESS;
     use crate::service::test::ConfigurationServerPools;
-    use crate::service::test::block_on;
+    use crate::service::test::MetaAmsRecorder;
     use crate::service::transport_service::TransportIndication;
 
     #[test]
     fn announces_itself_and_answers_registrar_queries() {
         let mut configuration_server_pools = ConfigurationServerPools::new();
         let mut configuration_server = configuration_server_pools.configuration_server();
+        let mut meta_ams_recorder = MetaAmsRecorder::new(CONFIGURATION_SERVER_ADDRESS);
 
-        assert_eq!(block_on(configuration_server.poll()), Ok(()));
-        assert_eq!(configuration_server.lower_layer.count(), 1);
-        assert_eq!(configuration_server.lower_layer.message(0).destination, 11);
-        assert_eq!(configuration_server.lower_layer.message(0).meta_ams_protocol_data_unit_type(), MetaAmsProtocolDataUnitType::IAmRunning);
+        assert_eq!(meta_ams_recorder.record_configuration_server_outputs(configuration_server.expire_timers()), Ok(()));
+        assert_eq!(meta_ams_recorder.lower_layer.count(), 1);
+        assert_eq!(meta_ams_recorder.lower_layer.message(0).destination, 11);
+        assert_eq!(meta_ams_recorder.lower_layer.message(0).meta_ams_protocol_data_unit_type(), MetaAmsProtocolDataUnitType::IAmRunning);
 
         let registrar_query = TestMessage::new(MetaAmsProtocolDataUnitType::RegistrarQuery, VENTURE_NUMBER, 0, 3, 9, b"host:21\0");
         let transport_indication = TransportIndication::new(&registrar_query.buffer[..registrar_query.length], 21, 0);
 
-        assert_eq!(block_on(configuration_server.transport_indication(&transport_indication)), Ok(()));
-        assert_eq!(configuration_server.lower_layer.count(), 2);
-        assert_eq!(configuration_server.lower_layer.message(1).destination, 21);
-        assert_eq!(configuration_server.lower_layer.message(1).meta_ams_protocol_data_unit_type(), MetaAmsProtocolDataUnitType::RegistrarUnknown);
+        assert_eq!(meta_ams_recorder.record_configuration_server_outputs(configuration_server.transport_indication(transport_indication)), Ok(()));
+        assert_eq!(meta_ams_recorder.lower_layer.count(), 2);
+        assert_eq!(meta_ams_recorder.lower_layer.message(1).destination, 21);
+        assert_eq!(meta_ams_recorder.lower_layer.message(1).meta_ams_protocol_data_unit_type(), MetaAmsProtocolDataUnitType::RegistrarUnknown);
     }
 
     #[test]
     fn ceases_operations_on_i_am_running() {
         let mut configuration_server_pools = ConfigurationServerPools::new();
         let mut configuration_server = configuration_server_pools.configuration_server();
+        let mut meta_ams_recorder = MetaAmsRecorder::new(CONFIGURATION_SERVER_ADDRESS);
         let i_am_running = TestMessage::new(MetaAmsProtocolDataUnitType::IAmRunning, 0, 0, 0, 0, &[]);
         let transport_indication = TransportIndication::new(&i_am_running.buffer[..i_am_running.length], 11, 0);
 
-        assert_eq!(block_on(configuration_server.transport_indication(&transport_indication)), Ok(()));
+        assert_eq!(meta_ams_recorder.record_configuration_server_outputs(configuration_server.transport_indication(transport_indication)), Ok(()));
         assert_eq!(configuration_server.configuration_server_state.status, ConfigurationServerStatus::Stopped);
-        assert_eq!(configuration_server.user.indications[0], Some(MetaAmsIndication::CeaseOperations));
-        assert_eq!(block_on(configuration_server.poll()), Ok(()));
-        assert_eq!(configuration_server.lower_layer.count(), 0);
+        assert_eq!(meta_ams_recorder.user.indications[0], Some(MetaAmsIndication::CeaseOperations));
+        assert_eq!(meta_ams_recorder.record_configuration_server_outputs(configuration_server.expire_timers()), Ok(()));
+        assert_eq!(meta_ams_recorder.lower_layer.count(), 0);
     }
 
     #[test]
     fn reports_failed_transmission() {
         let mut configuration_server_pools = ConfigurationServerPools::new();
         let mut configuration_server = configuration_server_pools.configuration_server();
+        let mut meta_ams_recorder = MetaAmsRecorder::new(CONFIGURATION_SERVER_ADDRESS);
 
-        configuration_server.lower_layer.failing = true;
+        meta_ams_recorder.lower_layer.failing = true;
 
-        assert_eq!(block_on(configuration_server.poll()), Ok(()));
-        assert_eq!(configuration_server.user.indications[0], Some(MetaAmsIndication::FaultIndication(FaultIndication::new(FaultExpression::TransmissionFailed))));
+        assert_eq!(meta_ams_recorder.record_configuration_server_outputs(configuration_server.expire_timers()), Ok(()));
+        assert_eq!(meta_ams_recorder.user.indications[0], Some(MetaAmsIndication::FaultIndication(FaultIndication::new(FaultExpression::TransmissionFailed))));
+    }
+
+    #[test]
+    fn reports_next_expiration() {
+        let mut configuration_server_pools = ConfigurationServerPools::new();
+        let mut configuration_server = configuration_server_pools.configuration_server();
+        let mut meta_ams_recorder = MetaAmsRecorder::new(CONFIGURATION_SERVER_ADDRESS);
+
+        assert_eq!(configuration_server.next_expiration(), Some(Duration::ZERO));
+        assert_eq!(meta_ams_recorder.record_configuration_server_outputs(configuration_server.expire_timers()), Ok(()));
+        assert_eq!(configuration_server.next_expiration(), Some(Duration::from_secs(10)));
+
+        configuration_server.configuration_server_state.status = ConfigurationServerStatus::Stopped;
+
+        assert_eq!(configuration_server.next_expiration(), None);
     }
 }

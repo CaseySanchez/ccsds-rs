@@ -55,10 +55,11 @@ impl<'a> DataFieldReader<'a> {
     /// CCSDS 355.1-B-1 - 5.3.2.4 Extended Procedures PDU Data Field
     pub(crate) fn take_remaining(&mut self) -> &'a [u8] {
         let field_start = self.position;
+        let field_end = self.buffer.len();
 
         self.position = self.buffer.len();
 
-        &self.buffer[field_start..]
+        &self.buffer[field_start..field_end]
     }
 
     /// CCSDS 355.1-B-1 - 5.3.2.4 Extended Procedures PDU Data Field
@@ -147,6 +148,7 @@ pub(crate) fn decode_unsigned(octets: &[u8]) -> Result<u64, ExtendedProceduresDa
 /// CCSDS 355.1-B-1 - 5.3.2.1.2 General
 pub(crate) fn encode_unsigned(value: u64, octets: &mut [u8]) -> Result<(), ExtendedProceduresDataFieldError> {
     let value_octets = value.to_be_bytes();
+
     let unused_length = match value_octets.len().checked_sub(octets.len()) {
         Some(unused_length) => unused_length,
         None => {

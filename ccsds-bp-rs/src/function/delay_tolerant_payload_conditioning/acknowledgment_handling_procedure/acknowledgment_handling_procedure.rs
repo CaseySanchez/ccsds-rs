@@ -26,6 +26,7 @@ impl AcknowledgmentHandlingProcedure {
             Some(profile_index) => profile_index,
             None => return Err(DelayTolerantPayloadConditioningProcedureError::InappropriateAcknowledgment),
         };
+
         let payload_aggregator_index = match state.payload_aggregator_index(source_endpoint_identifier, profile_index) {
             Some(payload_aggregator_index) => payload_aggregator_index,
             None => return Err(DelayTolerantPayloadConditioningProcedureError::InappropriateAcknowledgment),

@@ -127,9 +127,9 @@ mod test {
     use core::time::Duration;
 
     use crate::function::MetaAmsIndication;
-    use crate::function::registrar_state::NotedRegistrar;
     use crate::function::invitation_cancellation_procedure::invitation_cancellation_procedure::InvitationCancellationProcedure;
     use crate::function::invitation_cancellation_procedure::invitation_cancellation_procedure::encode_invitation_cancellation_structure;
+    use crate::function::registrar_state::NotedRegistrar;
     use crate::function::test::ModulePools;
     use crate::function::test::TEST_META_AMS_CONFIGURATION;
     use crate::function::test::TestManagementInformationBase;

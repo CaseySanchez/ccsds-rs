@@ -2,8 +2,8 @@ pub use crate::service_data_unit::bitstream_data::BitstreamDataError;
 
 /// CCSDS 732.0-B-5 - 3.2.3 Bitstream Data
 pub struct BitstreamData<'a> {
-    pub buffer: &'a [u8],
-    pub number_of_bits: usize,
+    buffer: &'a [u8],
+    number_of_bits: usize,
 }
 
 impl<'a> BitstreamData<'a> {
@@ -14,6 +14,16 @@ impl<'a> BitstreamData<'a> {
         }
 
         Ok(Self { buffer, number_of_bits })
+    }
+
+    /// CCSDS 732.0-B-5 - 3.2.3 Bitstream Data
+    pub fn number_of_bits(&self) -> usize {
+        self.number_of_bits
+    }
+
+    /// CCSDS 732.0-B-5 - 3.2.3 Bitstream Data
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 }
 

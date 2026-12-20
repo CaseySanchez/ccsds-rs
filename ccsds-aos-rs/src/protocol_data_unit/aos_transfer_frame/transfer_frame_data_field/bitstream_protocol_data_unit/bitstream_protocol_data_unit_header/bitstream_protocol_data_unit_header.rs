@@ -5,7 +5,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field
 
 /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
 pub struct BitstreamProtocolDataUnitHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> BitstreamProtocolDataUnitHeader<'a> {
@@ -16,6 +16,11 @@ impl<'a> BitstreamProtocolDataUnitHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
@@ -50,6 +55,7 @@ impl<'a> BitstreamProtocolDataUnitHeader<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BITSTREAM_DATA_POINTER_ONLY_IDLE_DATA;
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BitstreamProtocolDataUnitHeaderError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::bitstream_protocol_data_unit_header::BitstreamProtocolDataUnitHeader;
 
@@ -70,5 +76,17 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(BitstreamProtocolDataUnitHeader::new(&[0u8; 3]), Err(BitstreamProtocolDataUnitHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let octets = match BitstreamProtocolDataUnitHeader::new(&buffer) {
+            Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header.buffer(),
+            Err(bitstream_protocol_data_unit_header_error) => panic!("invalid bitstream protocol data unit header: {:?}", bitstream_protocol_data_unit_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

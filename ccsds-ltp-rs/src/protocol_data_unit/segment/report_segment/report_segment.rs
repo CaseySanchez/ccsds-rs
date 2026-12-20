@@ -33,6 +33,7 @@ impl<'a> ReportSegment<'a> {
 
         for value in values.iter_mut() {
             let value_start = position;
+
             let (decoded, value_length) = match SelfDelimitingNumericValue::decode(&buffer[value_start..]) {
                 Ok(decoded) => decoded,
                 Err(error) => return Err(ReportSegmentError::SelfDelimitingNumericValueError(error)),
@@ -44,10 +45,12 @@ impl<'a> ReportSegment<'a> {
 
         let [report_serial_number, checkpoint_serial_number, upper_bound, lower_bound, reception_claim_count] = values;
         let reception_claims_start = position;
+
         let (reception_claims, reception_claims_length) = match ReceptionClaims::decode(reception_claim_count, &buffer[reception_claims_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
+
         let reception_claims_end = reception_claims_start + reception_claims_length;
 
         Ok((Self::new(report_serial_number, checkpoint_serial_number, upper_bound, lower_bound, reception_claims), reception_claims_end))
@@ -128,10 +131,12 @@ impl<'a> ReportSegment<'a> {
         }
 
         let reception_claims_start = position;
+
         let reception_claims_length = match self.reception_claims.encode(&mut buffer[reception_claims_start..]) {
             Ok(reception_claims_length) => reception_claims_length,
             Err(error) => return Err(error),
         };
+
         let reception_claims_end = reception_claims_start + reception_claims_length;
 
         Ok(reception_claims_end)

@@ -53,6 +53,7 @@ impl DataProtocolDataUnitHandlingProcedure {
                 Err(error) => return Err(error),
             },
         };
+
         let payload_sequence_number = header.payload_sequence_number;
 
         if payload_sequence_number == 0 {
@@ -77,8 +78,10 @@ impl DataProtocolDataUnitHandlingProcedure {
             Some(preceding_payload_sequence_number) => preceding_payload_sequence_number,
             None => payload_counter - 1,
         };
+
         let expiration_time = reception.time_of_delivery.saturating_add(reception.remaining_time_to_live).saturating_sub(1).max(reception.now);
         let placeholder_expiration_time = if payload_sequence_number > preceding_payload_sequence_number + 1 { Some(expiration_time) } else { None };
+
         let received = match state.received_data_protocol_data_units.iter_mut().find(|received| !received.in_use) {
             Some(received) => received,
             None => return Err(DelayTolerantPayloadConditioningProcedureError::ReceivedDataProtocolDataUnitPoolFull),
@@ -109,7 +112,9 @@ impl DataProtocolDataUnitHandlingProcedure {
             Some(collector_index) => collector_index,
             None => return Err(DelayTolerantPayloadConditioningProcedureError::DataProtocolDataUnitCollectorPoolFull),
         };
+
         let collector = &mut state.data_protocol_data_unit_collectors[collector_index];
+
         let source_endpoint_identifier_length = match source_endpoint_identifier.encode(collector.source_endpoint_identifier_buffer) {
             Ok(length) => length,
             Err(_) => return Err(DelayTolerantPayloadConditioningProcedureError::EndpointIdentifierBufferTooSmall),

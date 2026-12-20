@@ -9,7 +9,7 @@ pub use crate::protocol_data_unit::encapsulation_packet::packet_header::PacketHe
 
 /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
 pub struct PacketHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> PacketHeader<'a> {
@@ -20,6 +20,11 @@ impl<'a> PacketHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 133.1-B-3 - 4.1.2.1 General
@@ -248,5 +253,17 @@ mod test {
         assert_eq!(packet_header.user_defined_field(), None);
         assert_eq!(packet_header.ccsds_defined_field(), None);
         assert_eq!(packet_header.packet_length(), None);
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; 2];
+
+        let octets = match PacketHeader::new(&buffer) {
+            Ok(packet_header) => packet_header.buffer(),
+            Err(packet_header_error) => panic!("invalid packet header: {:?}", packet_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

@@ -7,7 +7,7 @@ pub use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_fiel
 
 /// CCSDS 732.1-B-3 - 4.1.4 Transfer Frame Data Field
 pub struct TransferFrameDataField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFrameDataField<'a> {
@@ -18,6 +18,11 @@ impl<'a> TransferFrameDataField<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.4 Transfer Frame Data Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.1-B-3 - 4.1.4.2.1 General
@@ -39,8 +44,9 @@ impl<'a> TransferFrameDataField<'a> {
     }
 
     /// CCSDS 732.1-B-3 - 4.1.4.2 Transfer Frame Data Field Header
-    pub fn transfer_frame_data_field_header(&self) -> Result<TransferFrameDataFieldHeader<'_>, TransferFrameDataFieldError> {
+    pub fn transfer_frame_data_field_header(&self) -> Result<TransferFrameDataFieldHeader<'a>, TransferFrameDataFieldError> {
         let transfer_frame_data_field_header_start = 0usize;
+
         let transfer_frame_data_field_header_end = match self.transfer_frame_data_field_header_length() {
             Ok(transfer_frame_data_field_header_length) => transfer_frame_data_field_header_start + transfer_frame_data_field_header_length,
             Err(transfer_frame_data_field_error) => return Err(transfer_frame_data_field_error),
@@ -53,9 +59,16 @@ impl<'a> TransferFrameDataField<'a> {
     }
 
     /// CCSDS 732.1-B-3 - 4.1.4.3 Transfer Frame Data Zone
-    pub fn transfer_frame_data_zone(&self) -> Result<&[u8], TransferFrameDataFieldError> {
+    pub fn transfer_frame_data_zone(&self) -> Result<&'a [u8], TransferFrameDataFieldError> {
         match self.transfer_frame_data_field_header_length() {
-            Ok(transfer_frame_data_field_header_length) => Ok(&self.buffer[transfer_frame_data_field_header_length..]),
+            Ok(transfer_frame_data_field_header_length) => {
+                let transfer_frame_data_field_header_start = 0usize;
+                let transfer_frame_data_field_header_end = transfer_frame_data_field_header_start + transfer_frame_data_field_header_length;
+                let transfer_frame_data_zone_start = transfer_frame_data_field_header_end;
+                let transfer_frame_data_zone_end = self.buffer.len();
+
+                Ok(&self.buffer[transfer_frame_data_zone_start..transfer_frame_data_zone_end])
+            },
             Err(transfer_frame_data_field_error) => Err(transfer_frame_data_field_error),
         }
     }
@@ -63,6 +76,7 @@ impl<'a> TransferFrameDataField<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::TRANSFER_FRAME_DATA_FIELD_LENGTH_MINIMUM;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::TransferFrameDataFieldError;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::transfer_frame_data_field::TransferFrameDataField;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_data_field::transfer_frame_data_field_header::TransferFrameDataZoneConstructionRules;
@@ -70,6 +84,7 @@ mod test {
     #[test]
     fn splits_header_and_zone() {
         let buffer = [0b0000_0000, 0x00, 0x01, 0xAA, 0xBB];
+
         let transfer_frame_data_field = match TransferFrameDataField::new(&buffer) {
             Ok(transfer_frame_data_field) => transfer_frame_data_field,
             Err(error) => panic!("{error:?}"),
@@ -94,5 +109,17 @@ mod test {
     fn rejects_invalid_lengths() {
         assert!(matches!(TransferFrameDataField::new(&[]), Err(TransferFrameDataFieldError::InvalidLength)));
         assert_eq!(TransferFrameDataField { buffer: &[0x00, 0x00] }.transfer_frame_data_zone(), Err(TransferFrameDataFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_DATA_FIELD_LENGTH_MINIMUM];
+
+        let octets = match TransferFrameDataField::new(&buffer) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field.buffer(),
+            Err(transfer_frame_data_field_error) => panic!("invalid transfer frame data field: {:?}", transfer_frame_data_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

@@ -97,6 +97,7 @@ mod test {
     fn demultiplexes_transfer_frames() {
         let mut master_channel_frame_service_access_points = [MasterChannelFrameServiceAccessPoint::new(master_channel_identifier(2))];
         let physical_channel = PhysicalChannelManagedParameters { valid_spacecraft_identifiers: &VALID_SPACECRAFT_IDENTIFIERS, ..physical_channel(8) };
+
         let mut master_channel_demultiplexing_function = match MasterChannelDemultiplexingFunction::new(physical_channel, &mut master_channel_frame_service_access_points) {
             Ok(master_channel_demultiplexing_function) => master_channel_demultiplexing_function,
             Err(master_channel_demultiplexing_function_error) => panic!("invalid master channel demultiplexing function: {:?}", master_channel_demultiplexing_function_error),

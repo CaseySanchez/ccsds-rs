@@ -193,10 +193,12 @@ mod test {
     #[test]
     fn generates_master_channel_frame_count() {
         let mut buffer = [0u8; 16];
+
         let mut master_channel_generation_function = match MasterChannelGenerationFunction::new(physical_channel(16), master_channel(None, false), &mut buffer) {
             Ok(master_channel_generation_function) => master_channel_generation_function,
             Err(master_channel_generation_function_error) => panic!("invalid master channel generation function: {:?}", master_channel_generation_function_error),
         };
+
         let mut transfer_frame = [0xA0u8; 16];
 
         transfer_frame[0] = 0x00;
@@ -218,10 +220,12 @@ mod test {
     #[test]
     fn inserts_frame_secondary_header_and_operational_control_field() {
         let mut buffer = [0u8; 18];
+
         let mut master_channel_generation_function = match MasterChannelGenerationFunction::new(physical_channel(18), master_channel(Some(2), true), &mut buffer) {
             Ok(master_channel_generation_function) => master_channel_generation_function,
             Err(master_channel_generation_function_error) => panic!("invalid master channel generation function: {:?}", master_channel_generation_function_error),
         };
+
         let mut transfer_frame = [0u8; 18];
 
         transfer_frame[1] = 0x13;

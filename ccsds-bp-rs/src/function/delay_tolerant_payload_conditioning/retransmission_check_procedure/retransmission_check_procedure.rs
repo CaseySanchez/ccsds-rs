@@ -34,6 +34,11 @@ impl RetransmissionCheckProcedure {
 
         None
     }
+
+    /// CCSDS 734.2-B-1 - E3.7 Retransmission Check
+    pub fn next_expiration(&self, state: &DelayTolerantPayloadConditioningState<'_>) -> Option<u64> {
+        state.outbound_data_protocol_data_units.iter().filter(|outbound| outbound.in_use && outbound.transmission_count != 0).map(|outbound| outbound.acknowledgment_deadline).min()
+    }
 }
 
 #[cfg(test)]
@@ -72,5 +77,24 @@ mod test {
 
         assert_eq!(procedure.check(&mut state, &transmission_profiles, 30, 0), None);
         assert!(!state.outbound_data_protocol_data_units[0].in_use);
+    }
+
+    #[test]
+    fn reports_the_earliest_acknowledgment_deadline() {
+        delay_tolerant_payload_conditioning_state!(state);
+
+        let procedure = RetransmissionCheckProcedure::new();
+
+        state.outbound_data_protocol_data_units[0].acknowledgment_deadline = 10;
+        state.outbound_data_protocol_data_units[0].in_use = true;
+        state.outbound_data_protocol_data_units[1].transmission_count = 1;
+        state.outbound_data_protocol_data_units[1].acknowledgment_deadline = 30;
+        state.outbound_data_protocol_data_units[1].in_use = true;
+
+        assert_eq!(procedure.next_expiration(&state), Some(30));
+
+        state.outbound_data_protocol_data_units[1].in_use = false;
+
+        assert_eq!(procedure.next_expiration(&state), None);
     }
 }

@@ -1,5 +1,5 @@
-use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::CODE_GENERATOR_POLYNOMIAL;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::CODEWORD_SYMBOLS;
+use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::CODE_GENERATOR_POLYNOMIAL;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FIELD_GENERATOR_POLYNOMIAL;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::FIRST_ROOT_EXPONENT;
 use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_primary_header::frame_header_error_control::PARITY_SYMBOLS;

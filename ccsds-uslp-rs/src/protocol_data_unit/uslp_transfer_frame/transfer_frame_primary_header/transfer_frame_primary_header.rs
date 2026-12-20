@@ -11,7 +11,7 @@ pub use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_h
 
 /// CCSDS 732.1-B-3 - 4.1.2 Transfer Frame Primary Header
 pub struct TransferFramePrimaryHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFramePrimaryHeader<'a> {
@@ -22,6 +22,11 @@ impl<'a> TransferFramePrimaryHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.1-B-3 - 4.1.2 Transfer Frame Primary Header
@@ -202,6 +207,7 @@ mod test {
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::EndOfFramePrimaryHeaderFlag;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::ProtocolControlCommandFlag;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::SourceOrDestinationIdentifier;
+    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH_MINIMUM;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::transfer_frame_primary_header::TransferFramePrimaryHeader;
 
@@ -260,5 +266,17 @@ mod test {
         buffer = BUFFER;
         buffer[6] = 0xCB;
         assert_eq!(TransferFramePrimaryHeader { buffer: &buffer }.validate(), Err(TransferFramePrimaryHeaderError::InvalidVirtualChannelFrameCountLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH_MINIMUM];
+
+        let octets = match TransferFramePrimaryHeader::new(&buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.buffer(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

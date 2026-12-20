@@ -13,7 +13,7 @@ use crate::protocol_data_unit::application_ams_message::application_ams_message_
 
 /// CCSDS 735.1-B-1 - 5.2.1 General
 pub struct ApplicationAmsMessageHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> ApplicationAmsMessageHeaderMut<'a> {
@@ -24,6 +24,16 @@ impl<'a> ApplicationAmsMessageHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.2.1 General
@@ -325,5 +335,18 @@ mod test {
         let mut buffer = [0u8; 17];
 
         assert_eq!(ApplicationAmsMessageHeaderMut::new(&mut buffer).err(), Some(ApplicationAmsMessageHeaderError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let mut buffer = [0u8; APPLICATION_AMS_MESSAGE_HEADER_LENGTH];
+        let expected = buffer;
+        let mut application_ams_message_header_mut = ApplicationAmsMessageHeaderMut::new(&mut buffer).unwrap();
+
+        assert_eq!(application_ams_message_header_mut.buffer(), &expected[..]);
+
+        application_ams_message_header_mut.buffer_mut()[0] = 0xFF;
+
+        assert_eq!(application_ams_message_header_mut.buffer()[0], 0xFF);
     }
 }

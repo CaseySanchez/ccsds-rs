@@ -1,29 +1,44 @@
 use crate::service::GlobalVirtualChannelIdentifier;
+use crate::service::ServiceError;
 use crate::service_data_unit::operational_control_field_service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnit;
 
 /// CCSDS 132.0-B-3 - 3.6.3.3 VC_OCF.indication
-pub struct VirtualChannelOperationalControlFieldIndication<'a> {
-    pub operational_control_field_service_data_unit: OperationalControlFieldServiceDataUnit<'a>,
+pub struct VirtualChannelOperationalControlFieldIndication<OperationalControlFieldServiceDataUnitBuffer> {
+    pub operational_control_field_service_data_unit: OperationalControlFieldServiceDataUnitBuffer,
     pub global_virtual_channel_identifier: GlobalVirtualChannelIdentifier,
     pub operational_control_field_service_data_unit_loss_flag: Option<bool>,
 }
 
+impl<OperationalControlFieldServiceDataUnitBuffer: AsRef<[u8]>> VirtualChannelOperationalControlFieldIndication<OperationalControlFieldServiceDataUnitBuffer> {
+    /// CCSDS 132.0-B-3 - 3.6.3.3 VC_OCF.indication
+    pub fn new(operational_control_field_service_data_unit: OperationalControlFieldServiceDataUnitBuffer, global_virtual_channel_identifier: GlobalVirtualChannelIdentifier, operational_control_field_service_data_unit_loss_flag: Option<bool>) -> Result<Self, ServiceError> {
+        if let Err(operational_control_field_service_data_unit_error) = OperationalControlFieldServiceDataUnit::new(operational_control_field_service_data_unit.as_ref()) {
+            return Err(ServiceError::OperationalControlFieldServiceDataUnitError(operational_control_field_service_data_unit_error));
+        }
+
+        Ok(Self { operational_control_field_service_data_unit, global_virtual_channel_identifier, operational_control_field_service_data_unit_loss_flag })
+    }
+}
+
 #[cfg(test)]
 mod test {
+    use crate::service::ServiceError;
     use crate::service::test::global_virtual_channel_identifier;
     use crate::service::virtual_channel_operational_control_field_service::virtual_channel_operational_control_field_indication::VirtualChannelOperationalControlFieldIndication;
-    use crate::service_data_unit::operational_control_field_service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnit;
+    use crate::service_data_unit::operational_control_field_service_data_unit::OperationalControlFieldServiceDataUnitError;
 
     #[test]
-    fn holds_parameters() {
+    fn validates_operational_control_field_service_data_unit() {
         let buffer = [0u8; 4];
-        let operational_control_field_service_data_unit = match OperationalControlFieldServiceDataUnit::new(&buffer) {
-            Ok(operational_control_field_service_data_unit) => operational_control_field_service_data_unit,
-            Err(_) => panic!("invalid operational control field service data unit"),
-        };
 
-        let virtual_channel_operational_control_field_indication = VirtualChannelOperationalControlFieldIndication { operational_control_field_service_data_unit, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 2), operational_control_field_service_data_unit_loss_flag: None };
+        match VirtualChannelOperationalControlFieldIndication::new(&buffer, global_virtual_channel_identifier(1, 2), None) {
+            Ok(virtual_channel_operational_control_field_indication) => {
+                assert_eq!(virtual_channel_operational_control_field_indication.operational_control_field_service_data_unit, &buffer);
+                assert_eq!(virtual_channel_operational_control_field_indication.global_virtual_channel_identifier, global_virtual_channel_identifier(1, 2));
+            },
+            Err(service_error) => panic!("{service_error:?}"),
+        }
 
-        assert_eq!(virtual_channel_operational_control_field_indication.global_virtual_channel_identifier, global_virtual_channel_identifier(1, 2));
+        assert!(matches!(VirtualChannelOperationalControlFieldIndication::new(&[], global_virtual_channel_identifier(1, 2), None), Err(ServiceError::OperationalControlFieldServiceDataUnitError(OperationalControlFieldServiceDataUnitError::InvalidLength))));
     }
 }

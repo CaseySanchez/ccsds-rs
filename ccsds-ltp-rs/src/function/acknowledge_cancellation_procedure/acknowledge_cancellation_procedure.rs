@@ -72,7 +72,9 @@ impl AcknowledgeCancellationProcedure {
         } else {
             None
         };
+
         let destination_ltp_engine_identifier = transmission_session_index.and_then(|transmission_session_index| engine_state.transmission_sessions[transmission_session_index].state).map(|state| state.destination_ltp_engine_identifier);
+
         let (remote_engine_identifier, address) = match destination_ltp_engine_identifier.and_then(|destination_ltp_engine_identifier| management_information_base.remote_engine_configuration_information(destination_ltp_engine_identifier)) {
             Some(remote_engine_configuration_information) => (Some(remote_engine_configuration_information.remote_engine_identifier), remote_engine_configuration_information.underlying_communication_protocols_address),
             None => (None, underlying_communication_protocols_address),
@@ -108,10 +110,10 @@ mod test {
     use crate::function::EngineIndication;
     use crate::function::acknowledge_cancellation_procedure::acknowledge_cancellation_procedure::AcknowledgeCancellationProcedure;
     use crate::function::engine_state::QueuedSegment;
-    use crate::function::test::client_service_data;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::TestManagementInformationBase;
     use crate::function::test::UNCONFIGURED_ENGINE_IDENTIFIER;
+    use crate::function::test::client_service_data;
     use crate::function::test::reception_session_state;
     use crate::function::test::test_engine_state;
     use crate::function::test::transmission_session_state;

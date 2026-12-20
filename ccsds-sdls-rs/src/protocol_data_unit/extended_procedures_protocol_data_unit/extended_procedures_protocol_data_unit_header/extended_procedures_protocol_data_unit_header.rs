@@ -7,7 +7,7 @@ use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_
 
 /// CCSDS 355.1-B-1 - 5.3.2.2 Extended Procedures PDU Header
 pub struct ExtendedProceduresProtocolDataUnitHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> ExtendedProceduresProtocolDataUnitHeader<'a> {
@@ -20,6 +20,11 @@ impl<'a> ExtendedProceduresProtocolDataUnitHeader<'a> {
         Ok(Self { buffer })
     }
 
+    /// CCSDS 355.1-B-1 - 5.3.2.2 Extended Procedures PDU Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
+
     /// CCSDS 355.1-B-1 - 5.3.2.3.2 Extended Procedures PDU Data Field Length
     pub fn validate(&self) -> Result<(), ExtendedProceduresProtocolDataUnitHeaderError> {
         if !self.extended_procedures_data_field_length().is_multiple_of(EXTENDED_PROCEDURES_DATA_FIELD_LENGTH_ALIGNMENT) {
@@ -30,11 +35,14 @@ impl<'a> ExtendedProceduresProtocolDataUnitHeader<'a> {
     }
 
     /// CCSDS 355.1-B-1 - 5.3.2.2.1.2 Extended Procedures Tag
-    pub fn extended_procedures_tag(&self) -> ExtendedProceduresTag<'_> {
+    pub fn extended_procedures_tag(&self) -> ExtendedProceduresTag<'a> {
         let extended_procedures_tag_start = 0usize;
         let extended_procedures_tag_end = extended_procedures_tag_start + EXTENDED_PROCEDURES_TAG_LENGTH;
 
-        ExtendedProceduresTag { buffer: &self.buffer[extended_procedures_tag_start..extended_procedures_tag_end] }
+        match ExtendedProceduresTag::new(&self.buffer[extended_procedures_tag_start..extended_procedures_tag_end]) {
+            Ok(extended_procedures_tag) => extended_procedures_tag,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 355.1-B-1 - 5.3.2.3 Extended Procedures PDU Data Field Length
@@ -50,6 +58,7 @@ impl<'a> ExtendedProceduresProtocolDataUnitHeader<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
     use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::ExtendedProceduresProtocolDataUnitHeaderError;
     use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::extended_procedures_protocol_data_unit_header::ExtendedProceduresProtocolDataUnitHeader;
     use crate::protocol_data_unit::extended_procedures_protocol_data_unit::extended_procedures_protocol_data_unit_header::extended_procedures_tag::ProcedureType;
@@ -78,5 +87,17 @@ mod test {
         }
 
         assert_eq!(ExtendedProceduresProtocolDataUnitHeader::new(&[0u8; 4]).err(), Some(ExtendedProceduresProtocolDataUnitHeaderError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let octets = match ExtendedProceduresProtocolDataUnitHeader::new(&buffer) {
+            Ok(extended_procedures_protocol_data_unit_header) => extended_procedures_protocol_data_unit_header.buffer(),
+            Err(extended_procedures_protocol_data_unit_header_error) => panic!("invalid extended procedures protocol data unit header: {:?}", extended_procedures_protocol_data_unit_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

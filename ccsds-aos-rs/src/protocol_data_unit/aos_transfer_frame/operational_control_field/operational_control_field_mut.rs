@@ -6,7 +6,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::operational_control_field
 
 /// CCSDS 732.0-B-5 - 4.1.5 Operational Control Field
 pub struct OperationalControlFieldMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> OperationalControlFieldMut<'a> {
@@ -17,6 +17,16 @@ impl<'a> OperationalControlFieldMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.5 Operational Control Field
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.5 Operational Control Field
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.5.4 Type Flag
@@ -72,6 +82,7 @@ impl<'a> OperationalControlFieldMut<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::aos_transfer_frame::operational_control_field::OPERATIONAL_CONTROL_FIELD_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::operational_control_field::OperationalControlFieldError;
     use crate::protocol_data_unit::aos_transfer_frame::operational_control_field::Type2Report;
     use crate::protocol_data_unit::aos_transfer_frame::operational_control_field::TypeFlag;
@@ -97,5 +108,22 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(OperationalControlFieldMut::new(&mut [0u8; 3]), Err(OperationalControlFieldError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; OPERATIONAL_CONTROL_FIELD_LENGTH];
+
+        let mut operational_control_field = match OperationalControlFieldMut::new(&mut buffer) {
+            Ok(operational_control_field) => operational_control_field,
+            Err(operational_control_field_error) => panic!("invalid operational control field: {:?}", operational_control_field_error),
+        };
+
+        assert_eq!(operational_control_field.buffer(), &[0u8; OPERATIONAL_CONTROL_FIELD_LENGTH]);
+
+        operational_control_field.buffer_mut().fill(0xFF);
+
+        assert_eq!(operational_control_field.buffer(), &[0xFF; OPERATIONAL_CONTROL_FIELD_LENGTH]);
+        assert_eq!(buffer, [0xFF; OPERATIONAL_CONTROL_FIELD_LENGTH]);
     }
 }

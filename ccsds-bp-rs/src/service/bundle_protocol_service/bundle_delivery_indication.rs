@@ -2,14 +2,14 @@ use crate::service::bundle_protocol_service::HeaderInformation;
 
 /// CCSDS 734.2-B-1 - 4.4.8 BundleDelivery.indication
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BundleDeliveryIndication<'a> {
+pub struct BundleDeliveryIndication<'a, ApplicationDataUnit> {
     pub header_information: HeaderInformation<'a>,
-    pub application_data_unit: &'a [u8],
+    pub application_data_unit: ApplicationDataUnit,
 }
 
-impl<'a> BundleDeliveryIndication<'a> {
+impl<'a, ApplicationDataUnit: AsRef<[u8]>> BundleDeliveryIndication<'a, ApplicationDataUnit> {
     /// CCSDS 734.2-B-1 - 4.4.8 BundleDelivery.indication
-    pub fn new(header_information: HeaderInformation<'a>, application_data_unit: &'a [u8]) -> Self {
+    pub fn new(header_information: HeaderInformation<'a>, application_data_unit: ApplicationDataUnit) -> Self {
         Self {
             header_information,
             application_data_unit,
@@ -36,6 +36,7 @@ mod test {
             application_data_unit_is_an_administrative_record: false,
             acknowledgement_by_application_is_requested: true,
         };
+
         let bundle_delivery_indication = BundleDeliveryIndication::new(header_information, b"data");
 
         assert_eq!(bundle_delivery_indication.header_information, header_information);

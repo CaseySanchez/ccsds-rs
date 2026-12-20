@@ -78,6 +78,15 @@ impl Timer {
     pub fn is_expired(&self, now: Duration) -> bool {
         !self.suspended && now >= self.expected_arrival_time
     }
+
+    /// RFC 5326 - 6.7 Retransmit Checkpoint
+    pub fn expiration(&self) -> Option<Duration> {
+        if self.suspended {
+            return None;
+        }
+
+        Some(self.expected_arrival_time)
+    }
 }
 
 /// RFC 5326 - 6.15 Start Cancel Timer
@@ -361,6 +370,7 @@ pub(crate) fn queue_cancel_segment_from_block_receiver<Mib: ManagementInformatio
     };
 
     let remote_engine_identifier = state.session_identifier.session_originator;
+
     let remote_engine_configuration_information = match management_information_base.remote_engine_configuration_information(remote_engine_identifier) {
         Some(remote_engine_configuration_information) => remote_engine_configuration_information,
         None => {
@@ -406,6 +416,7 @@ pub(crate) fn cancel_transmission_session_with<Mib: ManagementInformationBase>(
         Some(state) => state.session_identifier,
         None => return Err(ProcedureError::UnknownSession),
     };
+
     let client_service_data = transmission_client_service_data(engine_state, transmission_session_index);
 
     cancel_transmission_session(engine_state, transmission_session_index);
@@ -429,6 +440,7 @@ pub(crate) fn cancel_reception_session_with<Mib: ManagementInformationBase>(
         Some(state) => state.session_identifier,
         None => return Err(ProcedureError::UnknownSession),
     };
+
     let client_service_data = reception_client_service_data(engine_state, reception_session_index);
 
     cancel_reception_session(engine_state, reception_session_index);
@@ -457,10 +469,12 @@ pub(crate) fn transmission_client_service_data<Address>(engine_state: &EngineSta
 /// CCSDS 734.1-B-1 - 7.2.3.5.2 Reception Cancellation
 pub(crate) fn reception_client_service_data<Address>(engine_state: &EngineState<'_, Address>, reception_session_index: usize) -> ClientServiceData {
     let reception_session = &engine_state.reception_sessions[reception_session_index];
+
     let received_prefix_length = match reception_session.received_scopes.iter().next() {
         Some(scope) if scope.lower_bound == 0 => scope.upper_bound,
         _ => 0,
     };
+
     let (client_service_identifier, length) = match &reception_session.state {
         Some(state) => (state.client_service_identifier, state.red_part_length.map_or(received_prefix_length, |red_part_length| red_part_length.min(received_prefix_length)) as usize),
         None => (0, 0),
@@ -713,5 +727,30 @@ pub(crate) mod test {
             red_part_delivered: false,
             cancellation: None,
         }
+    }
+
+    #[test]
+    fn expires_at_the_expected_arrival_time() {
+        let timer = crate::function::Timer {
+            transmission_time: Duration::from_secs(1),
+            expected_arrival_time: Duration::from_secs(5),
+            suspended: false,
+        };
+
+        assert!(!timer.is_expired(Duration::from_secs(4)));
+        assert!(timer.is_expired(Duration::from_secs(5)));
+        assert_eq!(timer.expiration(), Some(Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn does_not_expire_while_suspended() {
+        let timer = crate::function::Timer {
+            transmission_time: Duration::from_secs(1),
+            expected_arrival_time: Duration::from_secs(5),
+            suspended: true,
+        };
+
+        assert!(!timer.is_expired(Duration::from_secs(5)));
+        assert_eq!(timer.expiration(), None);
     }
 }

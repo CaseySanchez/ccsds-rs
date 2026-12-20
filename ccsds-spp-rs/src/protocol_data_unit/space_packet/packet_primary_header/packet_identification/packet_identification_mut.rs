@@ -1,8 +1,8 @@
 use core::unreachable;
 
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::APPLICATION_PROCESS_IDENTIFIER_IDLE;
-use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PACKET_IDENTIFICATION_LENGTH;
 use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::APPLICATION_PROCESS_IDENTIFIER_MAXIMUM;
+use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PACKET_IDENTIFICATION_LENGTH;
 
 pub use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PacketIdentificationError;
 pub use crate::protocol_data_unit::space_packet::packet_primary_header::packet_identification::PacketType;
@@ -10,7 +10,7 @@ pub use crate::protocol_data_unit::space_packet::packet_primary_header::packet_i
 
 /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
 pub struct PacketIdentificationMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> PacketIdentificationMut<'a> {
@@ -21,6 +21,16 @@ impl<'a> PacketIdentificationMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
@@ -160,5 +170,28 @@ mod test {
                 Err(_) => panic!("invalid packet identification length"),
             }
         }
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0x15, 0xA5];
+
+        let mut packet_identification = match PacketIdentificationMut::new(&mut buffer) {
+            Ok(packet_identification) => packet_identification,
+            Err(packet_identification_error) => panic!("invalid packet identification: {:?}", packet_identification_error),
+        };
+
+        assert_eq!(packet_identification.buffer(), &[0x15, 0xA5]);
+
+        packet_identification.buffer_mut().copy_from_slice(&[0x0F, 0xFE]);
+
+        assert_eq!(packet_identification.buffer(), &[0x0F, 0xFE]);
+        assert_eq!(buffer, [0x0F, 0xFE]);
+    }
+
+    #[test]
+    fn rejects_invalid_length() {
+        assert_eq!(PacketIdentificationMut::new(&mut [0u8; 1]).err(), Some(PacketIdentificationError::InvalidLength));
+        assert_eq!(PacketIdentificationMut::new(&mut [0u8; 3]).err(), Some(PacketIdentificationError::InvalidLength));
     }
 }

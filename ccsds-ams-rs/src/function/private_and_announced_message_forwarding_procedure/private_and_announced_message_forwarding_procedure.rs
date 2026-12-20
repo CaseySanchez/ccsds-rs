@@ -21,9 +21,9 @@ impl PrivateAndAnnouncedMessageForwardingProcedure {
     }
 
     /// CCSDS 735.1-B-1 - 4.4.8 Forwarding of Private and Announced Messages via RAMS
-    pub fn forward<ManagementInformationBase: RemoteAmsGatewayManagementInformationBase>(&self, management_information_base: &ManagementInformationBase, remote_ams_gateway_state: &RemoteAmsGatewayState<'_, ManagementInformationBase::Neighbor>, message_indication: &MessageIndication<'_>, outbox: &mut RemoteAmsOutbox<'_, ManagementInformationBase::Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBase::Error>> {
-        let application_data = match message_indication.application_data {
-            Some(application_data) => application_data,
+    pub fn forward<ManagementInformationBase: RemoteAmsGatewayManagementInformationBase, ApplicationData: AsRef<[u8]>>(&self, management_information_base: &ManagementInformationBase, remote_ams_gateway_state: &RemoteAmsGatewayState<'_, ManagementInformationBase::Neighbor>, message_indication: &MessageIndication<ApplicationData>, outbox: &mut RemoteAmsOutbox<'_, ManagementInformationBase::Neighbor>) -> Result<(), RemoteAmsProcedureError<ManagementInformationBase::Error>> {
+        let application_data = match &message_indication.application_data {
+            Some(application_data) => application_data.as_ref(),
             None => return Ok(()),
         };
 
@@ -94,7 +94,7 @@ mod test {
         TestRemoteAmsProtocolDataUnit::new(&envelope, &application_ams_message[..application_ams_message_length])
     }
 
-    fn message_indication(application_data: &[u8]) -> MessageIndication<'_> {
+    fn message_indication(application_data: &[u8]) -> MessageIndication<&[u8]> {
         MessageIndication::new(LOCAL_CONTINUUM_NUMBER, 0, 2, -2, 8, 0, u16::try_from(application_data.len()).unwrap(), Some(application_data), None).unwrap()
     }
 
@@ -120,7 +120,7 @@ mod test {
         let (address, remote_ams_protocol_data_unit) = remote_transmitted(&outbox, 0);
 
         assert_eq!(address, FIRST_NEIGHBOR);
-        assert_eq!(remote_ams_protocol_data_unit.buffer, &send.buffer[..send.length]);
+        assert_eq!(remote_ams_protocol_data_unit.buffer(), &send.buffer[..send.length]);
 
         outbox.clear();
 

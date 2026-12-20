@@ -1,4 +1,4 @@
-use ccsds_io_rs::sender::Sender;
+use core::ops::Range;
 
 use crate::function::delay_tolerant_payload_conditioning::DelayTolerantPayloadConditioningProcedureError;
 use crate::function::delay_tolerant_payload_conditioning::ElisionFunction;
@@ -16,18 +16,21 @@ use crate::function::delay_tolerant_payload_conditioning::payload_time_limit_che
 use crate::function::delay_tolerant_payload_conditioning::placeholder_expiration_procedure::placeholder_expiration_procedure::PlaceholderExpirationProcedure;
 use crate::function::delay_tolerant_payload_conditioning::retransmission_check_procedure::retransmission_check_procedure::RetransmissionCheckProcedure;
 use crate::function::delay_tolerant_payload_conditioning::topic_registration_procedure::topic_registration_procedure::TopicRegistrationProcedure;
+use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
 use crate::protocol_data_unit::delay_tolerant_payload_conditioning_protocol_data_unit::ProtocolDataUnitType;
+use crate::protocol_data_unit::delay_tolerant_payload_conditioning_protocol_data_unit::data_item_block::DataItemBlocks;
 use crate::protocol_data_unit::delay_tolerant_payload_conditioning_protocol_data_unit::delay_tolerant_payload_conditioning_protocol_data_unit::DelayTolerantPayloadConditioningProtocolDataUnit;
 use crate::protocol_data_unit::delay_tolerant_payload_conditioning_protocol_data_unit::delay_tolerant_payload_conditioning_protocol_data_unit_header::DelayTolerantPayloadConditioningProtocolDataUnitHeader;
+use crate::protocol_data_unit::delay_tolerant_payload_conditioning_protocol_data_unit::topic_block::TopicBlocks;
 use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier::EndpointIdentifier;
 use crate::protocol_data_unit::self_delimiting_numeric_value::SELF_DELIMITING_NUMERIC_VALUE_MAXIMUM_LENGTH;
 use crate::service::bundle_protocol_agent::Clock;
 use crate::service::bundle_protocol_service::DeliveryOptions;
 use crate::service::bundle_protocol_service::bundle_delivery_indication::BundleDeliveryIndication;
-use crate::service::bundle_protocol_service::local_bundle_identifier_indication::LocalBundleIdentifierIndication;
 use crate::service::bundle_protocol_service::send_request;
 use crate::service::delay_tolerant_payload_conditioning_entity::AcknowledgmentTransmissionParameters;
 use crate::service::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntityError;
+use crate::service::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntityOutput;
 use crate::service::delay_tolerant_payload_conditioning_service::FaultExpression;
 use crate::service::delay_tolerant_payload_conditioning_service::UserApplicationIndication;
 use crate::service::delay_tolerant_payload_conditioning_service::fault_indication::FaultIndication;
@@ -40,15 +43,13 @@ use crate::service::delay_tolerant_payload_conditioning_service::unregister_requ
 const ACKNOWLEDGMENT_PROTOCOL_DATA_UNIT_MAXIMUM_LENGTH: usize = 1 + 2 * SELF_DELIMITING_NUMERIC_VALUE_MAXIMUM_LENGTH;
 
 /// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint
-pub struct DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision, BundleProtocol, User> {
+pub struct DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision> {
     pub delay_tolerant_payload_conditioning_endpoint_identifier: EndpointIdentifier<'s>,
     pub transmission_profiles: &'s [TransmissionProfile<'s>],
     pub acknowledgment_transmission_parameters: AcknowledgmentTransmissionParameters,
     pub state: DelayTolerantPayloadConditioningState<'s>,
     pub clock: EntityClock,
     pub elision: Elision,
-    pub bundle_protocol: BundleProtocol,
-    pub user: User,
     topic_registration_procedure: TopicRegistrationProcedure,
     payload_aggregation_procedure: PayloadAggregationProcedure,
     payload_completion_procedure: PayloadCompletionProcedure,
@@ -61,9 +62,8 @@ pub struct DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision, Bund
     placeholder_expiration_procedure: PlaceholderExpirationProcedure,
 }
 
-impl<'s, EntityClock, Elision, BundleProtocol, User> DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision, BundleProtocol, User> {
+impl<'s, EntityClock, Elision> DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision> {
     /// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         delay_tolerant_payload_conditioning_endpoint_identifier: EndpointIdentifier<'s>,
         transmission_profiles: &'s [TransmissionProfile<'s>],
@@ -71,8 +71,6 @@ impl<'s, EntityClock, Elision, BundleProtocol, User> DelayTolerantPayloadConditi
         state: DelayTolerantPayloadConditioningState<'s>,
         clock: EntityClock,
         elision: Elision,
-        bundle_protocol: BundleProtocol,
-        user: User,
     ) -> Self {
         Self {
             delay_tolerant_payload_conditioning_endpoint_identifier,
@@ -81,8 +79,6 @@ impl<'s, EntityClock, Elision, BundleProtocol, User> DelayTolerantPayloadConditi
             state,
             clock,
             elision,
-            bundle_protocol,
-            user,
             topic_registration_procedure: TopicRegistrationProcedure::new(),
             payload_aggregation_procedure: PayloadAggregationProcedure::new(),
             payload_completion_procedure: PayloadCompletionProcedure::new(),
@@ -97,136 +93,412 @@ impl<'s, EntityClock, Elision, BundleProtocol, User> DelayTolerantPayloadConditi
     }
 }
 
-impl<'s, EntityClock, Elision, BundleProtocol, User, UserError, BundleProtocolError> DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision, BundleProtocol, User>
+impl<'s, EntityClock, Elision> DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision>
 where
     EntityClock: Clock,
     Elision: ElisionFunction,
-    BundleProtocol: for<'p> Sender<send_request::SendRequest<'p>, Error = BundleProtocolError>,
-    User: for<'p> Sender<UserApplicationIndication<ItemIndication<'p>>, Error = UserError> + Sender<FaultIndication, Error = UserError>,
 {
     /// CCSDS 734.2-B-1 - E3.2.1 Register
-    pub async fn register_request(&mut self, register_request: &RegisterRequest) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
-        match self.topic_registration_procedure.register(&mut self.state, register_request) {
+    pub fn register_request(&mut self, register_request: RegisterRequest) -> Result<(), FaultIndication> {
+        match self.topic_registration_procedure.register(&mut self.state, &register_request) {
             Ok(()) => Ok(()),
-            Err(error) => self.fault(error).await,
+            Err(error) => Err(FaultIndication::new(FaultExpression::ProcedureError(error))),
         }
     }
 
     /// CCSDS 734.2-B-1 - E3.2.2 Unregister
-    pub async fn unregister_request(&mut self, unregister_request: &UnregisterRequest) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
-        self.topic_registration_procedure.unregister(&mut self.state, unregister_request);
-
-        Ok(())
+    pub fn unregister_request(&mut self, unregister_request: UnregisterRequest) {
+        self.topic_registration_procedure.unregister(&mut self.state, &unregister_request);
     }
 
     /// CCSDS 734.2-B-1 - E3.3 Transmission Procedures
-    pub async fn send_request(&mut self, send_request: &SendRequest<'_>) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
+    pub fn send_request<ApplicationDataItem: AsRef<[u8]>>(&mut self, send_request: SendRequest<'_, ApplicationDataItem>) -> DelayTolerantPayloadConditioningEntityOutputs<'_, 's, 'static, EntityClock, Elision> {
         let now = self.clock.now().seconds;
 
-        match self.payload_aggregation_procedure.aggregate(&mut self.state, self.transmission_profiles, send_request, now, &mut self.elision) {
-            Ok(Some(payload_aggregator_index)) => self.complete(payload_aggregator_index, now).await,
-            Ok(None) => Ok(()),
-            Err(error) => self.fault(error).await,
-        }
+        let result = match self.payload_aggregation_procedure.aggregate(&mut self.state, self.transmission_profiles, &send_request, now, &mut self.elision) {
+            Ok(Some(payload_aggregator_index)) => self.complete(payload_aggregator_index, now),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error),
+        };
+
+        let mut outputs = self.outputs(now);
+
+        outputs.completed(result);
+
+        outputs
     }
 
     /// CCSDS 734.2-B-1 - E3.8 Reception Procedures
-    pub async fn bundle_delivery_indication(&mut self, bundle_delivery_indication: &BundleDeliveryIndication<'_>) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
-        let header_information = &bundle_delivery_indication.header_information;
+    pub fn bundle_delivery_indication<'a>(&mut self, bundle_delivery_indication: BundleDeliveryIndication<'a, &'a [u8]>) -> DelayTolerantPayloadConditioningEntityOutputs<'_, 's, 'a, EntityClock, Elision> {
+        let now = self.clock.now().seconds;
+        let header_information = bundle_delivery_indication.header_information;
+        let application_data_unit = bundle_delivery_indication.application_data_unit;
 
         if header_information.application_data_unit_is_an_administrative_record {
-            return Ok(());
+            return self.outputs(now);
         }
 
-        let protocol_data_unit = match DelayTolerantPayloadConditioningProtocolDataUnit::decode(bundle_delivery_indication.application_data_unit) {
+        let protocol_data_unit = match DelayTolerantPayloadConditioningProtocolDataUnit::decode(application_data_unit) {
             Ok(protocol_data_unit) => protocol_data_unit,
-            Err(_) => return Ok(()),
+            Err(_) => return self.outputs(now),
         };
+
         let source_endpoint_identifier = header_information.source_endpoint_identifier;
 
         if protocol_data_unit.header.protocol_data_unit_type == ProtocolDataUnitType::Acknowledgment {
             let _ = self.acknowledgment_handling_procedure.handle(&mut self.state, self.transmission_profiles, &source_endpoint_identifier, &protocol_data_unit.header);
 
-            return Ok(());
+            return self.outputs(now);
         }
 
-        let now = self.clock.now().seconds;
         let reception = DataProtocolDataUnitReception {
             time_of_delivery: header_information.time_of_delivery.seconds,
             remaining_time_to_live: header_information.remaining_time_to_live,
             now,
         };
-        let outcome = match self.data_protocol_data_unit_handling_procedure.handle(&mut self.state, &source_endpoint_identifier, &protocol_data_unit.header, bundle_delivery_indication.application_data_unit, &reception) {
+
+        let result = self.data_protocol_data_unit_handling_procedure.handle(&mut self.state, &source_endpoint_identifier, &protocol_data_unit.header, application_data_unit, &reception);
+        let mut outputs = self.outputs(now);
+
+        let outcome = match result {
             Ok(outcome) => outcome,
-            Err(error) => return self.fault(error).await,
+            Err(error) => {
+                outputs.procedure_error = Some(error);
+
+                return outputs;
+            },
         };
 
-        if outcome.acknowledge()
-            && let Err(error) = self.acknowledge(&source_endpoint_identifier, &protocol_data_unit.header).await
-        {
-            return Err(error);
+        if outcome.acknowledge() {
+            outputs.acknowledgment = Some((source_endpoint_identifier, protocol_data_unit.header));
         }
 
-        match outcome {
-            DataProtocolDataUnitOutcome::Unacknowledged { .. } => match Self::deliver_items(&self.state, &mut self.user, &protocol_data_unit, &source_endpoint_identifier).await {
-                Ok(()) => Ok(()),
-                Err(error) => Err(DelayTolerantPayloadConditioningEntityError::UserError(error)),
-            },
-            DataProtocolDataUnitOutcome::Collected { collector_index, deliver: true } => self.deliver(collector_index).await,
-            _ => Ok(()),
+        outputs.delivery = match outcome {
+            DataProtocolDataUnitOutcome::Unacknowledged { .. } => Some(PendingDelivery::ApplicationDataUnit {
+                application_data_unit,
+                source_endpoint_identifier,
+                application_data_item_position: ApplicationDataItemPosition::new(application_data_unit, &protocol_data_unit),
+            }),
+            DataProtocolDataUnitOutcome::Collected { collector_index, deliver: true } => Some(PendingDelivery::Collector { collector_index, received: None }),
+            _ => None,
+        };
+
+        outputs
+    }
+
+    /// CCSDS 734.2-B-1 - E3.6 Payload Time Limit Check
+    pub fn expire_timers(&mut self) -> DelayTolerantPayloadConditioningEntityOutputs<'_, 's, 'static, EntityClock, Elision> {
+        let now = self.clock.now().seconds;
+        let mut outputs = self.outputs(now);
+
+        outputs.check = PendingCheck::PayloadTimeLimitCheck { first_payload_aggregator_index: 0 };
+
+        outputs
+    }
+
+    /// CCSDS 734.2-B-1 - E3.6 Payload Time Limit Check
+    pub fn next_expiration(&self) -> Option<DelayTolerantNetworkingTime> {
+        let payload_time_limit = self.payload_time_limit_check_procedure.next_expiration(&self.state, self.transmission_profiles);
+        let retransmission = self.retransmission_check_procedure.next_expiration(&self.state);
+        let placeholder_expiration = self.placeholder_expiration_procedure.next_expiration(&self.state);
+
+        payload_time_limit.into_iter().chain(retransmission).chain(placeholder_expiration).min().map(|seconds| DelayTolerantNetworkingTime { seconds, nanoseconds: 0 })
+    }
+
+    /// CCSDS 734.2-B-1 - E3.4 Payload Completion
+    fn complete(&mut self, payload_aggregator_index: usize, now: u64) -> Result<Option<usize>, DelayTolerantPayloadConditioningProcedureError> {
+        self.payload_completion_procedure.complete(&mut self.state, self.transmission_profiles, payload_aggregator_index, now)
+    }
+
+    /// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint
+    fn outputs<'a>(&mut self, now: u64) -> DelayTolerantPayloadConditioningEntityOutputs<'_, 's, 'a, EntityClock, Elision> {
+        DelayTolerantPayloadConditioningEntityOutputs {
+            entity: self,
+            now,
+            procedure_error: None,
+            transmitted_outbound_index: None,
+            outbound_index: None,
+            acknowledgment: None,
+            acknowledgment_protocol_data_unit: [0u8; ACKNOWLEDGMENT_PROTOCOL_DATA_UNIT_MAXIMUM_LENGTH],
+            delivery: None,
+            check: PendingCheck::None,
+        }
+    }
+}
+
+/// CCSDS 734.2-B-1 - E3.11.2 Application Data Item Delivery
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ApplicationDataItemPosition {
+    topic: Option<(u64, u64)>,
+    data_item_blocks_start: usize,
+    topic_blocks_start: usize,
+}
+
+impl ApplicationDataItemPosition {
+    /// CCSDS 734.2-B-1 - E3.11.2 Application Data Item Delivery
+    fn new(application_data_unit: &[u8], protocol_data_unit: &DelayTolerantPayloadConditioningProtocolDataUnit<'_>) -> Self {
+        let topic_blocks_start = application_data_unit.len() - protocol_data_unit.content.len();
+
+        Self {
+            topic: None,
+            data_item_blocks_start: topic_blocks_start,
+            topic_blocks_start,
+        }
+    }
+
+    /// CCSDS 734.2-B-1 - E3.11.2 Application Data Item Delivery
+    fn next(&mut self, state: &DelayTolerantPayloadConditioningState<'_>, application_data_unit: &[u8]) -> Option<LocatedApplicationDataItem> {
+        loop {
+            if let Some((topic_identifier, user_application)) = self.topic {
+                let mut data_item_blocks = DataItemBlocks {
+                    buffer: &application_data_unit[self.data_item_blocks_start..self.topic_blocks_start],
+                };
+
+                if let Some(data_item_block) = data_item_blocks.next() {
+                    let application_data_item_end = self.topic_blocks_start - data_item_blocks.buffer.len();
+                    let application_data_item_start = application_data_item_end - data_item_block.application_data_item.len();
+
+                    self.data_item_blocks_start = application_data_item_end;
+
+                    return Some(LocatedApplicationDataItem {
+                        topic_identifier,
+                        user_application,
+                        application_data_item: application_data_item_start..application_data_item_end,
+                    });
+                }
+            }
+
+            let mut topic_blocks = TopicBlocks {
+                buffer: &application_data_unit[self.topic_blocks_start..],
+            };
+
+            let topic_block = match topic_blocks.next() {
+                Some(topic_block) => topic_block,
+                None => return None,
+            };
+
+            self.topic_blocks_start = application_data_unit.len() - topic_blocks.buffer.len();
+            self.data_item_blocks_start = self.topic_blocks_start - topic_block.topic_block_body.len();
+            self.topic = state.topic_registration(topic_block.topic_identifier).map(|topic_registration| (topic_block.topic_identifier, topic_registration.user_application));
+        }
+    }
+}
+
+/// CCSDS 734.2-B-1 - E3.11.2 Application Data Item Delivery
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LocatedApplicationDataItem {
+    topic_identifier: u64,
+    user_application: u64,
+    application_data_item: Range<usize>,
+}
+
+/// CCSDS 734.2-B-1 - E3.11 Payload Delivery
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PendingDelivery<'a> {
+    ApplicationDataUnit {
+        application_data_unit: &'a [u8],
+        source_endpoint_identifier: EndpointIdentifier<'a>,
+        application_data_item_position: ApplicationDataItemPosition,
+    },
+    Collector {
+        collector_index: usize,
+        received: Option<(usize, ApplicationDataItemPosition)>,
+    },
+}
+
+/// CCSDS 734.2-B-1 - E3.6 Payload Time Limit Check
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PendingCheck {
+    PayloadTimeLimitCheck { first_payload_aggregator_index: usize },
+    RetransmissionCheck { first_outbound_index: usize },
+    PlaceholderExpiration,
+    None,
+}
+
+/// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint
+#[must_use]
+pub struct DelayTolerantPayloadConditioningEntityOutputs<'e, 's, 'a, EntityClock, Elision> {
+    entity: &'e mut DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision>,
+    now: u64,
+    procedure_error: Option<DelayTolerantPayloadConditioningProcedureError>,
+    transmitted_outbound_index: Option<usize>,
+    outbound_index: Option<usize>,
+    acknowledgment: Option<(EndpointIdentifier<'a>, DelayTolerantPayloadConditioningProtocolDataUnitHeader)>,
+    acknowledgment_protocol_data_unit: [u8; ACKNOWLEDGMENT_PROTOCOL_DATA_UNIT_MAXIMUM_LENGTH],
+    delivery: Option<PendingDelivery<'a>>,
+    check: PendingCheck,
+}
+
+impl<'e, 's, 'a, EntityClock, Elision> DelayTolerantPayloadConditioningEntityOutputs<'e, 's, 'a, EntityClock, Elision>
+where
+    EntityClock: Clock,
+    Elision: ElisionFunction,
+{
+    /// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint
+    pub fn poll(&mut self) -> Result<Option<DelayTolerantPayloadConditioningEntityOutput<'_>>, DelayTolerantPayloadConditioningEntityError> {
+        loop {
+            if let Some(error) = self.procedure_error.take() {
+                return Ok(Some(Self::fault(error)));
+            }
+
+            if let Some(outbound_index) = self.transmitted_outbound_index.take() {
+                self.procedure_error = self.transmitted(outbound_index).err();
+
+                continue;
+            }
+
+            if let Some(outbound_index) = self.outbound_index.take() {
+                if let Err(error) = self.entity.data_protocol_data_unit_transmission_procedure.transmit(&self.entity.state, self.entity.transmission_profiles, outbound_index) {
+                    self.procedure_error = Some(error);
+
+                    continue;
+                }
+
+                self.transmitted_outbound_index = Some(outbound_index);
+
+                return self.data_request(outbound_index);
+            }
+
+            if let Some((source_endpoint_identifier, header)) = self.acknowledgment.take() {
+                return self.acknowledgment_request(source_endpoint_identifier, &header);
+            }
+
+            match self.delivery {
+                Some(PendingDelivery::ApplicationDataUnit {
+                    application_data_unit,
+                    source_endpoint_identifier,
+                    mut application_data_item_position,
+                }) => {
+                    let located_application_data_item = match application_data_item_position.next(&self.entity.state, application_data_unit) {
+                        Some(located_application_data_item) => located_application_data_item,
+                        None => {
+                            self.delivery = None;
+
+                            continue;
+                        },
+                    };
+
+                    self.delivery = Some(PendingDelivery::ApplicationDataUnit {
+                        application_data_unit,
+                        source_endpoint_identifier,
+                        application_data_item_position,
+                    });
+
+                    return Ok(Some(Self::item_indication(application_data_unit, source_endpoint_identifier, located_application_data_item)));
+                },
+                Some(PendingDelivery::Collector { collector_index, received }) => {
+                    let (received_index, located_application_data_item) = match self.next_collected(collector_index, received) {
+                        Some(next_collected) => next_collected,
+                        None => {
+                            self.delivery = None;
+
+                            continue;
+                        },
+                    };
+
+                    let received = &self.entity.state.received_data_protocol_data_units[received_index];
+                    let source_endpoint_identifier = self.entity.state.data_protocol_data_unit_collectors[collector_index].source_endpoint_identifier().unwrap_or(EndpointIdentifier::null());
+
+                    return Ok(Some(Self::item_indication(&received.buffer[..received.length], source_endpoint_identifier, located_application_data_item)));
+                },
+                None => {},
+            }
+
+            if self.check == PendingCheck::None {
+                return Ok(None);
+            }
+
+            self.check();
         }
     }
 
     /// CCSDS 734.2-B-1 - E3.6 Payload Time Limit Check
-    pub async fn poll(&mut self) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
-        let now = self.clock.now().seconds;
-        let mut first_payload_aggregator_index = 0;
+    fn check(&mut self) {
+        match self.check {
+            PendingCheck::PayloadTimeLimitCheck { first_payload_aggregator_index } => match self.entity.payload_time_limit_check_procedure.check(&self.entity.state, self.now, first_payload_aggregator_index) {
+                Some(payload_aggregator_index) => {
+                    let result = self.entity.complete(payload_aggregator_index, self.now);
 
-        while let Some(payload_aggregator_index) = self.payload_time_limit_check_procedure.check(&self.state, now, first_payload_aggregator_index) {
-            first_payload_aggregator_index = payload_aggregator_index + 1;
-
-            if let Err(error) = self.complete(payload_aggregator_index, now).await {
-                return Err(error);
-            }
+                    self.completed(result);
+                    self.check = PendingCheck::PayloadTimeLimitCheck {
+                        first_payload_aggregator_index: payload_aggregator_index + 1,
+                    };
+                },
+                None => self.check = PendingCheck::RetransmissionCheck { first_outbound_index: 0 },
+            },
+            PendingCheck::RetransmissionCheck { first_outbound_index } => {
+                self.outbound_index = self.entity.retransmission_check_procedure.check(&mut self.entity.state, self.entity.transmission_profiles, self.now, first_outbound_index);
+                self.check = match self.outbound_index {
+                    Some(outbound_index) => PendingCheck::RetransmissionCheck { first_outbound_index: outbound_index + 1 },
+                    None => PendingCheck::PlaceholderExpiration,
+                };
+            },
+            PendingCheck::PlaceholderExpiration => match self.entity.placeholder_expiration_procedure.expire(&mut self.entity.state, self.now) {
+                Some(collector_index) => self.delivery = Some(PendingDelivery::Collector { collector_index, received: None }),
+                None => self.check = PendingCheck::None,
+            },
+            PendingCheck::None => {},
         }
-
-        let mut first_outbound_index = 0;
-
-        while let Some(outbound_index) = self.retransmission_check_procedure.check(&mut self.state, self.transmission_profiles, now, first_outbound_index) {
-            first_outbound_index = outbound_index + 1;
-
-            if let Err(error) = self.transmit(outbound_index, now).await {
-                return Err(error);
-            }
-        }
-
-        while let Some(collector_index) = self.placeholder_expiration_procedure.expire(&mut self.state, now) {
-            if let Err(error) = self.deliver(collector_index).await {
-                return Err(error);
-            }
-        }
-
-        Ok(())
     }
 
-    /// CCSDS 734.2-B-1 - E3.4 Payload Completion
-    async fn complete(&mut self, payload_aggregator_index: usize, now: u64) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
-        match self.payload_completion_procedure.complete(&mut self.state, self.transmission_profiles, payload_aggregator_index, now) {
-            Ok(Some(outbound_index)) => self.transmit(outbound_index, now).await,
-            Ok(None) => Ok(()),
-            Err(error) => self.fault(error).await,
+    /// CCSDS 734.2-B-1 - E3.11.1 General
+    fn next_collected(&mut self, collector_index: usize, received: Option<(usize, ApplicationDataItemPosition)>) -> Option<(usize, LocatedApplicationDataItem)> {
+        let mut received = received;
+
+        loop {
+            let (received_index, position) = match received {
+                Some((received_index, position)) => (received_index, Some(position)),
+                None => match self.entity.payload_delivery_procedure.next(&self.entity.state, collector_index) {
+                    Some(received_index) => (received_index, self.received_position(collector_index, received_index)),
+                    None => return None,
+                },
+            };
+
+            if let Some(mut position) = position {
+                let received_data_protocol_data_unit = &self.entity.state.received_data_protocol_data_units[received_index];
+                let application_data_unit = &received_data_protocol_data_unit.buffer[..received_data_protocol_data_unit.length];
+
+                if let Some(located_application_data_item) = position.next(&self.entity.state, application_data_unit) {
+                    self.delivery = Some(PendingDelivery::Collector {
+                        collector_index,
+                        received: Some((received_index, position)),
+                    });
+
+                    return Some((received_index, located_application_data_item));
+                }
+            }
+
+            self.entity.payload_delivery_procedure.delivered(&mut self.entity.state, received_index);
+            received = None;
+        }
+    }
+
+    /// CCSDS 734.2-B-1 - E3.11.1 General
+    fn received_position(&self, collector_index: usize, received_index: usize) -> Option<ApplicationDataItemPosition> {
+        let received = &self.entity.state.received_data_protocol_data_units[received_index];
+        let application_data_unit = &received.buffer[..received.length];
+
+        if self.entity.state.data_protocol_data_unit_collectors[collector_index].source_endpoint_identifier().is_none() {
+            return None;
+        }
+
+        match DelayTolerantPayloadConditioningProtocolDataUnit::decode(application_data_unit) {
+            Ok(protocol_data_unit) => Some(ApplicationDataItemPosition::new(application_data_unit, &protocol_data_unit)),
+            Err(_) => None,
         }
     }
 
     /// CCSDS 734.2-B-1 - E3.5 Data PDU Transmission
-    async fn transmit(&mut self, outbound_index: usize, now: u64) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
-        let transmission = match self.data_protocol_data_unit_transmission_procedure.transmit(&self.state, self.transmission_profiles, outbound_index) {
+    fn data_request(&self, outbound_index: usize) -> Result<Option<DelayTolerantPayloadConditioningEntityOutput<'_>>, DelayTolerantPayloadConditioningEntityError> {
+        let transmission = match self.entity.data_protocol_data_unit_transmission_procedure.transmit(&self.entity.state, self.entity.transmission_profiles, outbound_index) {
             Ok(transmission) => transmission,
-            Err(error) => return self.fault(error).await,
+            Err(error) => return Ok(Some(Self::fault(error))),
         };
+
         let transmission_profile = transmission.transmission_profile;
-        let bundle_protocol_request = match send_request::SendRequest::new(
-            self.delay_tolerant_payload_conditioning_endpoint_identifier,
+
+        match send_request::SendRequest::new(
+            self.entity.delay_tolerant_payload_conditioning_endpoint_identifier,
             transmission.destination_endpoint_identifier,
             transmission_profile.report_to_endpoint_identifier,
             transmission_profile.class_of_service,
@@ -235,134 +507,79 @@ where
             transmission.lifetime,
             transmission.data_protocol_data_unit,
         ) {
-            Ok(bundle_protocol_request) => bundle_protocol_request,
-            Err(error) => return Err(DelayTolerantPayloadConditioningEntityError::BundleProtocolServiceError(error)),
-        };
-
-        if let Err(error) = self.bundle_protocol.send(&bundle_protocol_request).await {
-            return Err(DelayTolerantPayloadConditioningEntityError::BundleProtocolError(error));
-        }
-
-        match self.data_protocol_data_unit_transmission_procedure.transmitted(&mut self.state, self.transmission_profiles, outbound_index, now) {
-            Ok(()) => Ok(()),
-            Err(error) => self.fault(error).await,
+            Ok(send_request) => Ok(Some(DelayTolerantPayloadConditioningEntityOutput::SendRequest(send_request))),
+            Err(error) => Err(DelayTolerantPayloadConditioningEntityError::BundleProtocolServiceError(error)),
         }
     }
 
     /// CCSDS 734.2-B-1 - E3.10.2 Acknowledgment
-    async fn acknowledge(&mut self, source_endpoint_identifier: &EndpointIdentifier<'_>, header: &DelayTolerantPayloadConditioningProtocolDataUnitHeader) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
-        let mut acknowledgment_protocol_data_unit = [0u8; ACKNOWLEDGMENT_PROTOCOL_DATA_UNIT_MAXIMUM_LENGTH];
+    fn acknowledgment_request<'o>(
+        &'o mut self,
+        source_endpoint_identifier: EndpointIdentifier<'o>,
+        header: &DelayTolerantPayloadConditioningProtocolDataUnitHeader,
+    ) -> Result<Option<DelayTolerantPayloadConditioningEntityOutput<'o>>, DelayTolerantPayloadConditioningEntityError> {
         let acknowledgment_header = DelayTolerantPayloadConditioningProtocolDataUnitHeader::new(ProtocolDataUnitType::Acknowledgment, header.profile_identifier, header.payload_sequence_number);
-        let acknowledgment_protocol_data_unit_length = match acknowledgment_header.encode(&mut acknowledgment_protocol_data_unit) {
+
+        let acknowledgment_protocol_data_unit_length = match acknowledgment_header.encode(&mut self.acknowledgment_protocol_data_unit) {
             Ok(length) => length,
-            Err(error) => return self.fault(DelayTolerantPayloadConditioningProcedureError::DelayTolerantPayloadConditioningProtocolDataUnitError(error)).await,
+            Err(error) => return Ok(Some(Self::fault(DelayTolerantPayloadConditioningProcedureError::DelayTolerantPayloadConditioningProtocolDataUnitError(error)))),
         };
-        let bundle_protocol_request = match send_request::SendRequest::new(
-            self.delay_tolerant_payload_conditioning_endpoint_identifier,
-            *source_endpoint_identifier,
+
+        match send_request::SendRequest::new(
+            self.entity.delay_tolerant_payload_conditioning_endpoint_identifier,
+            source_endpoint_identifier,
             EndpointIdentifier::null(),
-            self.acknowledgment_transmission_parameters.class_of_service,
+            self.entity.acknowledgment_transmission_parameters.class_of_service,
             true,
             DeliveryOptions::default(),
-            self.acknowledgment_transmission_parameters.lifetime,
-            &acknowledgment_protocol_data_unit[..acknowledgment_protocol_data_unit_length],
+            self.entity.acknowledgment_transmission_parameters.lifetime,
+            &self.acknowledgment_protocol_data_unit[..acknowledgment_protocol_data_unit_length],
         ) {
-            Ok(bundle_protocol_request) => bundle_protocol_request,
-            Err(error) => return Err(DelayTolerantPayloadConditioningEntityError::BundleProtocolServiceError(error)),
-        };
+            Ok(send_request) => Ok(Some(DelayTolerantPayloadConditioningEntityOutput::SendRequest(send_request))),
+            Err(error) => Err(DelayTolerantPayloadConditioningEntityError::BundleProtocolServiceError(error)),
+        }
+    }
+}
 
-        match self.bundle_protocol.send(&bundle_protocol_request).await {
-            Ok(()) => Ok(()),
-            Err(error) => Err(DelayTolerantPayloadConditioningEntityError::BundleProtocolError(error)),
+impl<'e, 's, 'a, EntityClock, Elision> DelayTolerantPayloadConditioningEntityOutputs<'e, 's, 'a, EntityClock, Elision> {
+    /// CCSDS 734.2-B-1 - E3.4 Payload Completion
+    fn completed(&mut self, result: Result<Option<usize>, DelayTolerantPayloadConditioningProcedureError>) {
+        match result {
+            Ok(outbound_index) => self.outbound_index = outbound_index,
+            Err(error) => self.procedure_error = Some(error),
         }
     }
 
-    /// CCSDS 734.2-B-1 - E3.11 Payload Delivery
-    async fn deliver(&mut self, collector_index: usize) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
-        while let Some(received_index) = self.payload_delivery_procedure.next(&self.state, collector_index) {
-            let received = &self.state.received_data_protocol_data_units[received_index];
-            let collector = &self.state.data_protocol_data_unit_collectors[collector_index];
-
-            if let Ok(protocol_data_unit) = DelayTolerantPayloadConditioningProtocolDataUnit::decode(&received.buffer[..received.length])
-                && let Some(source_endpoint_identifier) = collector.source_endpoint_identifier()
-                && let Err(error) = Self::deliver_items(&self.state, &mut self.user, &protocol_data_unit, &source_endpoint_identifier).await
-            {
-                return Err(DelayTolerantPayloadConditioningEntityError::UserError(error));
-            }
-
-            self.payload_delivery_procedure.delivered(&mut self.state, received_index);
-        }
-
-        Ok(())
+    /// CCSDS 734.2-B-1 - E3.5 Data PDU Transmission
+    fn transmitted(&mut self, outbound_index: usize) -> Result<(), DelayTolerantPayloadConditioningProcedureError> {
+        self.entity.data_protocol_data_unit_transmission_procedure.transmitted(&mut self.entity.state, self.entity.transmission_profiles, outbound_index, self.now)
     }
 
-    /// CCSDS 734.2-B-1 - E3.11.2 Application Data Item Delivery
-    async fn deliver_items(
-        state: &DelayTolerantPayloadConditioningState<'_>,
-        user: &mut User,
-        protocol_data_unit: &DelayTolerantPayloadConditioningProtocolDataUnit<'_>,
-        source_endpoint_identifier: &EndpointIdentifier<'_>,
-    ) -> Result<(), UserError> {
-        for topic_block in protocol_data_unit.topic_blocks() {
-            if let Some(topic_registration) = state.topic_registration(topic_block.topic_identifier) {
-                for data_item_block in topic_block.data_item_blocks() {
-                    let item_indication = ItemIndication::new(data_item_block.application_data_item, topic_block.topic_identifier, *source_endpoint_identifier);
+    /// CCSDS 734.2-B-1 - E2.1.5.4 Item.indication
+    fn item_indication<'o>(application_data_unit: &'o [u8], source_endpoint_identifier: EndpointIdentifier<'o>, located_application_data_item: LocatedApplicationDataItem) -> DelayTolerantPayloadConditioningEntityOutput<'o> {
+        let application_data_item = &application_data_unit[located_application_data_item.application_data_item];
+        let item_indication = ItemIndication::new(application_data_item, located_application_data_item.topic_identifier, source_endpoint_identifier);
 
-                    if let Err(error) = user.send(&UserApplicationIndication::new(topic_registration.user_application, item_indication)).await {
-                        return Err(error);
-                    }
-                }
-            }
-        }
-
-        Ok(())
+        DelayTolerantPayloadConditioningEntityOutput::ItemIndication(UserApplicationIndication::new(located_application_data_item.user_application, item_indication))
     }
 
     /// CCSDS 734.2-B-1 - E2.1.5.5 Fault.indication
-    async fn fault(&mut self, error: DelayTolerantPayloadConditioningProcedureError) -> Result<(), DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>> {
-        match self.user.send(&FaultIndication::new(FaultExpression::ProcedureError(error))).await {
-            Ok(()) => Ok(()),
-            Err(error) => Err(DelayTolerantPayloadConditioningEntityError::UserError(error)),
+    fn fault(error: DelayTolerantPayloadConditioningProcedureError) -> DelayTolerantPayloadConditioningEntityOutput<'static> {
+        DelayTolerantPayloadConditioningEntityOutput::FaultIndication(FaultIndication::new(FaultExpression::ProcedureError(error)))
+    }
+}
+
+impl<'e, 's, 'a, EntityClock, Elision> Drop for DelayTolerantPayloadConditioningEntityOutputs<'e, 's, 'a, EntityClock, Elision> {
+    /// CCSDS 734.2-B-1 - E3.5 Data PDU Transmission
+    fn drop(&mut self) {
+        for outbound_index in [self.transmitted_outbound_index.take(), self.outbound_index.take()].into_iter().flatten() {
+            let _ = self.transmitted(outbound_index);
         }
-    }
-}
-
-impl<'s, 'p, EntityClock, Elision, BundleProtocol, User, UserError, BundleProtocolError> Sender<BundleDeliveryIndication<'p>> for DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision, BundleProtocol, User>
-where
-    EntityClock: Clock,
-    Elision: ElisionFunction,
-    BundleProtocol: for<'q> Sender<send_request::SendRequest<'q>, Error = BundleProtocolError>,
-    User: for<'q> Sender<UserApplicationIndication<ItemIndication<'q>>, Error = UserError> + Sender<FaultIndication, Error = UserError>,
-{
-    type Error = DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>;
-
-    /// CCSDS 734.2-B-1 - E2.2 Services Required of BP
-    async fn send(&mut self, bundle_delivery_indication: &BundleDeliveryIndication<'p>) -> Result<(), Self::Error> {
-        self.bundle_delivery_indication(bundle_delivery_indication).await
-    }
-}
-
-impl<'s, EntityClock, Elision, BundleProtocol, User, UserError, BundleProtocolError> Sender<LocalBundleIdentifierIndication> for DelayTolerantPayloadConditioningEntity<'s, EntityClock, Elision, BundleProtocol, User>
-where
-    EntityClock: Clock,
-    Elision: ElisionFunction,
-    BundleProtocol: for<'q> Sender<send_request::SendRequest<'q>, Error = BundleProtocolError>,
-    User: for<'q> Sender<UserApplicationIndication<ItemIndication<'q>>, Error = UserError> + Sender<FaultIndication, Error = UserError>,
-{
-    type Error = DelayTolerantPayloadConditioningEntityError<UserError, BundleProtocolError>;
-
-    /// CCSDS 734.2-B-1 - E2.2 Services Required of BP
-    async fn send(&mut self, _: &LocalBundleIdentifierIndication) -> Result<(), Self::Error> {
-        Ok(())
     }
 }
 
 #[cfg(test)]
 pub(crate) mod test {
-    use core::convert::Infallible;
-
-    use ccsds_io_rs::sender::Sender;
-
     use crate::function::delay_tolerant_payload_conditioning::DelayTolerantPayloadConditioningProcedureError;
     use crate::function::delay_tolerant_payload_conditioning::test::OPTIMIZATION;
     use crate::function::delay_tolerant_payload_conditioning::test::TRANSPORT;
@@ -379,14 +596,16 @@ pub(crate) mod test {
     use crate::service::bundle_protocol_service::bundle_delivery_indication::BundleDeliveryIndication;
     use crate::service::bundle_protocol_service::send_request;
     use crate::service::delay_tolerant_payload_conditioning_entity::AcknowledgmentTransmissionParameters;
+    use crate::service::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntityOutput;
     use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntity;
+    use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntityOutputs;
     use crate::service::delay_tolerant_payload_conditioning_service::FaultExpression;
     use crate::service::delay_tolerant_payload_conditioning_service::UserApplicationIndication;
     use crate::service::delay_tolerant_payload_conditioning_service::fault_indication::FaultIndication;
     use crate::service::delay_tolerant_payload_conditioning_service::item_indication::ItemIndication;
     use crate::service::delay_tolerant_payload_conditioning_service::register_request::RegisterRequest;
     use crate::service::delay_tolerant_payload_conditioning_service::send_request::SendRequest;
-    use crate::service::test::block_on;
+    use crate::service::delay_tolerant_payload_conditioning_service::unregister_request::UnregisterRequest;
 
     const CAPACITY: usize = 8;
 
@@ -400,7 +619,31 @@ pub(crate) mod test {
         }
     }
 
-    pub(crate) struct TestBundleProtocol {
+    pub(crate) struct Recorder {
+        pub(crate) bundle_protocol: BundleProtocolRecorder,
+        pub(crate) user: UserRecorder,
+    }
+
+    impl Recorder {
+        pub(crate) fn new() -> Self {
+            Self {
+                bundle_protocol: BundleProtocolRecorder::new(),
+                user: UserRecorder::new(),
+            }
+        }
+    }
+
+    pub(crate) fn drain(mut outputs: DelayTolerantPayloadConditioningEntityOutputs<'_, '_, '_, TestClock, TestElisionFunction>, recorder: &mut Recorder) {
+        while let Some(output) = outputs.poll().unwrap() {
+            match output {
+                DelayTolerantPayloadConditioningEntityOutput::SendRequest(send_request) => recorder.bundle_protocol.record(&send_request),
+                DelayTolerantPayloadConditioningEntityOutput::ItemIndication(user_application_indication) => recorder.user.record(&user_application_indication),
+                DelayTolerantPayloadConditioningEntityOutput::FaultIndication(fault_indication) => recorder.user.fault = Some(fault_indication.fault_expression),
+            }
+        }
+    }
+
+    pub(crate) struct BundleProtocolRecorder {
         pub(crate) destinations: [[u8; 16]; CAPACITY],
         pub(crate) destination_lengths: [usize; CAPACITY],
         pub(crate) application_data_units: [[u8; 128]; CAPACITY],
@@ -409,7 +652,7 @@ pub(crate) mod test {
         pub(crate) count: usize,
     }
 
-    impl TestBundleProtocol {
+    impl BundleProtocolRecorder {
         pub(crate) fn new() -> Self {
             Self {
                 destinations: [[0; 16]; CAPACITY],
@@ -428,12 +671,8 @@ pub(crate) mod test {
         pub(crate) fn destination(&self, index: usize) -> &[u8] {
             &self.destinations[index][..self.destination_lengths[index]]
         }
-    }
 
-    impl<'p> Sender<send_request::SendRequest<'p>> for TestBundleProtocol {
-        type Error = Infallible;
-
-        async fn send(&mut self, send_request: &send_request::SendRequest<'p>) -> Result<(), Self::Error> {
+        pub(crate) fn record(&mut self, send_request: &send_request::SendRequest<'_, &[u8]>) {
             let destination_length = send_request.destination_communications_endpoint_identifier.encode(&mut self.destinations[self.count]).unwrap();
             let application_data_unit_length = send_request.application_data_unit.len();
 
@@ -442,12 +681,10 @@ pub(crate) mod test {
             self.application_data_unit_lengths[self.count] = application_data_unit_length;
             self.lifetimes[self.count] = send_request.lifetime;
             self.count += 1;
-
-            Ok(())
         }
     }
 
-    pub(crate) struct TestUser {
+    pub(crate) struct UserRecorder {
         pub(crate) user_applications: [u64; CAPACITY],
         pub(crate) topic_identifiers: [u64; CAPACITY],
         pub(crate) items: [[u8; 16]; CAPACITY],
@@ -456,7 +693,7 @@ pub(crate) mod test {
         pub(crate) fault: Option<FaultExpression>,
     }
 
-    impl TestUser {
+    impl UserRecorder {
         pub(crate) fn new() -> Self {
             Self {
                 user_applications: [0; CAPACITY],
@@ -471,12 +708,8 @@ pub(crate) mod test {
         pub(crate) fn item(&self, index: usize) -> &[u8] {
             &self.items[index][..self.item_lengths[index]]
         }
-    }
 
-    impl<'p> Sender<UserApplicationIndication<ItemIndication<'p>>> for TestUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, user_application_indication: &UserApplicationIndication<ItemIndication<'p>>) -> Result<(), Self::Error> {
+        pub(crate) fn record(&mut self, user_application_indication: &UserApplicationIndication<ItemIndication<'_, &[u8]>>) {
             let item = user_application_indication.indication.application_data_item;
 
             self.user_applications[self.count] = user_application_indication.user_application;
@@ -484,18 +717,6 @@ pub(crate) mod test {
             self.items[self.count][..item.len()].copy_from_slice(item);
             self.item_lengths[self.count] = item.len();
             self.count += 1;
-
-            Ok(())
-        }
-    }
-
-    impl Sender<FaultIndication> for TestUser {
-        type Error = Infallible;
-
-        async fn send(&mut self, fault_indication: &FaultIndication) -> Result<(), Self::Error> {
-            self.fault = Some(fault_indication.fault_expression);
-
-            Ok(())
         }
     }
 
@@ -505,7 +726,7 @@ pub(crate) mod test {
     };
 
     macro_rules! entity {
-        ($entity:ident, $scheme_specific_part:expr, $transmission_profiles:expr) => {
+        ($entity:ident, $recorder:ident, $scheme_specific_part:expr, $transmission_profiles:expr) => {
             delay_tolerant_payload_conditioning_state!(state);
 
             let mut $entity = DelayTolerantPayloadConditioningEntity::new(
@@ -515,13 +736,12 @@ pub(crate) mod test {
                 state,
                 TestClock { seconds: 10 },
                 TestElisionFunction { invocations: 0 },
-                TestBundleProtocol::new(),
-                TestUser::new(),
             );
+            let mut $recorder = Recorder::new();
         };
     }
 
-    pub(crate) fn bundle_delivery_indication<'a>(source: &'static [u8], time_of_delivery: u64, application_data_unit: &'a [u8]) -> BundleDeliveryIndication<'a> {
+    pub(crate) fn bundle_delivery_indication<'a>(source: &'static [u8], time_of_delivery: u64, application_data_unit: &'a [u8]) -> BundleDeliveryIndication<'a, &'a [u8]> {
         let header_information = HeaderInformation {
             source_endpoint_identifier: endpoint_identifier(source),
             destination_endpoint_identifier: endpoint_identifier(b"2.1"),
@@ -539,38 +759,40 @@ pub(crate) mod test {
     fn indicates_a_fault_for_a_conflicting_registration() {
         let transmission_profiles = transmission_profiles();
 
-        entity!(entity, b"1.1", &transmission_profiles);
+        entity!(entity, _recorder, b"1.1", &transmission_profiles);
 
-        block_on(entity.register_request(&RegisterRequest::new(1, 7, None))).unwrap();
-        block_on(entity.register_request(&RegisterRequest::new(2, 7, None))).unwrap();
+        entity.register_request(RegisterRequest::new(1, 7, None)).unwrap();
 
-        assert_eq!(entity.user.fault, Some(FaultExpression::ProcedureError(DelayTolerantPayloadConditioningProcedureError::TopicRegisteredToAnotherUserApplication)));
+        assert_eq!(
+            entity.register_request(RegisterRequest::new(2, 7, None)),
+            Err(FaultIndication::new(FaultExpression::ProcedureError(DelayTolerantPayloadConditioningProcedureError::TopicRegisteredToAnotherUserApplication)))
+        );
     }
 
     #[test]
     fn indicates_a_fault_for_an_unknown_transmission_profile() {
         let transmission_profiles = transmission_profiles();
 
-        entity!(entity, b"1.1", &transmission_profiles);
+        entity!(entity, recorder, b"1.1", &transmission_profiles);
 
-        block_on(entity.send_request(&SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), 9))).unwrap();
+        drain(entity.send_request(SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), 9)), &mut recorder);
 
-        assert_eq!(entity.user.fault, Some(FaultExpression::ProcedureError(DelayTolerantPayloadConditioningProcedureError::UnknownTransmissionProfile)));
-        assert_eq!(entity.bundle_protocol.count, 0);
+        assert_eq!(recorder.user.fault, Some(FaultExpression::ProcedureError(DelayTolerantPayloadConditioningProcedureError::UnknownTransmissionProfile)));
+        assert_eq!(recorder.bundle_protocol.count, 0);
     }
 
     #[test]
     fn transmits_an_unconditioned_application_data_item() {
         let transmission_profiles = transmission_profiles();
 
-        entity!(entity, b"1.1", &transmission_profiles);
+        entity!(entity, recorder, b"1.1", &transmission_profiles);
 
-        block_on(entity.send_request(&SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), UNCONDITIONED))).unwrap();
+        drain(entity.send_request(SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), UNCONDITIONED)), &mut recorder);
 
-        assert_eq!(entity.bundle_protocol.count, 1);
-        assert_eq!(entity.bundle_protocol.destination(0), b"ipn:2.1");
-        assert_eq!(entity.bundle_protocol.application_data_unit(0), &[0b0000_0000, UNCONDITIONED as u8, 0, 7, 1, 1, b'a']);
-        assert_eq!(entity.bundle_protocol.lifetimes[0], 100);
+        assert_eq!(recorder.bundle_protocol.count, 1);
+        assert_eq!(recorder.bundle_protocol.destination(0), b"ipn:2.1");
+        assert_eq!(recorder.bundle_protocol.application_data_unit(0), &[0b0000_0000, UNCONDITIONED as u8, 0, 7, 1, 1, b'a']);
+        assert_eq!(recorder.bundle_protocol.lifetimes[0], 100);
         assert!(entity.state.outbound_data_protocol_data_units.iter().all(|outbound| !outbound.in_use));
     }
 
@@ -578,48 +800,48 @@ pub(crate) mod test {
     fn aggregates_until_the_aggregation_deadline() {
         let transmission_profiles = transmission_profiles();
 
-        entity!(entity, b"1.1", &transmission_profiles);
+        entity!(entity, recorder, b"1.1", &transmission_profiles);
 
-        block_on(entity.send_request(&SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), OPTIMIZATION))).unwrap();
-        block_on(entity.send_request(&SendRequest::new(b"b", 7, endpoint_identifier(b"2.1"), OPTIMIZATION))).unwrap();
-        block_on(entity.poll()).unwrap();
+        drain(entity.send_request(SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), OPTIMIZATION)), &mut recorder);
+        drain(entity.send_request(SendRequest::new(b"b", 7, endpoint_identifier(b"2.1"), OPTIMIZATION)), &mut recorder);
+        drain(entity.expire_timers(), &mut recorder);
 
-        assert_eq!(entity.bundle_protocol.count, 0);
+        assert_eq!(recorder.bundle_protocol.count, 0);
 
         entity.clock.seconds = 20;
 
-        block_on(entity.poll()).unwrap();
+        drain(entity.expire_timers(), &mut recorder);
 
-        assert_eq!(entity.bundle_protocol.count, 1);
-        assert_eq!(entity.bundle_protocol.application_data_unit(0), &[0b0000_0000, OPTIMIZATION as u8, 0, 7, 2, 1, b'a', 1, b'b']);
+        assert_eq!(recorder.bundle_protocol.count, 1);
+        assert_eq!(recorder.bundle_protocol.application_data_unit(0), &[0b0000_0000, OPTIMIZATION as u8, 0, 7, 2, 1, b'a', 1, b'b']);
 
-        block_on(entity.poll()).unwrap();
+        drain(entity.expire_timers(), &mut recorder);
 
-        assert_eq!(entity.bundle_protocol.count, 1);
+        assert_eq!(recorder.bundle_protocol.count, 1);
     }
 
     #[test]
     fn retransmits_until_the_retransmission_limit() {
         let transmission_profiles = transmission_profiles();
 
-        entity!(entity, b"1.1", &transmission_profiles);
+        entity!(entity, recorder, b"1.1", &transmission_profiles);
 
-        block_on(entity.send_request(&SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), TRANSPORT))).unwrap();
+        drain(entity.send_request(SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), TRANSPORT)), &mut recorder);
 
         for (seconds, count, lifetime) in [(35, 2, 75), (60, 3, 50), (85, 4, 25)] {
             entity.clock.seconds = seconds;
 
-            block_on(entity.poll()).unwrap();
+            drain(entity.expire_timers(), &mut recorder);
 
-            assert_eq!(entity.bundle_protocol.count, count);
-            assert_eq!(entity.bundle_protocol.lifetimes[count - 1], lifetime);
+            assert_eq!(recorder.bundle_protocol.count, count);
+            assert_eq!(recorder.bundle_protocol.lifetimes[count - 1], lifetime);
         }
 
         entity.clock.seconds = 110;
 
-        block_on(entity.poll()).unwrap();
+        drain(entity.expire_timers(), &mut recorder);
 
-        assert_eq!(entity.bundle_protocol.count, 4);
+        assert_eq!(recorder.bundle_protocol.count, 4);
         assert!(entity.state.outbound_data_protocol_data_units.iter().all(|outbound| !outbound.in_use));
     }
 
@@ -627,77 +849,159 @@ pub(crate) mod test {
     fn delivers_unacknowledged_items_to_the_registered_user_application() {
         let transmission_profiles = transmission_profiles();
 
-        entity!(entity, b"2.1", &transmission_profiles);
+        entity!(entity, recorder, b"2.1", &transmission_profiles);
 
-        block_on(entity.register_request(&RegisterRequest::new(5, 7, None))).unwrap();
-        block_on(entity.bundle_delivery_indication(&bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, UNCONDITIONED as u8, 0, 7, 1, 1, b'a', 8, 1, 1, b'b']))).unwrap();
+        entity.register_request(RegisterRequest::new(5, 7, None)).unwrap();
+        drain(entity.bundle_delivery_indication(bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, UNCONDITIONED as u8, 0, 7, 1, 1, b'a', 8, 1, 1, b'b'])), &mut recorder);
 
-        assert_eq!(entity.user.count, 1);
-        assert_eq!(entity.user.user_applications[0], 5);
-        assert_eq!(entity.user.item(0), b"a");
-        assert_eq!(entity.bundle_protocol.count, 0);
+        assert_eq!(recorder.user.count, 1);
+        assert_eq!(recorder.user.user_applications[0], 5);
+        assert_eq!(recorder.user.item(0), b"a");
+        assert_eq!(recorder.bundle_protocol.count, 0);
     }
 
     #[test]
     fn delivers_transport_payloads_in_transmission_order() {
         let transmission_profiles = transmission_profiles();
 
-        entity!(entity, b"2.1", &transmission_profiles);
+        entity!(entity, recorder, b"2.1", &transmission_profiles);
 
-        block_on(entity.register_request(&RegisterRequest::new(5, 7, None))).unwrap();
-        block_on(entity.bundle_delivery_indication(&bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, TRANSPORT as u8, 2, 7, 1, 1, b'b']))).unwrap();
+        entity.register_request(RegisterRequest::new(5, 7, None)).unwrap();
+        drain(entity.bundle_delivery_indication(bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, TRANSPORT as u8, 2, 7, 1, 1, b'b'])), &mut recorder);
 
-        assert_eq!(entity.user.count, 0);
-        assert_eq!(entity.bundle_protocol.count, 1);
-        assert_eq!(entity.bundle_protocol.application_data_unit(0), &[0b0000_0001, TRANSPORT as u8, 2]);
-        assert_eq!(entity.bundle_protocol.destination(0), b"ipn:1.1");
+        assert_eq!(recorder.user.count, 0);
+        assert_eq!(recorder.bundle_protocol.count, 1);
+        assert_eq!(recorder.bundle_protocol.application_data_unit(0), &[0b0000_0001, TRANSPORT as u8, 2]);
+        assert_eq!(recorder.bundle_protocol.destination(0), b"ipn:1.1");
 
-        block_on(entity.bundle_delivery_indication(&bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, TRANSPORT as u8, 1, 7, 1, 1, b'a']))).unwrap();
+        drain(entity.bundle_delivery_indication(bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, TRANSPORT as u8, 1, 7, 1, 1, b'a'])), &mut recorder);
 
-        assert_eq!(entity.user.count, 2);
-        assert_eq!(entity.user.item(0), b"a");
-        assert_eq!(entity.user.item(1), b"b");
+        assert_eq!(recorder.user.count, 2);
+        assert_eq!(recorder.user.item(0), b"a");
+        assert_eq!(recorder.user.item(1), b"b");
 
-        block_on(entity.bundle_delivery_indication(&bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, TRANSPORT as u8, 1, 7, 1, 1, b'a']))).unwrap();
+        drain(entity.bundle_delivery_indication(bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, TRANSPORT as u8, 1, 7, 1, 1, b'a'])), &mut recorder);
 
-        assert_eq!(entity.user.count, 2);
-        assert_eq!(entity.bundle_protocol.count, 3);
+        assert_eq!(recorder.user.count, 2);
+        assert_eq!(recorder.bundle_protocol.count, 3);
     }
 
     #[test]
     fn delivers_past_expired_placeholders() {
         let transmission_profiles = transmission_profiles();
 
-        entity!(entity, b"2.1", &transmission_profiles);
+        entity!(entity, recorder, b"2.1", &transmission_profiles);
 
-        block_on(entity.register_request(&RegisterRequest::new(5, 7, None))).unwrap();
-        block_on(entity.bundle_delivery_indication(&bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, TRANSPORT as u8, 2, 7, 1, 1, b'b']))).unwrap();
+        entity.register_request(RegisterRequest::new(5, 7, None)).unwrap();
+        drain(entity.bundle_delivery_indication(bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, TRANSPORT as u8, 2, 7, 1, 1, b'b'])), &mut recorder);
 
         entity.clock.seconds = 58;
 
-        block_on(entity.poll()).unwrap();
+        drain(entity.expire_timers(), &mut recorder);
 
-        assert_eq!(entity.user.count, 0);
+        assert_eq!(recorder.user.count, 0);
 
         entity.clock.seconds = 59;
 
-        block_on(entity.poll()).unwrap();
+        drain(entity.expire_timers(), &mut recorder);
 
-        assert_eq!(entity.user.count, 1);
-        assert_eq!(entity.user.item(0), b"b");
+        assert_eq!(recorder.user.count, 1);
+        assert_eq!(recorder.user.item(0), b"b");
     }
 
     #[test]
     fn discards_ill_formed_and_inappropriate_protocol_data_units() {
         let transmission_profiles = transmission_profiles();
 
-        entity!(entity, b"2.1", &transmission_profiles);
+        entity!(entity, recorder, b"2.1", &transmission_profiles);
 
-        block_on(entity.bundle_delivery_indication(&bundle_delivery_indication(b"1.1", 10, &[0b0100_0000, TRANSPORT as u8, 1, 7, 1, 1, b'a']))).unwrap();
-        block_on(entity.bundle_delivery_indication(&bundle_delivery_indication(b"1.1", 10, &[0b0000_0001, TRANSPORT as u8, 1]))).unwrap();
+        drain(entity.bundle_delivery_indication(bundle_delivery_indication(b"1.1", 10, &[0b0100_0000, TRANSPORT as u8, 1, 7, 1, 1, b'a'])), &mut recorder);
+        drain(entity.bundle_delivery_indication(bundle_delivery_indication(b"1.1", 10, &[0b0000_0001, TRANSPORT as u8, 1])), &mut recorder);
 
-        assert_eq!(entity.user.count, 0);
-        assert_eq!(entity.user.fault, None);
-        assert_eq!(entity.bundle_protocol.count, 0);
+        assert_eq!(recorder.user.count, 0);
+        assert_eq!(recorder.user.fault, None);
+        assert_eq!(recorder.bundle_protocol.count, 0);
+    }
+
+    #[test]
+    fn stops_delivery_after_unregistration() {
+        let transmission_profiles = transmission_profiles();
+
+        entity!(entity, recorder, b"2.1", &transmission_profiles);
+
+        entity.register_request(RegisterRequest::new(5, 7, None)).unwrap();
+        entity.unregister_request(UnregisterRequest::new(7));
+        drain(entity.bundle_delivery_indication(bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, UNCONDITIONED as u8, 0, 7, 1, 1, b'a'])), &mut recorder);
+
+        assert_eq!(recorder.user.count, 0);
+    }
+
+    #[test]
+    fn returns_the_acknowledgment_before_the_items() {
+        let transmission_profiles = transmission_profiles();
+
+        entity!(entity, _recorder, b"2.1", &transmission_profiles);
+
+        entity.register_request(RegisterRequest::new(5, 7, None)).unwrap();
+
+        let mut outputs = entity.bundle_delivery_indication(bundle_delivery_indication(b"1.1", 10, &[0b0000_0000, TRANSPORT as u8, 1, 7, 2, 1, b'a', 2, b'b', b'c']));
+
+        assert!(matches!(outputs.poll(), Ok(Some(DelayTolerantPayloadConditioningEntityOutput::SendRequest(_)))));
+
+        for application_data_item in [&b"a"[..], b"bc"] {
+            match outputs.poll() {
+                Ok(Some(DelayTolerantPayloadConditioningEntityOutput::ItemIndication(user_application_indication))) => {
+                    assert_eq!(user_application_indication.user_application, 5);
+                    assert_eq!(user_application_indication.indication, ItemIndication::new(application_data_item, 7, endpoint_identifier(b"1.1")));
+                },
+                output => panic!("{output:?}"),
+            }
+        }
+
+        assert_eq!(outputs.poll(), Ok(None));
+        assert_eq!(outputs.poll(), Ok(None));
+    }
+
+    #[test]
+    fn concludes_a_transmission_not_polled() {
+        let transmission_profiles = transmission_profiles();
+
+        entity!(entity, _recorder, b"1.1", &transmission_profiles);
+
+        drop(entity.send_request(SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), UNCONDITIONED)));
+
+        assert!(entity.state.outbound_data_protocol_data_units.iter().all(|outbound| !outbound.in_use));
+    }
+
+    #[test]
+    fn reports_next_expiration() {
+        let transmission_profiles = transmission_profiles();
+
+        entity!(entity, recorder, b"1.1", &transmission_profiles);
+
+        assert_eq!(entity.next_expiration(), None);
+
+        drain(entity.send_request(SendRequest::new(b"a", 7, endpoint_identifier(b"2.1"), OPTIMIZATION)), &mut recorder);
+
+        assert_eq!(entity.next_expiration(), Some(DelayTolerantNetworkingTime::new(20, 0).unwrap()));
+
+        drain(entity.send_request(SendRequest::new(b"b", 7, endpoint_identifier(b"2.1"), TRANSPORT)), &mut recorder);
+
+        assert_eq!(entity.next_expiration(), Some(DelayTolerantNetworkingTime::new(20, 0).unwrap()));
+
+        entity.clock.seconds = 20;
+
+        drain(entity.expire_timers(), &mut recorder);
+
+        assert_eq!(entity.next_expiration(), Some(DelayTolerantNetworkingTime::new(30, 0).unwrap()));
+
+        entity.state.payload_aggregators[0].in_use = false;
+
+        assert_eq!(entity.next_expiration(), Some(DelayTolerantNetworkingTime::new(35, 0).unwrap()));
+
+        entity.state.received_data_protocol_data_units[0].placeholder_expiration_time = Some(25);
+        entity.state.received_data_protocol_data_units[0].in_use = true;
+
+        assert_eq!(entity.next_expiration(), Some(DelayTolerantNetworkingTime::new(25, 0).unwrap()));
     }
 }

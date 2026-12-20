@@ -297,25 +297,20 @@ impl<'b> ReassemblyBuffer<'b> {
 }
 
 /// CCSDS 232.0-B-4 - 4.4.4 VC Packet Extraction Function
-pub(crate) struct Packets<'a, 'l, Length> {
+pub(crate) struct Packets<'a> {
     user_data: &'a [u8],
     blocking: Blocking,
-    packet_length_field: &'l Length,
     offset: usize,
 }
 
-impl<'a, 'l, Length> Packets<'a, 'l, Length> {
+impl<'a> Packets<'a> {
     /// CCSDS 232.0-B-4 - 4.4.4 VC Packet Extraction Function
-    pub(crate) fn new(user_data: &'a [u8], blocking: Blocking, packet_length_field: &'l Length) -> Self {
-        Self { user_data, blocking, packet_length_field, offset: 0 }
+    pub(crate) fn new(user_data: &'a [u8], blocking: Blocking) -> Self {
+        Self { user_data, blocking, offset: 0 }
     }
-}
-
-impl<'a, 'l, Length: PacketLengthField> Iterator for Packets<'a, 'l, Length> {
-    type Item = (&'a [u8], bool);
 
     /// CCSDS 232.0-B-4 - 4.4.4.3 VC Packet Extraction Function
-    fn next(&mut self) -> Option<Self::Item> {
+    pub(crate) fn extract<Length: PacketLengthField>(&mut self, packet_length_field: &Length) -> Option<(&'a [u8], bool)> {
         let remainder_start = self.offset;
         let remainder_end = self.user_data.len();
 
@@ -331,7 +326,7 @@ impl<'a, 'l, Length: PacketLengthField> Iterator for Packets<'a, 'l, Length> {
             return Some((remainder, true));
         }
 
-        let packet_length = self.packet_length_field.packet_version_number(remainder).and_then(|packet_version_number| self.packet_length_field.packet_length(packet_version_number, remainder));
+        let packet_length = packet_length_field.packet_version_number(remainder).and_then(|packet_version_number| packet_length_field.packet_length(packet_version_number, remainder));
 
         match packet_length {
             Some(packet_length) if packet_length > 0 && packet_length <= remainder.len() => {
@@ -353,12 +348,6 @@ impl<'a, 'l, Length: PacketLengthField> Iterator for Packets<'a, 'l, Length> {
 
 #[cfg(test)]
 pub(crate) mod test {
-    use core::future::Future;
-    use core::pin::pin;
-    use core::task::Context;
-    use core::task::Poll;
-    use core::task::Waker;
-
     use ccsds_cop1_rs::function::Timer;
     use ccsds_cop1_rs::function::frame_acceptance_and_reporting_mechanism::frame_acceptance_and_reporting_mechanism::FrameAcceptanceAndReportingMechanism;
     use ccsds_cop1_rs::function::frame_operation_procedure::State;
@@ -407,17 +396,6 @@ pub(crate) mod test {
     pub(crate) type TestCommunicationsOperationProcedureParameters = TcCommunicationsOperationProcedureParameters<TestParameters>;
     pub(crate) type TestFrameOperationProcedure<'q, 's> = TcFrameOperationProcedure<'q, 's, TestParameters, TestTimer>;
     pub(crate) type TestSentQueueEntry<'s> = SentQueueEntry<'s, RequestIdentifier<u32, u32>>;
-
-    pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
-        let mut future = pin!(future);
-        let mut context = Context::from_waker(Waker::noop());
-
-        loop {
-            if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-                return output;
-            }
-        }
-    }
 
     /// CCSDS 133.0-B-2 - 4.1.3.5 Packet Data Length
     pub(crate) struct SpacePacketLengthField;
@@ -683,17 +661,17 @@ pub(crate) mod test {
         user_data[first_start..first_end].copy_from_slice(&first);
         user_data[second_start..second_end].copy_from_slice(&second);
 
-        let mut packets = Packets::new(&user_data, Blocking::Permitted, &SpacePacketLengthField);
+        let mut packets = Packets::new(&user_data, Blocking::Permitted);
 
-        assert_eq!(packets.next(), Some((first.as_slice(), true)));
-        assert_eq!(packets.next(), Some((second.as_slice(), true)));
-        assert_eq!(packets.next(), Some((&user_data[partial_start..partial_end], false)));
-        assert_eq!(packets.next(), None);
+        assert_eq!(packets.extract(&SpacePacketLengthField), Some((first.as_slice(), true)));
+        assert_eq!(packets.extract(&SpacePacketLengthField), Some((second.as_slice(), true)));
+        assert_eq!(packets.extract(&SpacePacketLengthField), Some((&user_data[partial_start..partial_end], false)));
+        assert_eq!(packets.extract(&SpacePacketLengthField), None);
 
-        let mut prohibited = Packets::new(&user_data, Blocking::Prohibited, &SpacePacketLengthField);
+        let mut prohibited = Packets::new(&user_data, Blocking::Prohibited);
 
-        assert_eq!(prohibited.next(), Some((&user_data[first_start..partial_end], true)));
-        assert_eq!(prohibited.next(), None);
+        assert_eq!(prohibited.extract(&SpacePacketLengthField), Some((&user_data[first_start..partial_end], true)));
+        assert_eq!(prohibited.extract(&SpacePacketLengthField), None);
     }
 
     #[test]

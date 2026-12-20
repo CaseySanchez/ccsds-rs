@@ -21,10 +21,12 @@ impl<'a> CustodyTransferEnhancementBlock<'a> {
     /// CCSDS 734.2-B-1 - D3.3 Custody Transfer Enhancement Block
     pub fn decode(block_type_specific_data: &'a [u8]) -> Result<Self, CustodyTransferEnhancementBlockError> {
         let custody_identifier_start = 0;
+
         let (custody_identifier, custody_identifier_length) = match SelfDelimitingNumericValue::decode(&block_type_specific_data[custody_identifier_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(CustodyTransferEnhancementBlockError::SelfDelimitingNumericValueError(error)),
         };
+
         let custody_identifier_end = custody_identifier_start + custody_identifier_length;
 
         let creator_custodian_endpoint_identifier_start = custody_identifier_end;
@@ -47,6 +49,7 @@ impl<'a> CustodyTransferEnhancementBlock<'a> {
         }
 
         let custody_identifier_start = 0;
+
         let custody_identifier_end = match SelfDelimitingNumericValue::new(self.custody_identifier).encode(&mut buffer[custody_identifier_start..]) {
             Ok(custody_identifier_length) => custody_identifier_start + custody_identifier_length,
             Err(error) => return Err(CustodyTransferEnhancementBlockError::SelfDelimitingNumericValueError(error)),

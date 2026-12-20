@@ -1,22 +1,10 @@
-pub mod read_request;
-pub mod read_indication;
-pub mod write_request;
-pub mod read_modify_write_request;
-pub mod memory_access_result_indication;
+pub mod primitive;
 pub mod memory_access_service_provider;
-
-use core::convert::Infallible;
+pub mod memory_access_service_user;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadModifyWriteError {
     LengthMismatch,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MemoryAccessServiceProviderError<SenderError = Infallible, UserError = Infallible> {
-    UnmanagedServiceAccessPointAddress,
-    SenderError(SenderError),
-    UserError(UserError),
 }
 
 /// CCSDS 852.0-M-1 - 3.1 Service Parameters

@@ -1,11 +1,11 @@
 use crate::protocol_data_unit::administrative_record::AdministrativeRecordError;
 use crate::protocol_data_unit::administrative_record::REASON_CODE_LENGTH;
+use crate::protocol_data_unit::administrative_record::STATUS_FLAGS_LENGTH;
 use crate::protocol_data_unit::administrative_record::STATUS_FLAG_REPORTING_NODE_ACCEPTED_CUSTODY_OF_BUNDLE;
 use crate::protocol_data_unit::administrative_record::STATUS_FLAG_REPORTING_NODE_DELETED_THE_BUNDLE;
 use crate::protocol_data_unit::administrative_record::STATUS_FLAG_REPORTING_NODE_DELIVERED_THE_BUNDLE;
 use crate::protocol_data_unit::administrative_record::STATUS_FLAG_REPORTING_NODE_FORWARDED_THE_BUNDLE;
 use crate::protocol_data_unit::administrative_record::STATUS_FLAG_REPORTING_NODE_RECEIVED_BUNDLE;
-use crate::protocol_data_unit::administrative_record::STATUS_FLAGS_LENGTH;
 use crate::protocol_data_unit::administrative_record::StatusReportReasonCode;
 use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
 use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier::EndpointIdentifier;
@@ -78,12 +78,14 @@ impl<'a> BundleStatusReport<'a> {
 
         if record_is_for_a_fragment {
             let fragment_offset_start = position;
+
             let (decoded_fragment_offset, fragment_offset_end) = match decode_value(buffer, fragment_offset_start) {
                 Ok(decoded) => decoded,
                 Err(error) => return Err(error),
             };
 
             let fragment_length_start = fragment_offset_end;
+
             let (decoded_fragment_length, fragment_length_end) = match decode_value(buffer, fragment_length_start) {
                 Ok(decoded) => decoded,
                 Err(error) => return Err(error),
@@ -118,19 +120,23 @@ impl<'a> BundleStatusReport<'a> {
         }
 
         let creation_timestamp_start = position;
+
         let (creation_timestamp, creation_timestamp_length) = match CreationTimestamp::decode(&buffer[creation_timestamp_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(AdministrativeRecordError::SelfDelimitingNumericValueError(error)),
         };
+
         let creation_timestamp_end = creation_timestamp_start + creation_timestamp_length;
 
         let source_endpoint_identifier_length_start = creation_timestamp_end;
+
         let (source_endpoint_identifier_length, source_endpoint_identifier_length_end) = match decode_value(buffer, source_endpoint_identifier_length_start) {
             Ok(decoded) => decoded,
             Err(error) => return Err(error),
         };
 
         let source_endpoint_identifier_start = source_endpoint_identifier_length_end;
+
         let source_endpoint_identifier_end = match usize::try_from(source_endpoint_identifier_length) {
             Ok(source_endpoint_identifier_length) => match source_endpoint_identifier_start.checked_add(source_endpoint_identifier_length) {
                 Some(source_endpoint_identifier_end) if source_endpoint_identifier_end == buffer.len() => source_endpoint_identifier_end,

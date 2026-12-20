@@ -5,7 +5,7 @@ pub use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_da
 /// CCSDS 735.1-B-1 - 5.1.5.19 Reconnect Structure
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReconnectStructure<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> ReconnectStructure<'a> {
@@ -16,6 +16,11 @@ impl<'a> ReconnectStructure<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.19 Reconnect Structure
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.19 Reconnect Structure
@@ -39,31 +44,35 @@ impl<'a> ReconnectStructure<'a> {
     /// CCSDS 735.1-B-1 - 5.1.5.19 Reconnect Structure
     pub fn module_status_structure(&self) -> ModuleStatusStructure<'a> {
         let module_status_structure_end = self.module_status_structure_end();
+        let module_status_structure_start = 0;
 
-        ModuleStatusStructure {
-            buffer: &self.buffer[..module_status_structure_end],
+        match ModuleStatusStructure::new(&self.buffer[module_status_structure_start..module_status_structure_end]) {
+            Ok(module_status_structure) => module_status_structure,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.19 Reconnect Structure
     pub fn module_list(&self) -> ModuleList<'a> {
         let module_list_start = self.module_status_structure_end();
+        let module_list_end = self.buffer.len();
 
-        ModuleList {
-            buffer: &self.buffer[module_list_start..],
+        match ModuleList::new(&self.buffer[module_list_start..module_list_end]) {
+            Ok(module_list) => module_list,
+            Err(_) => unreachable!(),
         }
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.19 Reconnect Structure
     pub fn encode(module_status_structure: ModuleStatusStructure<'_>, module_numbers: &[u8], buffer: &mut [u8]) -> Result<usize, SupplementaryDataError> {
-        let module_status_structure_end = module_status_structure.buffer.len();
+        let module_status_structure_end = module_status_structure.buffer().len();
 
         let (module_status_structure_field, module_list_field) = match buffer.split_at_mut_checked(module_status_structure_end) {
             Some(fields) => fields,
             None => return Err(SupplementaryDataError::InvalidLength),
         };
 
-        module_status_structure_field.copy_from_slice(module_status_structure.buffer);
+        module_status_structure_field.copy_from_slice(module_status_structure.buffer());
 
         match ModuleList::encode(module_numbers, module_list_field) {
             Ok(module_list_length) => Ok(module_status_structure_end + module_list_length),
@@ -104,5 +113,12 @@ mod test {
     fn rejects_invalid_length() {
         assert_eq!(ReconnectStructure::new(MODULE_STATUS_STRUCTURE).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(ReconnectStructure::encode(ModuleStatusStructure::new(MODULE_STATUS_STRUCTURE).unwrap(), &[2], &mut [0u8; 12]), Err(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = *b"\x00\x01\x02\x03m\0\x00\x00\x00\x00\x00\x00";
+
+        assert_eq!(ReconnectStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

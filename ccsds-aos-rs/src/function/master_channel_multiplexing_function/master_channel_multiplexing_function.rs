@@ -96,10 +96,12 @@ mod test {
     #[test]
     fn multiplexes_transfer_frames() {
         let mut buffer = [0u8; 16];
+
         let mut master_channel_multiplexing_function = match MasterChannelMultiplexingFunction::new(physical_channel(16), master_channel(2), &mut buffer) {
             Ok(master_channel_multiplexing_function) => master_channel_multiplexing_function,
             Err(master_channel_multiplexing_function_error) => panic!("invalid master channel multiplexing function: {:?}", master_channel_multiplexing_function_error),
         };
+
         let mut transfer_frame = [0u8; 16];
 
         transfer_frame[0] = 0x40;
@@ -119,6 +121,7 @@ mod test {
     #[test]
     fn creates_only_idle_data_transfer_frames() {
         let mut buffer = [0u8; 16];
+
         let mut master_channel_multiplexing_function = match MasterChannelMultiplexingFunction::new(physical_channel(16), master_channel(2), &mut buffer) {
             Ok(master_channel_multiplexing_function) => master_channel_multiplexing_function,
             Err(master_channel_multiplexing_function_error) => panic!("invalid master channel multiplexing function: {:?}", master_channel_multiplexing_function_error),

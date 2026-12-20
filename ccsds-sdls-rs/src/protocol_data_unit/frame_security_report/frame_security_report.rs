@@ -6,7 +6,7 @@ use crate::protocol_data_unit::frame_security_report::FRAME_SECURITY_REPORT_VERS
 
 /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
 pub struct FrameSecurityReport<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> FrameSecurityReport<'a> {
@@ -17,6 +17,11 @@ impl<'a> FrameSecurityReport<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
@@ -108,6 +113,7 @@ impl<'a> FrameSecurityReport<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::frame_security_report::FRAME_SECURITY_REPORT_LENGTH;
     use crate::protocol_data_unit::frame_security_report::FrameSecurityReportError;
     use crate::protocol_data_unit::frame_security_report::frame_security_report::FrameSecurityReport;
 
@@ -149,5 +155,17 @@ mod test {
             },
             _ => panic!("invalid frame security report"),
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; FRAME_SECURITY_REPORT_LENGTH];
+
+        let octets = match FrameSecurityReport::new(&buffer) {
+            Ok(frame_security_report) => frame_security_report.buffer(),
+            Err(frame_security_report_error) => panic!("invalid frame security report: {:?}", frame_security_report_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

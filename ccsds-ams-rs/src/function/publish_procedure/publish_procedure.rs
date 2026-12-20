@@ -17,7 +17,7 @@ impl PublishProcedure {
     }
 
     /// CCSDS 735.1-B-1 - 4.3.2 Publish
-    pub fn publish<'s, ManagementInformationBase: ModuleManagementInformationBase, Address>(&self, management_information_base: &'s ManagementInformationBase, module_state: &'s ModuleState<'_, Address>, publish_request: &PublishRequest<'_>) -> Result<impl Iterator<Item = Destination> + 's, FaultExpression> {
+    pub fn publish<'s, ManagementInformationBase: ModuleManagementInformationBase, Address, ApplicationData: AsRef<[u8]>>(&self, management_information_base: &'s ManagementInformationBase, module_state: &'s ModuleState<'_, Address>, publish_request: &PublishRequest<ApplicationData>) -> Result<impl Iterator<Item = Destination> + 's, FaultExpression> {
         let subject_number = publish_request.subject_number;
         let priority = publish_request.priority;
         let flow_label = publish_request.flow_label;
@@ -67,7 +67,7 @@ mod test {
         let mut noted_modules = [Some(noted_module(0, 2, 3)), Some(noted_module(0, 3, 3)), None, Some(noted_module(0, 4, 3))];
         let mut noted_subscriptions = [Some(noted_assertion(2, 5)), Some(noted_assertion(2, 0)), Some(noted_assertion(3, 6)), Some(noted_assertion(4, 0))];
         let module_state = ModuleState::new(0, 1, 3, &mut noted_modules, &mut noted_subscriptions, &mut [], &mut []);
-        let publish_request = PublishRequest::new(5, None, Some(1), 0, None, None).unwrap();
+        let publish_request = PublishRequest::new(5, None, Some(1), 0, None::<&[u8]>, None).unwrap();
 
         let mut destinations = PublishProcedure::new().publish(&TestManagementInformationBase, &module_state, &publish_request).unwrap();
 
@@ -81,7 +81,7 @@ mod test {
         let mut noted_modules = [Some(noted_module(0, 2, 3))];
         let mut noted_subscriptions = [Some(NotedAssertion { role_number: 7, ..noted_assertion(2, 5) })];
         let module_state = ModuleState::new(0, 1, 3, &mut noted_modules, &mut noted_subscriptions, &mut [], &mut []);
-        let publish_request = PublishRequest::new(5, None, None, 0, None, None).unwrap();
+        let publish_request = PublishRequest::new(5, None, None, 0, None::<&[u8]>, None).unwrap();
 
         assert_eq!(PublishProcedure::new().publish(&TestManagementInformationBase, &module_state, &publish_request).unwrap().count(), 0);
     }
@@ -90,7 +90,7 @@ mod test {
     fn enforces_authorization() {
         let mut noted_modules = [Some(noted_module(0, 2, 3)), Some(noted_module(0, 3, AUTHORIZED_ROLE_NUMBER))];
         let mut noted_subscriptions = [Some(noted_assertion(2, 0)), Some(noted_assertion(3, 0))];
-        let publish_request = PublishRequest::new(RESTRICTED_SUBJECT_NUMBER, Some(2), None, 0, None, None).unwrap();
+        let publish_request = PublishRequest::new(RESTRICTED_SUBJECT_NUMBER, Some(2), None, 0, None::<&[u8]>, None).unwrap();
 
         let unauthorized_module_state = ModuleState::new(0, 1, 3, &mut noted_modules, &mut noted_subscriptions, &mut [], &mut []);
 

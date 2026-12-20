@@ -4,6 +4,7 @@ pub mod encapsulation_indication;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_MAXIMUM;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_MAXIMUM;
+use crate::service_data_unit::data_unit::DataUnitError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncapsulationServiceError {
@@ -12,6 +13,7 @@ pub enum EncapsulationServiceError {
     MissingEncapsulationProtocolIdentifierExtension,
     UnexpectedEncapsulationProtocolIdentifierExtension,
     InvalidUserDefinedField,
+    DataUnitError(DataUnitError),
 }
 
 /// CCSDS 133.1-B-3 - 3.2.3 EPI

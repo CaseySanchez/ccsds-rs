@@ -17,17 +17,21 @@ impl ReceptionClaim {
     /// RFC 5326 - 3.2.2 Report Segment (RS)
     pub fn decode(buffer: &[u8]) -> Result<(Self, usize), ReportSegmentError> {
         let offset_start = 0;
+
         let (offset, offset_length) = match SelfDelimitingNumericValue::decode(&buffer[offset_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(ReportSegmentError::SelfDelimitingNumericValueError(error)),
         };
+
         let offset_end = offset_start + offset_length;
 
         let length_start = offset_end;
+
         let (length, length_length) = match SelfDelimitingNumericValue::decode(&buffer[length_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(ReportSegmentError::SelfDelimitingNumericValueError(error)),
         };
+
         let length_end = length_start + length_length;
 
         Ok((Self::new(offset.value, length.value), length_end))
@@ -45,17 +49,21 @@ impl ReceptionClaim {
         }
 
         let offset_start = 0;
+
         let offset_length = match SelfDelimitingNumericValue::new(self.offset).encode(&mut buffer[offset_start..]) {
             Ok(offset_length) => offset_length,
             Err(error) => return Err(ReportSegmentError::SelfDelimitingNumericValueError(error)),
         };
+
         let offset_end = offset_start + offset_length;
 
         let length_start = offset_end;
+
         let length_length = match SelfDelimitingNumericValue::new(self.length).encode(&mut buffer[length_start..]) {
             Ok(length_length) => length_length,
             Err(error) => return Err(ReportSegmentError::SelfDelimitingNumericValueError(error)),
         };
+
         let length_end = length_start + length_length;
 
         Ok(length_end)

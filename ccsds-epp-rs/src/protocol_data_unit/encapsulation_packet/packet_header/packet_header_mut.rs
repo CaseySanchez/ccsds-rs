@@ -3,8 +3,8 @@ use core::unreachable;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_MAXIMUM;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_EXTENSION_USED;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE;
-use crate::protocol_data_unit::encapsulation_packet::packet_header::PACKET_VERSION_NUMBER_ENCAPSULATION_PACKET;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_MAXIMUM;
+use crate::protocol_data_unit::encapsulation_packet::packet_header::PACKET_VERSION_NUMBER_ENCAPSULATION_PACKET;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::USER_DEFINED_FIELD_MAXIMUM;
 
 pub use crate::protocol_data_unit::encapsulation_packet::packet_header::LengthOfLength;
@@ -12,7 +12,7 @@ pub use crate::protocol_data_unit::encapsulation_packet::packet_header::PacketHe
 
 /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
 pub struct PacketHeaderMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> PacketHeaderMut<'a> {
@@ -23,6 +23,16 @@ impl<'a> PacketHeaderMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 133.1-B-3 - 4.1.2.1 General
@@ -346,5 +356,22 @@ mod test {
         }
 
         assert_eq!(PacketHeaderMut::new(&mut [0u8; 3]).err(), Some(PacketHeaderError::InvalidLength));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; 2];
+
+        let mut packet_header = match PacketHeaderMut::new(&mut buffer) {
+            Ok(packet_header) => packet_header,
+            Err(packet_header_error) => panic!("invalid packet header: {:?}", packet_header_error),
+        };
+
+        assert_eq!(packet_header.buffer(), &[0u8; 2]);
+
+        packet_header.buffer_mut().fill(0xFF);
+
+        assert_eq!(packet_header.buffer(), &[0xFF; 2]);
+        assert_eq!(buffer, [0xFF; 2]);
     }
 }

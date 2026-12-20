@@ -7,7 +7,7 @@ pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_h
 
 /// CCSDS 132.0-B-3 - 4.1.3 Transfer Frame Secondary Header
 pub struct TransferFrameSecondaryHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFrameSecondaryHeader<'a> {
@@ -18,6 +18,11 @@ impl<'a> TransferFrameSecondaryHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.3 Transfer Frame Secondary Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 132.0-B-3 - 4.1.3 Transfer Frame Secondary Header
@@ -40,11 +45,14 @@ impl<'a> TransferFrameSecondaryHeader<'a> {
         let transfer_frame_secondary_header_identification_field_start = 0usize;
         let transfer_frame_secondary_header_identification_field_end = transfer_frame_secondary_header_identification_field_start + TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH;
 
-        TransferFrameSecondaryHeaderIdentificationField { buffer: &self.buffer[transfer_frame_secondary_header_identification_field_start..transfer_frame_secondary_header_identification_field_end] }
+        match TransferFrameSecondaryHeaderIdentificationField::new(&self.buffer[transfer_frame_secondary_header_identification_field_start..transfer_frame_secondary_header_identification_field_end]) {
+            Ok(transfer_frame_secondary_header_identification_field) => transfer_frame_secondary_header_identification_field,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 132.0-B-3 - 4.1.3.3 Transfer Frame Secondary Header Data Field
-    pub fn transfer_frame_secondary_header_data_field(&self) -> &[u8] {
+    pub fn transfer_frame_secondary_header_data_field(&self) -> &'a [u8] {
         let transfer_frame_secondary_header_data_field_start = TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH;
         let transfer_frame_secondary_header_data_field_end = self.buffer.len();
 
@@ -54,6 +62,7 @@ impl<'a> TransferFrameSecondaryHeader<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::TRANSFER_FRAME_SECONDARY_HEADER_MINIMUM_LENGTH;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::TransferFrameSecondaryHeaderError;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::transfer_frame_secondary_header::TransferFrameSecondaryHeader;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_secondary_header::transfer_frame_secondary_header_identification_field::TransferFrameSecondaryHeaderIdentificationFieldError;
@@ -91,5 +100,17 @@ mod test {
                 Err(_) => panic!("invalid transfer frame secondary header"),
             }
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_SECONDARY_HEADER_MINIMUM_LENGTH];
+
+        let octets = match TransferFrameSecondaryHeader::new(&buffer) {
+            Ok(transfer_frame_secondary_header) => transfer_frame_secondary_header.buffer(),
+            Err(transfer_frame_secondary_header_error) => panic!("invalid transfer frame secondary header: {:?}", transfer_frame_secondary_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

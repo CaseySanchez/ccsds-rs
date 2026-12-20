@@ -17,6 +17,7 @@ impl StopReportSegmentTimerProcedure {
             Some(reception_session_index) => reception_session_index,
             None => return None,
         };
+
         let reception_session = &mut engine_state.reception_sessions[reception_session_index];
 
         if let Some(report_segment_index) = reception_session.report_segment_index(report_serial_number)

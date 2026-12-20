@@ -24,7 +24,7 @@ impl<'c> VirtualChannelDemultiplexingFunction<'c> {
 
     /// CCSDS 232.0-B-4 - 4.4.7.2 Virtual Channel Demultiplexing Function
     pub fn demultiplex(&self, tc_transfer_frame: &TcTransferFrame<'_>) -> Option<VirtualChannelDemultiplexingRoute> {
-        let global_virtual_channel_identifier = GlobalVirtualChannelIdentifier::from_transfer_frame_primary_header(&tc_transfer_frame.transfer_frame_primary_header);
+        let global_virtual_channel_identifier = GlobalVirtualChannelIdentifier::from_transfer_frame_primary_header(&tc_transfer_frame.transfer_frame_primary_header());
 
         let valid_virtual_channel_identifier = self.master_channel.matches(&global_virtual_channel_identifier.master_channel_identifier) && self.master_channel.valid_virtual_channel_identifiers.contains(&global_virtual_channel_identifier.virtual_channel_identifier);
 

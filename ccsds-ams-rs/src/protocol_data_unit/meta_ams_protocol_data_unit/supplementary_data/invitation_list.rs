@@ -7,7 +7,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.13 Invitation List
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvitationList<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> InvitationList<'a> {
@@ -18,6 +18,11 @@ impl<'a> InvitationList<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.13 Invitation List
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.13 Invitation List
@@ -53,7 +58,13 @@ impl<'a> InvitationList<'a> {
 
     /// CCSDS 735.1-B-1 - 5.1.5.13 Invitation List
     pub fn invitation_assertion_structures(&self) -> impl Iterator<Item = InvitationAssertionStructure<'a>> {
-        self.buffer[NUMBER_OF_ASSERTION_STRUCTURES_LENGTH..].chunks_exact(INVITATION_ASSERTION_STRUCTURE_LENGTH).map(|buffer| InvitationAssertionStructure { buffer })
+        let invitation_assertion_structures_start = NUMBER_OF_ASSERTION_STRUCTURES_LENGTH;
+        let invitation_assertion_structures_end = self.buffer.len();
+
+        self.buffer[invitation_assertion_structures_start..invitation_assertion_structures_end].chunks_exact(INVITATION_ASSERTION_STRUCTURE_LENGTH).map(|invitation_assertion_structure| match InvitationAssertionStructure::new(invitation_assertion_structure) {
+            Ok(invitation_assertion_structure) => invitation_assertion_structure,
+            Err(_) => unreachable!(),
+        })
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.13 Invitation List
@@ -74,7 +85,7 @@ impl<'a> InvitationList<'a> {
         field[1] = number_of_assertion_structures as u8;
 
         for (destination, invitation_assertion_structure) in field[NUMBER_OF_ASSERTION_STRUCTURES_LENGTH..].chunks_exact_mut(INVITATION_ASSERTION_STRUCTURE_LENGTH).zip(invitation_assertion_structures) {
-            destination.copy_from_slice(invitation_assertion_structure.buffer);
+            destination.copy_from_slice(invitation_assertion_structure.buffer());
         }
 
         Ok(length)
@@ -111,5 +122,12 @@ mod test {
         assert_eq!(InvitationList::new(&[0, 0, 0]).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(InvitationList::encode(&[], &mut [0u8; 1]), Err(SupplementaryDataError::InvalidLength));
         assert!(InvitationList::new(&[0, 0]).is_ok());
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; 2];
+
+        assert_eq!(InvitationList::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

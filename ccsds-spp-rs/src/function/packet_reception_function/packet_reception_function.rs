@@ -24,7 +24,7 @@ impl<'c> PacketReceptionFunction<'c> {
             return Err(PacketReceptionFunctionError::SpacePacketError(space_packet_error));
         }
 
-        let application_process_identifier = space_packet.packet_primary_header.packet_identification().application_process_identifier();
+        let application_process_identifier = space_packet.packet_primary_header().packet_identification().application_process_identifier();
 
         match self.service_access_points.iter().find(|service_access_point| service_access_point.application_process_identifier() == application_process_identifier) {
             Some(service_access_point) => Ok((*service_access_point, space_packet)),
@@ -55,7 +55,7 @@ mod test {
         match packet_reception_function.receive(&packet_service_buffer) {
             Ok((service_access_point, space_packet)) => {
                 assert_eq!(service_access_point, SERVICE_ACCESS_POINTS[0]);
-                assert_eq!(space_packet.buffer, &packet_service_buffer);
+                assert_eq!(space_packet.buffer(), &packet_service_buffer);
             },
             Err(packet_reception_error) => panic!("packet reception failed: {:?}", packet_reception_error),
         }
@@ -63,7 +63,7 @@ mod test {
         match packet_reception_function.receive(&octet_string_service_buffer) {
             Ok((service_access_point, space_packet)) => {
                 assert_eq!(service_access_point, SERVICE_ACCESS_POINTS[1]);
-                assert_eq!(space_packet.buffer, &octet_string_service_buffer);
+                assert_eq!(space_packet.buffer(), &octet_string_service_buffer);
             },
             Err(packet_reception_error) => panic!("packet reception failed: {:?}", packet_reception_error),
         }

@@ -192,6 +192,7 @@ mod test {
             Ok(virtual_channel_reception_function) => virtual_channel_reception_function,
             Err(virtual_channel_reception_function_error) => panic!("invalid virtual channel reception function: {:?}", virtual_channel_reception_function_error),
         };
+
         let mut transfer_frame = [0x00, 0x13, 0x00, 0x00, 0x98, 0x02, 0x01, 0xAB, 0xA0, 0xA0, 0xA0, 0xA0, 0x01, 0x02, 0x03, 0x04, 0x00, 0x00];
 
         assert!(virtual_channel_reception_function.matches(&global_virtual_channel_identifier(1, 1)));
@@ -235,10 +236,12 @@ mod test {
     #[test]
     fn receives_virtual_channel_access_service_data_units() {
         let virtual_channel = VirtualChannelManagedParameters { data_field_content: DataFieldContent::VirtualChannelAccessServiceDataUnit, ..virtual_channel(None, false, None) };
+
         let mut virtual_channel_reception_function = match VirtualChannelReceptionFunction::new(physical_channel(16), master_channel(None, false), virtual_channel, NoSpaceDataLinkSecurity) {
             Ok(virtual_channel_reception_function) => virtual_channel_reception_function,
             Err(virtual_channel_reception_function_error) => panic!("invalid virtual channel reception function: {:?}", virtual_channel_reception_function_error),
         };
+
         let mut transfer_frame = [0x00, 0x12, 0x00, 0x00, 0x73, 0x45, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0x00, 0x00];
 
         match virtual_channel_reception_function.receive(&mut transfer_frame) {
@@ -258,10 +261,12 @@ mod test {
     #[test]
     fn processes_security() {
         let space_data_link_security = SpaceDataLinkSecurityManagedParameters { length_of_space_data_link_security_header: 2, length_of_space_data_link_security_trailer: Some(8) };
+
         let mut virtual_channel_reception_function = match VirtualChannelReceptionFunction::new(physical_channel(22), master_channel(None, false), virtual_channel(None, false, Some(space_data_link_security)), TestSecurity { verified: true }) {
             Ok(virtual_channel_reception_function) => virtual_channel_reception_function,
             Err(virtual_channel_reception_function_error) => panic!("invalid virtual channel reception function: {:?}", virtual_channel_reception_function_error),
         };
+
         let mut transfer_frame = [0u8; 22];
 
         transfer_frame[..6].copy_from_slice(&[0x00, 0x12, 0x00, 0x00, 0x18, 0x00]);

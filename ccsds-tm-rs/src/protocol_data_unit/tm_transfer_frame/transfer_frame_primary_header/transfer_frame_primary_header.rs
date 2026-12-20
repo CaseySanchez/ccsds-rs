@@ -9,7 +9,7 @@ pub use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_hea
 
 /// CCSDS 132.0-B-3 - 4.1.2 Transfer Frame Primary Header
 pub struct TransferFramePrimaryHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFramePrimaryHeader<'a> {
@@ -20,6 +20,11 @@ impl<'a> TransferFramePrimaryHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2 Transfer Frame Primary Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2 Transfer Frame Primary Header
@@ -40,7 +45,10 @@ impl<'a> TransferFramePrimaryHeader<'a> {
         let master_channel_identifier_start = 0usize;
         let master_channel_identifier_end = master_channel_identifier_start + MASTER_CHANNEL_IDENTIFIER_LENGTH;
 
-        MasterChannelIdentifier { buffer: &self.buffer[master_channel_identifier_start..master_channel_identifier_end] }
+        match MasterChannelIdentifier::new(&self.buffer[master_channel_identifier_start..master_channel_identifier_end]) {
+            Ok(master_channel_identifier) => master_channel_identifier,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 132.0-B-3 - 4.1.2.3 Virtual Channel Identifier
@@ -87,13 +95,17 @@ impl<'a> TransferFramePrimaryHeader<'a> {
         let transfer_frame_data_field_status_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH - TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
         let transfer_frame_data_field_status_end = transfer_frame_data_field_status_start + TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
 
-        TransferFrameDataFieldStatus { buffer: &self.buffer[transfer_frame_data_field_status_start..transfer_frame_data_field_status_end] }
+        match TransferFrameDataFieldStatus::new(&self.buffer[transfer_frame_data_field_status_start..transfer_frame_data_field_status_end]) {
+            Ok(transfer_frame_data_field_status) => transfer_frame_data_field_status,
+            Err(_) => unreachable!(),
+        }
     }
 }
 
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::OperationalControlFieldFlag;
+    use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::master_channel_identifier::MasterChannelIdentifierError;
     use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::transfer_frame_data_field_status::SynchronizationFlag;
@@ -138,5 +150,17 @@ mod test {
                 Err(_) => panic!("invalid transfer frame primary header"),
             }
         }
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let octets = match TransferFramePrimaryHeader::new(&buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.buffer(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

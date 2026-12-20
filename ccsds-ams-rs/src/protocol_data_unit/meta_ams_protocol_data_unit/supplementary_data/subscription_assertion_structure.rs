@@ -4,7 +4,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.10 Subscription Assertion Structure
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubscriptionAssertionStructure<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> SubscriptionAssertionStructure<'a> {
@@ -15,6 +15,11 @@ impl<'a> SubscriptionAssertionStructure<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.10 Subscription Assertion Structure
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.10 Subscription Assertion Structure
@@ -129,5 +134,12 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert_eq!(SubscriptionAssertionStructure::new(&[0u8; 10]).err(), Some(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH];
+
+        assert_eq!(SubscriptionAssertionStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

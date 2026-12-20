@@ -22,7 +22,7 @@ impl PacketTransferFunction {
 
     /// CCSDS 133.0-B-2 - 4.2.3 Packet Transfer Function
     pub fn transfer<'s, 'p>(&self, space_packet: &'s SpacePacket<'p>) -> Result<&'s SpacePacket<'p>, PacketTransferFunctionError> {
-        if space_packet.buffer.len() > self.maximum_packet_length {
+        if space_packet.buffer().len() > self.maximum_packet_length {
             return Err(PacketTransferFunctionError::PacketLengthExceedsMaximum);
         }
 
@@ -57,7 +57,7 @@ mod test {
         let packet_transfer_function = packet_transfer_function(64);
 
         match packet_transfer_function.transfer(&space_packet(&SPACE_PACKET)) {
-            Ok(space_packet) => assert_eq!(space_packet.buffer, &SPACE_PACKET),
+            Ok(space_packet) => assert_eq!(space_packet.buffer(), &SPACE_PACKET),
             Err(packet_transfer_error) => panic!("packet transfer failed: {:?}", packet_transfer_error),
         }
     }

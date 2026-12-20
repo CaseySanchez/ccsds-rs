@@ -61,6 +61,7 @@ impl BundleReceptionProcedure {
                 || canonical_bundle_block.block_type_code == extended_class_of_service_block_type_code
                 || (aggregate_custody_signals_enabled && canonical_bundle_block.block_type_code == BLOCK_TYPE_CODE_CUSTODY_TRANSFER_ENHANCEMENT_BLOCK)
         };
+
         let is_kept = |canonical_bundle_block: &CanonicalBundleBlock<'_>| {
             is_processable(canonical_bundle_block)
                 || canonical_bundle_block.block_processing_control_flags.delete_bundle_if_block_cannot_be_processed()
@@ -251,6 +252,7 @@ mod test {
             fragment: None,
             payload: b"data",
         };
+
         let plain_length = encode_new_bundle(&new_bundle, &mut dictionary_buffer, &mut plain).unwrap();
         let bundle = Bundle::decode(&plain[..plain_length]).unwrap().0;
         let mut last_block = BlockProcessingControlFlags::default();

@@ -26,6 +26,18 @@ impl<'c> ConfigurationServerInitializationProcedure<'c> {
     }
 
     /// CCSDS 735.1-B-1 - 4.2.1.1 Configuration Server Initialization
+    pub fn next_expiration<ManagementInformationBase: ConfigurationServerManagementInformationBase>(&self, management_information_base: &ManagementInformationBase, configuration_server_state: &ConfigurationServerState<'_, ManagementInformationBase::Address>) -> Option<Duration> {
+        if configuration_server_state.status != ConfigurationServerStatus::Running {
+            return None;
+        }
+
+        match configuration_server_state.advertisement_sent {
+            Some(advertisement_sent) => advertisement_sent.checked_add(management_information_base.module_loss_imputation_interval()),
+            None => Some(Duration::ZERO),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.2.1.1 Configuration Server Initialization
     pub fn initialize<ManagementInformationBase: ConfigurationServerManagementInformationBase>(&self, management_information_base: &ManagementInformationBase, configuration_server_state: &mut ConfigurationServerState<'_, ManagementInformationBase::Address>, now: Duration, outbox: &mut Outbox<'_, ManagementInformationBase::Address>) -> Result<(), MetaAmsProcedureError<ManagementInformationBase::Error>> {
         if configuration_server_state.status != ConfigurationServerStatus::Running {
             return Ok(());
@@ -139,5 +151,22 @@ mod test {
         assert_eq!(configuration_server_state.status, ConfigurationServerStatus::Stopped);
         assert_eq!(indications(&outbox).count(), 1);
         assert_eq!(indications(&outbox).next(), Some(&MetaAmsIndication::CeaseOperations));
+    }
+
+    #[test]
+    fn reports_advertisement_deadline() {
+        let procedure = ConfigurationServerInitializationProcedure::new(TEST_META_AMS_CONFIGURATION);
+        let mut noted_registrars = [None, None];
+        let mut configuration_server_state = ConfigurationServerState::new(0, &mut noted_registrars, Duration::ZERO);
+
+        assert_eq!(procedure.next_expiration(&TestManagementInformationBase, &configuration_server_state), Some(Duration::ZERO));
+
+        configuration_server_state.advertisement_sent = Some(Duration::from_secs(4));
+
+        assert_eq!(procedure.next_expiration(&TestManagementInformationBase, &configuration_server_state), Some(Duration::from_secs(64)));
+
+        configuration_server_state.status = ConfigurationServerStatus::Stopped;
+
+        assert_eq!(procedure.next_expiration(&TestManagementInformationBase, &configuration_server_state), None);
     }
 }

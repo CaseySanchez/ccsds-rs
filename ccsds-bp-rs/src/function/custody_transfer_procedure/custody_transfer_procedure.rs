@@ -54,6 +54,7 @@ mod test {
             accepts_custody: false,
             ..TestManagementInformationBase::new(2)
         };
+
         let index = TestBundle::new(SINGLETON | CUSTODY_TRANSFER_REQUESTED, b"data").store(&mut state, BundleState::new(None, 0)).unwrap();
 
         assert_eq!(CustodyTransferProcedure::new().decide(&management_information_base, &state, index), Ok(false));

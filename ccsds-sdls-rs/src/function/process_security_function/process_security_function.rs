@@ -55,18 +55,30 @@ where
 
     /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
     pub fn frame_security_report(&self) -> FrameSecurityReport<'_> {
-        FrameSecurityReport { buffer: &self.frame_security_report }
+        match FrameSecurityReport::new(&self.frame_security_report) {
+            Ok(frame_security_report) => frame_security_report,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 355.1-B-1 - 3.4.3.6.2.3 Resetting the Alarm Flag of the Frame Security Report
     pub fn reset_alarm_flag(&mut self) {
-        FrameSecurityReportMut { buffer: &mut self.frame_security_report }.set_alarm_flag(false);
+        let mut frame_security_report = match FrameSecurityReportMut::new(&mut self.frame_security_report) {
+            Ok(frame_security_report) => frame_security_report,
+            Err(_) => unreachable!(),
+        };
+
+        frame_security_report.set_alarm_flag(false);
     }
 
     /// CCSDS 355.0-B-2 - 4.2.4 Receiving Procedures
     pub fn process_security<'b>(&mut self, transfer_frame: &'b mut [u8], security_header_start: usize, global_virtual_channel_identifier: &Parameters::GlobalVirtualChannelIdentifier, global_multiplexer_access_point_identifier: Option<&Parameters::GlobalMultiplexerAccessPointIdentifier>) -> Result<&'b mut [u8], ProcessSecurityFunctionError<Cryptography::Error>> {
         let result = self.process(transfer_frame, security_header_start, global_virtual_channel_identifier, global_multiplexer_access_point_identifier);
-        let mut frame_security_report = FrameSecurityReportMut { buffer: &mut self.frame_security_report };
+
+        let mut frame_security_report = match FrameSecurityReportMut::new(&mut self.frame_security_report) {
+            Ok(frame_security_report) => frame_security_report,
+            Err(_) => unreachable!(),
+        };
 
         frame_security_report.set_bad_sequence_number_flag(matches!(result, Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::AntiReplaySequenceNumberFailure))));
         frame_security_report.set_bad_message_authentication_code_flag(matches!(result, Err(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::MessageAuthenticationCodeVerificationFailure))));
@@ -81,7 +93,10 @@ where
 
     /// CCSDS 355.0-B-2 - 4.2.4 Receiving Procedures
     fn process<'b>(&mut self, transfer_frame: &'b mut [u8], security_header_start: usize, global_virtual_channel_identifier: &Parameters::GlobalVirtualChannelIdentifier, global_multiplexer_access_point_identifier: Option<&Parameters::GlobalMultiplexerAccessPointIdentifier>) -> Result<&'b mut [u8], ProcessSecurityFunctionError<Cryptography::Error>> {
-        let mut frame_security_report = FrameSecurityReportMut { buffer: &mut self.frame_security_report };
+        let mut frame_security_report = match FrameSecurityReportMut::new(&mut self.frame_security_report) {
+            Ok(frame_security_report) => frame_security_report,
+            Err(_) => unreachable!(),
+        };
 
         frame_security_report.set_sequence_number_value(0);
 
@@ -184,8 +199,14 @@ where
         if security_association.service_type.authentication()
             && let Some(sequence_number_value) = received_sequence_number.last()
         {
-            FrameSecurityReportMut { buffer: &mut self.frame_security_report }.set_sequence_number_value(*sequence_number_value);
+            let mut frame_security_report = match FrameSecurityReportMut::new(&mut self.frame_security_report) {
+                Ok(frame_security_report) => frame_security_report,
+                Err(_) => unreachable!(),
+            };
+
+            frame_security_report.set_sequence_number_value(*sequence_number_value);
         }
+
         let authenticated_encryption_with_associated_data = security_association.service_type == SecurityAssociationServiceType::AuthenticatedEncryption && self.cryptographic_function.authenticated_encryption_with_associated_data(security_association);
 
         if security_association.service_type.authentication() {
@@ -309,5 +330,126 @@ where
         }
 
         Ok(&mut transfer_frame[transfer_frame_data_field_start..returned_transfer_frame_data_field_end])
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use core::cell::RefCell;
+
+    use ccsds_skm_rs::function::key::KeyType;
+    use ccsds_skm_rs::function::key::SessionKeyPurpose;
+    use ccsds_skm_rs::function::key::key::Key;
+    use ccsds_skm_rs::function::key_store::key_store::KeyStore;
+    use ccsds_skm_rs::function::managed_parameters::ManagedParameters;
+    use ccsds_skm_rs::service::key_activation::KeyActivationMessage;
+
+    use crate::function::apply_security_function::apply_security_function::ApplySecurityFunction;
+    use crate::function::process_security_function::ProcessSecurityFunctionError;
+    use crate::function::process_security_function::VerificationStatusCode;
+    use crate::function::process_security_function::process_security_function::ProcessSecurityFunction;
+    use crate::function::test::GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER;
+    use crate::function::test::KEY_IDENTIFIERS;
+    use crate::function::test::KEY_LENGTH;
+    use crate::function::test::SECURITY_HEADER_START;
+    use crate::function::test::TRANSFER_FRAME_DATA_FIELD;
+    use crate::function::test::TRANSFER_FRAME_LENGTH;
+    use crate::function::test::ToyCryptography;
+    use crate::function::test::key_store_fixture;
+    use crate::function::test::operational_data_base;
+    use crate::function::test::transfer_frame;
+    use crate::service::security_association_management_service::SecurityAssociationServiceType;
+    use crate::service::security_association_management_service::security_association::test::AUTHENTICATED_ENCRYPTION_KEY_IDENTIFIER;
+    use crate::service::security_association_management_service::security_association::test::AUTHENTICATION_KEY_IDENTIFIER;
+    use crate::service::security_association_management_service::security_association::test::ENCRYPTION_KEY_IDENTIFIER;
+    use crate::service::security_association_management_service::security_association::test::security_association;
+    use crate::service::security_association_management_service::security_association_data_base::End;
+    use crate::service::security_association_management_service::test::TestParameters;
+
+    #[test]
+    fn rejects_frames_failing_verification() {
+        key_store_fixture!(key_store);
+
+        let sending_security_association = security_association(1, SecurityAssociationServiceType::Authentication);
+        let (transfer_frame, transfer_frame_data_field_end, security_trailer_end) = transfer_frame(&sending_security_association);
+        let mut sending_security_associations = [Some(sending_security_association)];
+        let mut sending_security_association_contexts = [None; 1];
+        let mut receiving_security_associations = [Some(security_association(1, SecurityAssociationServiceType::Authentication))];
+        let mut receiving_security_association_contexts = [None; 1];
+        let mut sending_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
+        let mut receiving_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
+        let mut apply_security_function = ApplySecurityFunction::new(operational_data_base(End::Sending, &mut sending_security_associations, &mut sending_security_association_contexts), &key_store, ToyCryptography::new(false), &mut sending_authentication_payload_buffer);
+        let mut process_security_function = ProcessSecurityFunction::new(operational_data_base(End::Receiving, &mut receiving_security_associations, &mut receiving_security_association_contexts), &key_store, ToyCryptography::new(false), &mut receiving_authentication_payload_buffer);
+        let transfer_frame_start = 0usize;
+        let mut sent_transfer_frames = [transfer_frame; 6];
+
+        for sent_transfer_frame in sent_transfer_frames.iter_mut() {
+            if let Err(apply_security_function_error) = apply_security_function.apply_security(&mut sent_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None) {
+                panic!("apply security failed: {:?}", apply_security_function_error);
+            }
+        }
+
+        let [first, _, _, _, _, sixth] = &mut sent_transfer_frames;
+        let mut tampered_transfer_frame = *first;
+        let mut misdirected_transfer_frame = *first;
+        let mut unknown_transfer_frame = *first;
+
+        tampered_transfer_frame[transfer_frame_data_field_end - 1] ^= 0x01;
+        unknown_transfer_frame[SECURITY_HEADER_START + 1] = 0x09;
+
+        assert_eq!(process_security_function.process_security(&mut tampered_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::MessageAuthenticationCodeVerificationFailure)));
+        assert_eq!(process_security_function.frame_security_report().buffer(), &[0b1100_1010, 0x00, 0x01, 0x01]);
+        assert_eq!(process_security_function.process_security(&mut misdirected_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &8, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex)));
+        assert_eq!(process_security_function.frame_security_report().buffer(), &[0b1100_1001, 0x00, 0x01, 0x00]);
+        assert_eq!(process_security_function.process_security(&mut unknown_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::InvalidSecurityParameterIndex)));
+        assert_eq!(process_security_function.process_security(&mut sixth[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::AntiReplaySequenceNumberFailure)));
+        assert_eq!(process_security_function.frame_security_report().buffer(), &[0b1100_1100, 0x00, 0x01, 0x06]);
+        assert!(process_security_function.process_security(&mut first[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).is_ok());
+        assert_eq!(process_security_function.frame_security_report().buffer(), &[0b1100_1000, 0x00, 0x01, 0x01]);
+        assert_eq!(process_security_function.frame_security_report().validate(), Ok(()));
+
+        process_security_function.reset_alarm_flag();
+
+        assert!(!process_security_function.frame_security_report().alarm_flag());
+    }
+
+    #[test]
+    fn removes_fill_bytes_and_detects_padding_errors() {
+        key_store_fixture!(key_store);
+
+        let sending_security_association = security_association(1, SecurityAssociationServiceType::Encryption);
+        let (transfer_frame, transfer_frame_data_field_end, security_trailer_end) = transfer_frame(&sending_security_association);
+        let mut sending_security_associations = [Some(sending_security_association)];
+        let mut sending_security_association_contexts = [None; 1];
+        let mut receiving_security_associations = [Some(security_association(1, SecurityAssociationServiceType::Encryption))];
+        let mut receiving_security_association_contexts = [None; 1];
+        let mut sending_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
+        let mut receiving_authentication_payload_buffer = [0u8; TRANSFER_FRAME_LENGTH];
+        let mut apply_security_function = ApplySecurityFunction::new(operational_data_base(End::Sending, &mut sending_security_associations, &mut sending_security_association_contexts), &key_store, ToyCryptography::new(false), &mut sending_authentication_payload_buffer);
+        let mut process_security_function = ProcessSecurityFunction::new(operational_data_base(End::Receiving, &mut receiving_security_associations, &mut receiving_security_association_contexts), &key_store, ToyCryptography::new(false), &mut receiving_authentication_payload_buffer);
+        let transfer_frame_start = 0usize;
+        let mut padded_transfer_frame = transfer_frame;
+        let mut overpadded_transfer_frame = transfer_frame;
+        let unpadded_transfer_frame_data_field_start = 0usize;
+        let unpadded_transfer_frame_data_field_end = TRANSFER_FRAME_DATA_FIELD.len() - 2;
+
+        apply_security_function.cryptographic_function.fill_byte_count = 2;
+
+        if let Err(apply_security_function_error) = apply_security_function.apply_security(&mut padded_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None) {
+            panic!("apply security failed: {:?}", apply_security_function_error);
+        }
+
+        match process_security_function.process_security(&mut padded_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None) {
+            Ok(transfer_frame_data_field) => assert_eq!(transfer_frame_data_field, &TRANSFER_FRAME_DATA_FIELD[unpadded_transfer_frame_data_field_start..unpadded_transfer_frame_data_field_end]),
+            Err(process_security_function_error) => panic!("process security failed: {:?}", process_security_function_error),
+        }
+
+        apply_security_function.cryptographic_function.fill_byte_count = 7;
+
+        if let Err(apply_security_function_error) = apply_security_function.apply_security(&mut overpadded_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, transfer_frame_data_field_end, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None) {
+            panic!("apply security failed: {:?}", apply_security_function_error);
+        }
+
+        assert_eq!(process_security_function.process_security(&mut overpadded_transfer_frame[transfer_frame_start..security_trailer_end], SECURITY_HEADER_START, &GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER, None).err(), Some(ProcessSecurityFunctionError::VerificationFailure(VerificationStatusCode::PaddingError)));
     }
 }

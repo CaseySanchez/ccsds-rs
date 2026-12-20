@@ -1,9 +1,9 @@
 use crate::protocol_data_unit::extended_class_of_service_block::ExtendedClassOfServiceBlockError;
+use crate::protocol_data_unit::extended_class_of_service_block::FLAGS_LENGTH;
 use crate::protocol_data_unit::extended_class_of_service_block::FLAG_CRITICAL;
 use crate::protocol_data_unit::extended_class_of_service_block::FLAG_FLOW_LABEL;
 use crate::protocol_data_unit::extended_class_of_service_block::FLAG_RELIABLE;
 use crate::protocol_data_unit::extended_class_of_service_block::FLAG_STREAMING;
-use crate::protocol_data_unit::extended_class_of_service_block::FLAGS_LENGTH;
 use crate::protocol_data_unit::extended_class_of_service_block::ORDINAL_LENGTH;
 use crate::protocol_data_unit::self_delimiting_numeric_value::self_delimiting_numeric_value::SelfDelimitingNumericValue;
 

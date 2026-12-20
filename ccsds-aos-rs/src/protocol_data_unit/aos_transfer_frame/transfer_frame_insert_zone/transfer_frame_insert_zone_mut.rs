@@ -4,7 +4,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_insert_zon
 
 /// CCSDS 732.0-B-5 - 4.1.3 Transfer Frame Insert Zone
 pub struct TransferFrameInsertZoneMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> TransferFrameInsertZoneMut<'a> {
@@ -16,10 +16,21 @@ impl<'a> TransferFrameInsertZoneMut<'a> {
 
         Ok(Self { buffer })
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.3 Transfer Frame Insert Zone
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.3 Transfer Frame Insert Zone
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_insert_zone::TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_insert_zone::TransferFrameInsertZoneError;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_insert_zone::transfer_frame_insert_zone_mut::TransferFrameInsertZoneMut;
 
@@ -36,5 +47,22 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(TransferFrameInsertZoneMut::new(&mut []), Err(TransferFrameInsertZoneError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM];
+
+        let mut transfer_frame_insert_zone = match TransferFrameInsertZoneMut::new(&mut buffer) {
+            Ok(transfer_frame_insert_zone) => transfer_frame_insert_zone,
+            Err(transfer_frame_insert_zone_error) => panic!("invalid transfer frame insert zone: {:?}", transfer_frame_insert_zone_error),
+        };
+
+        assert_eq!(transfer_frame_insert_zone.buffer(), &[0u8; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM]);
+
+        transfer_frame_insert_zone.buffer_mut().fill(0xFF);
+
+        assert_eq!(transfer_frame_insert_zone.buffer(), &[0xFF; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM]);
+        assert_eq!(buffer, [0xFF; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM]);
     }
 }

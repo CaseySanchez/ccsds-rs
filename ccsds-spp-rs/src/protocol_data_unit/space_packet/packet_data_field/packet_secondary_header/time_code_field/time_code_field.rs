@@ -2,7 +2,7 @@ pub use crate::protocol_data_unit::space_packet::packet_data_field::packet_secon
 
 /// CCSDS 133.0-B-2 - 4.1.4.2.2 Time Code Field
 pub struct TimeCodeField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TimeCodeField<'a> {
@@ -13,6 +13,11 @@ impl<'a> TimeCodeField<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.2 Time Code Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 }
 
@@ -33,5 +38,17 @@ mod test {
         let buffer: [u8; 0] = [];
 
         assert_eq!(TimeCodeField::new(&buffer).err(), Some(TimeCodeFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0x11, 0x22];
+
+        let octets = match TimeCodeField::new(&buffer) {
+            Ok(time_code_field) => time_code_field.buffer(),
+            Err(time_code_field_error) => panic!("invalid time code field: {:?}", time_code_field_error),
+        };
+
+        assert_eq!(octets, &[0x11, 0x22]);
     }
 }

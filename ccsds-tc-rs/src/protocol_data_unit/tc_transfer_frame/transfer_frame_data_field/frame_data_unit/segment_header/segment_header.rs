@@ -5,7 +5,7 @@ pub use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field:
 
 /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
 pub struct SegmentHeader<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> SegmentHeader<'a> {
@@ -16,6 +16,11 @@ impl<'a> SegmentHeader<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 232.0-B-4 - 4.1.3.2.2.2 Sequence Flags
@@ -42,6 +47,7 @@ impl<'a> SegmentHeader<'a> {
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::SEGMENT_HEADER_LENGTH;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::segment_header::SegmentHeader;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::segment_header::SegmentHeaderError;
     use crate::protocol_data_unit::tc_transfer_frame::transfer_frame_data_field::frame_data_unit::segment_header::segment_header::SequenceFlags;
@@ -62,5 +68,17 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(SegmentHeader::new(&[]), Err(SegmentHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; SEGMENT_HEADER_LENGTH];
+
+        let octets = match SegmentHeader::new(&buffer) {
+            Ok(segment_header) => segment_header.buffer(),
+            Err(segment_header_error) => panic!("invalid segment header: {:?}", segment_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

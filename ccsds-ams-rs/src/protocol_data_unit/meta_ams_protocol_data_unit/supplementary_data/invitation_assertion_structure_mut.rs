@@ -7,7 +7,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 
 /// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
 pub struct InvitationAssertionStructureMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> InvitationAssertionStructureMut<'a> {
@@ -18,6 +18,16 @@ impl<'a> InvitationAssertionStructureMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
@@ -215,5 +225,18 @@ mod test {
         assert_eq!(invitation_assertion_structure_mut.set_continuum_number(0x8000), Err(SupplementaryDataError::InvalidContinuumNumber));
         assert_eq!(invitation_assertion_structure_mut.set_delivery_vector_number(16), Err(SupplementaryDataError::InvalidDeliveryVectorNumber));
         assert_eq!(invitation_assertion_structure_mut.set_priority(16), Err(SupplementaryDataError::InvalidPriority));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let mut buffer = [0u8; INVITATION_ASSERTION_STRUCTURE_LENGTH];
+        let expected = buffer;
+        let mut invitation_assertion_structure_mut = InvitationAssertionStructureMut::new(&mut buffer).unwrap();
+
+        assert_eq!(invitation_assertion_structure_mut.buffer(), &expected[..]);
+
+        invitation_assertion_structure_mut.buffer_mut()[0] = 0xFF;
+
+        assert_eq!(invitation_assertion_structure_mut.buffer()[0], 0xFF);
     }
 }

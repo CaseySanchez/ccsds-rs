@@ -32,3 +32,24 @@ pub trait ManagementInformationBase {
     /// CCSDS 734.2-B-1 - D4.2.2 Requirements
     fn aggregate_custody_signal_lifetime(&self) -> u64;
 }
+
+#[cfg(test)]
+mod test {
+    use crate::function::management_information_base::ManagementInformationBase;
+    use crate::function::test::EXTENDED_CLASS_OF_SERVICE_BLOCK_TYPE_CODE;
+    use crate::function::test::TestManagementInformationBase;
+
+    #[test]
+    fn provides_managed_information() {
+        let management_information_base = TestManagementInformationBase::new(7);
+
+        assert_eq!(management_information_base.node_number(), 7);
+        assert_eq!(management_information_base.extended_class_of_service_block_type_code(), EXTENDED_CLASS_OF_SERVICE_BLOCK_TYPE_CODE);
+        assert!(management_information_base.generates_status_reports());
+        assert!(management_information_base.fragments_bundles());
+        assert!(!management_information_base.aggregate_custody_signals_enabled());
+        assert_eq!(management_information_base.aggregate_custody_signal_maximum_bundle_length(), 256);
+        assert_eq!(management_information_base.aggregate_custody_signal_maximum_aggregation_time(), 50);
+        assert_eq!(management_information_base.aggregate_custody_signal_lifetime(), 1000);
+    }
+}

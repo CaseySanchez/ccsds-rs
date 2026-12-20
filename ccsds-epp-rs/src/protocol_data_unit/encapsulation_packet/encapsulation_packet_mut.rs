@@ -1,4 +1,6 @@
+pub use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::encapsulated_data_field::EncapsulatedDataField;
 pub use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::encapsulated_data_field_mut::EncapsulatedDataFieldMut;
+pub use crate::protocol_data_unit::encapsulation_packet::packet_header::packet_header::PacketHeader;
 pub use crate::protocol_data_unit::encapsulation_packet::packet_header::packet_header_mut::PacketHeaderMut;
 
 pub use crate::protocol_data_unit::encapsulation_packet::EncapsulationPacketError;
@@ -7,13 +9,14 @@ use core::unreachable;
 
 use crate::protocol_data_unit::encapsulation_packet::ENCAPSULATION_PACKET_MAXIMUM_LENGTH;
 use crate::protocol_data_unit::encapsulation_packet::ENCAPSULATION_PACKET_MINIMUM_LENGTH;
+use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::ENCAPSULATED_DATA_FIELD_MAXIMUM_LENGTH;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE;
 use crate::protocol_data_unit::encapsulation_packet::packet_header::LengthOfLength;
 
 /// CCSDS 133.1-B-3 - 4.1 Encapsulation Packet
 pub struct EncapsulationPacketMut<'a> {
-    pub packet_header: PacketHeaderMut<'a>,
-    pub encapsulated_data_field: Option<EncapsulatedDataFieldMut<'a>>,
+    buffer: &'a mut [u8],
+    packet_header_length: usize,
 }
 
 impl<'a> EncapsulationPacketMut<'a> {
@@ -32,56 +35,98 @@ impl<'a> EncapsulationPacketMut<'a> {
             Err(_) => unreachable!(),
         };
 
-        let (packet_header_buffer, encapsulated_data_field_buffer) = match buffer.split_at_mut_checked(length_of_length.packet_header_length()) {
-            Some(buffers) => buffers,
-            None => return Err(EncapsulationPacketError::InvalidLength),
-        };
+        let packet_header_length = length_of_length.packet_header_length();
 
-        let packet_header = match PacketHeaderMut::new(packet_header_buffer) {
-            Ok(packet_header) => packet_header,
-            Err(packet_header_error) => return Err(EncapsulationPacketError::PacketHeaderError(packet_header_error)),
-        };
+        match buffer.len().checked_sub(packet_header_length) {
+            Some(encapsulated_data_field_length) if encapsulated_data_field_length as u64 <= ENCAPSULATED_DATA_FIELD_MAXIMUM_LENGTH => Ok(Self { buffer, packet_header_length }),
+            _ => Err(EncapsulationPacketError::InvalidLength),
+        }
+    }
 
-        let encapsulated_data_field = if encapsulated_data_field_buffer.is_empty() {
-            None
-        } else {
-            match EncapsulatedDataFieldMut::new(encapsulated_data_field_buffer) {
-                Ok(encapsulated_data_field) => Some(encapsulated_data_field),
-                Err(encapsulated_data_field_error) => return Err(EncapsulationPacketError::EncapsulatedDataFieldError(encapsulated_data_field_error)),
-            }
-        };
+    /// CCSDS 133.1-B-3 - 4.1 Encapsulation Packet
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
 
-        Ok(Self {
-            packet_header,
-            encapsulated_data_field,
-        })
+    /// CCSDS 133.1-B-3 - 4.1 Encapsulation Packet
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 133.1-B-3 - 4.1.1 General
     pub fn validate(&self) -> Result<(), EncapsulationPacketError> {
-        if let Err(packet_header_error) = self.packet_header.validate() {
+        let packet_header = self.packet_header();
+
+        if let Err(packet_header_error) = packet_header.validate() {
             return Err(EncapsulationPacketError::PacketHeaderError(packet_header_error));
         }
 
-        let encapsulation_packet_length = match &self.encapsulated_data_field {
-            Some(encapsulated_data_field) => self.packet_header.buffer.len() + encapsulated_data_field.buffer.len(),
-            None => self.packet_header.buffer.len(),
+        let packet_length = match packet_header.packet_length() {
+            Some(packet_length) => u64::from(packet_length),
+            None => self.packet_header_length as u64,
         };
 
-        let packet_length = match self.packet_header.packet_length() {
-            Some(packet_length) => packet_length as u64,
-            None => self.packet_header.buffer.len() as u64,
-        };
-
-        if packet_length != encapsulation_packet_length as u64 {
+        if packet_length != self.buffer.len() as u64 {
             return Err(EncapsulationPacketError::PacketLengthMismatch);
         }
 
-        if self.encapsulated_data_field.is_none() && self.packet_header.encapsulation_protocol_identifier() != ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE {
+        if self.encapsulated_data_field().is_none() && packet_header.encapsulation_protocol_identifier() != ENCAPSULATION_PROTOCOL_IDENTIFIER_IDLE {
             return Err(EncapsulationPacketError::AbsentEncapsulatedDataFieldNotIdle);
         }
 
         Ok(())
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
+    pub fn packet_header(&self) -> PacketHeader<'_> {
+        let packet_header_start = 0usize;
+        let packet_header_end = packet_header_start + self.packet_header_length;
+
+        match PacketHeader::new(&self.buffer[packet_header_start..packet_header_end]) {
+            Ok(packet_header) => packet_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
+    pub fn packet_header_mut(&mut self) -> PacketHeaderMut<'_> {
+        let packet_header_start = 0usize;
+        let packet_header_end = packet_header_start + self.packet_header_length;
+
+        match PacketHeaderMut::new(&mut self.buffer[packet_header_start..packet_header_end]) {
+            Ok(packet_header) => packet_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
+    pub fn encapsulated_data_field(&self) -> Option<EncapsulatedDataField<'_>> {
+        let encapsulated_data_field_start = self.packet_header_length;
+        let encapsulated_data_field_end = self.buffer.len();
+
+        if encapsulated_data_field_start == encapsulated_data_field_end {
+            return None;
+        }
+
+        match EncapsulatedDataField::new(&self.buffer[encapsulated_data_field_start..encapsulated_data_field_end]) {
+            Ok(encapsulated_data_field) => Some(encapsulated_data_field),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
+    pub fn encapsulated_data_field_mut(&mut self) -> Option<EncapsulatedDataFieldMut<'_>> {
+        let encapsulated_data_field_start = self.packet_header_length;
+        let encapsulated_data_field_end = self.buffer.len();
+
+        if encapsulated_data_field_start == encapsulated_data_field_end {
+            return None;
+        }
+
+        match EncapsulatedDataFieldMut::new(&mut self.buffer[encapsulated_data_field_start..encapsulated_data_field_end]) {
+            Ok(encapsulated_data_field) => Some(encapsulated_data_field),
+            Err(_) => unreachable!(),
+        }
     }
 }
 
@@ -89,34 +134,79 @@ impl<'a> EncapsulationPacketMut<'a> {
 mod test {
     use crate::protocol_data_unit::encapsulation_packet::EncapsulationPacketError;
     use crate::protocol_data_unit::encapsulation_packet::encapsulation_packet_mut::EncapsulationPacketMut;
+    use crate::protocol_data_unit::encapsulation_packet::packet_header::PacketHeaderError;
+
+    fn encapsulation_packet(buffer: &mut [u8]) -> EncapsulationPacketMut<'_> {
+        match EncapsulationPacketMut::new(buffer) {
+            Ok(encapsulation_packet) => encapsulation_packet,
+            Err(encapsulation_packet_error) => panic!("invalid encapsulation packet: {:?}", encapsulation_packet_error),
+        }
+    }
 
     #[test]
     fn writes_each_component_in_place() {
         let mut buffer = [0b1110_1001, 0x04, 0x00, 0x00];
+        let mut encapsulation_packet = encapsulation_packet(&mut buffer);
 
-        match EncapsulationPacketMut::new(&mut buffer) {
-            Ok(mut encapsulation_packet) => {
-                assert_eq!(encapsulation_packet.packet_header.set_encapsulation_protocol_identifier(0b111), Ok(()));
-                assert_eq!(encapsulation_packet.validate(), Ok(()));
+        assert_eq!(encapsulation_packet.packet_header_mut().set_encapsulation_protocol_identifier(0b111), Ok(()));
 
-                match encapsulation_packet.encapsulated_data_field {
-                    Some(encapsulated_data_field) => encapsulated_data_field.buffer.copy_from_slice(&[0xBE, 0xEF]),
-                    None => panic!("missing encapsulated data field"),
-                }
-            },
-            Err(encapsulation_packet_error) => panic!("invalid encapsulation packet: {:?}", encapsulation_packet_error),
+        match encapsulation_packet.encapsulated_data_field_mut() {
+            Some(mut encapsulated_data_field) => encapsulated_data_field.buffer_mut().copy_from_slice(&[0xBE, 0xEF]),
+            None => panic!("missing encapsulated data field"),
         }
 
+        assert_eq!(encapsulation_packet.packet_header().encapsulation_protocol_identifier(), 0b111);
+
+        match encapsulation_packet.encapsulated_data_field() {
+            Some(encapsulated_data_field) => assert_eq!(encapsulated_data_field.buffer(), &[0xBE, 0xEF]),
+            None => panic!("missing encapsulated data field"),
+        }
+
+        assert_eq!(encapsulation_packet.validate(), Ok(()));
         assert_eq!(buffer, [0b1111_1101, 0x04, 0xBE, 0xEF]);
     }
 
     #[test]
-    fn rejects_invalid_encapsulation_packet() {
-        assert_eq!(EncapsulationPacketMut::new(&mut []).err(), Some(EncapsulationPacketError::InvalidLength));
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0b1110_1001, 0x03, 0x00];
+        let mut encapsulation_packet = encapsulation_packet(&mut buffer);
 
-        match EncapsulationPacketMut::new(&mut [0b1110_1001, 0x03]) {
-            Ok(encapsulation_packet) => assert_eq!(encapsulation_packet.validate(), Err(EncapsulationPacketError::PacketLengthMismatch)),
-            Err(encapsulation_packet_error) => panic!("invalid encapsulation packet: {:?}", encapsulation_packet_error),
-        }
+        encapsulation_packet.buffer_mut()[2] = 0xAA;
+
+        assert_eq!(encapsulation_packet.buffer(), &[0b1110_1001, 0x03, 0xAA]);
+    }
+
+    #[test]
+    fn omits_absent_encapsulated_data_field() {
+        let mut buffer = [0b1110_0001, 0x02];
+        let mut encapsulation_packet = encapsulation_packet(&mut buffer);
+
+        assert!(encapsulation_packet.encapsulated_data_field().is_none());
+        assert!(encapsulation_packet.encapsulated_data_field_mut().is_none());
+        assert_eq!(encapsulation_packet.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_invalid_length() {
+        assert_eq!(EncapsulationPacketMut::new(&mut []).err(), Some(EncapsulationPacketError::InvalidLength));
+        assert_eq!(EncapsulationPacketMut::new(&mut [0b1110_0011, 0x00, 0x00]).err(), Some(EncapsulationPacketError::InvalidLength));
+    }
+
+    #[test]
+    fn validates_fields() {
+        assert_eq!(encapsulation_packet(&mut [0b1110_1001, 0x03]).validate(), Err(EncapsulationPacketError::PacketLengthMismatch));
+        assert_eq!(encapsulation_packet(&mut [0b1110_1001, 0x02]).validate(), Err(EncapsulationPacketError::AbsentEncapsulatedDataFieldNotIdle));
+        assert_eq!(encapsulation_packet(&mut [0b0000_0000]).validate(), Err(EncapsulationPacketError::PacketHeaderError(PacketHeaderError::InvalidPacketVersionNumber)));
+    }
+
+    #[test]
+    fn retains_packet_header_length_after_length_of_length_is_overwritten() {
+        let mut buffer = [0b1110_0001, 0x02];
+        let mut encapsulation_packet = encapsulation_packet(&mut buffer);
+
+        encapsulation_packet.buffer_mut()[0] = 0b1110_0011;
+
+        assert_eq!(encapsulation_packet.packet_header().buffer().len(), 2);
+        assert_eq!(encapsulation_packet.validate(), Err(EncapsulationPacketError::PacketHeaderError(PacketHeaderError::InvalidLength)));
     }
 }

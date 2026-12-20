@@ -7,8 +7,8 @@ use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier_referenc
 /// RFC 5050 - 4.5.1 Primary Bundle Block
 #[derive(Debug, PartialEq, Eq)]
 pub struct DictionaryMut<'a> {
-    pub buffer: &'a mut [u8],
-    pub length: usize,
+    buffer: &'a mut [u8],
+    length: usize,
 }
 
 impl<'a> DictionaryMut<'a> {
@@ -18,8 +18,52 @@ impl<'a> DictionaryMut<'a> {
     }
 
     /// RFC 5050 - 4.5.1 Primary Bundle Block
-    pub fn dictionary(&self) -> Dictionary<'_> {
-        Dictionary::new(&self.buffer[..self.length])
+    pub fn from_dictionary(dictionary: &Dictionary<'_>, buffer: &'a mut [u8]) -> Result<Self, EndpointIdentifierError> {
+        let length = dictionary.buffer().len();
+
+        match buffer.get_mut(..length) {
+            Some(octets) => octets.copy_from_slice(dictionary.buffer()),
+            None => return Err(EndpointIdentifierError::InvalidLength),
+        }
+
+        Ok(Self { buffer, length })
+    }
+
+    /// RFC 5050 - 4.5.1 Primary Bundle Block
+    pub fn buffer(&self) -> &[u8] {
+        &self.buffer[..self.length]
+    }
+
+    /// RFC 5050 - 4.4 Endpoint IDs
+    pub fn string(&self, offset: u64) -> Result<&[u8], EndpointIdentifierError> {
+        let string_start = match usize::try_from(offset) {
+            Ok(string_start) if string_start < self.length => string_start,
+            _ => return Err(EndpointIdentifierError::InvalidOffset),
+        };
+
+        match self.buffer[string_start..self.length].iter().position(|octet| *octet == DICTIONARY_STRING_TERMINATOR) {
+            Some(string_length) => {
+                let string_end = string_start + string_length;
+
+                Ok(&self.buffer[string_start..string_end])
+            },
+            None => Err(EndpointIdentifierError::InvalidOffset),
+        }
+    }
+
+    /// RFC 5050 - 4.4 Endpoint IDs
+    pub fn endpoint_identifier(&self, endpoint_identifier_reference: &EndpointIdentifierReference) -> Result<EndpointIdentifier<'_>, EndpointIdentifierError> {
+        let scheme_name = match self.string(endpoint_identifier_reference.scheme_offset) {
+            Ok(scheme_name) => scheme_name,
+            Err(error) => return Err(error),
+        };
+
+        let scheme_specific_part = match self.string(endpoint_identifier_reference.scheme_specific_part_offset) {
+            Ok(scheme_specific_part) => scheme_specific_part,
+            Err(error) => return Err(error),
+        };
+
+        EndpointIdentifier::new(scheme_name, scheme_specific_part)
     }
 
     /// RFC 5050 - 4.4 Endpoint IDs
@@ -78,6 +122,7 @@ impl<'a> DictionaryMut<'a> {
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::endpoint_identifier::EndpointIdentifierError;
+    use crate::protocol_data_unit::endpoint_identifier::dictionary::Dictionary;
     use crate::protocol_data_unit::endpoint_identifier::dictionary_mut::DictionaryMut;
     use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier::EndpointIdentifier;
     use crate::protocol_data_unit::endpoint_identifier::endpoint_identifier_reference::EndpointIdentifierReference;
@@ -93,8 +138,8 @@ mod test {
         assert_eq!(dictionary.insert(&source), Ok(EndpointIdentifierReference::new(0, 9)));
         assert_eq!(dictionary.insert(&source), Ok(EndpointIdentifierReference::new(0, 9)));
         assert_eq!(dictionary.insert(&EndpointIdentifier::null()), Ok(EndpointIdentifierReference::new(13, 17)));
-        assert_eq!(dictionary.dictionary().buffer, b"ipn\x009.37\x002.1\x00dtn\x00none\x00");
-        assert_eq!(dictionary.dictionary().endpoint_identifier(&EndpointIdentifierReference::new(0, 9)), Ok(source));
+        assert_eq!(dictionary.buffer(), b"ipn\x009.37\x002.1\x00dtn\x00none\x00");
+        assert_eq!(dictionary.endpoint_identifier(&EndpointIdentifierReference::new(0, 9)), Ok(source));
     }
 
     #[test]
@@ -112,5 +157,33 @@ mod test {
         let mut dictionary = DictionaryMut::new(&mut buffer);
 
         assert_eq!(dictionary.insert(&EndpointIdentifier::new(b"ipn", b"9.37").unwrap()), Err(EndpointIdentifierError::InvalidLength));
+    }
+
+    #[test]
+    fn extends_a_dictionary() {
+        let mut buffer = [0u8; 16];
+        let dictionary = Dictionary::new(b"ipn\x009.37\x00");
+        let source = EndpointIdentifier::new(b"ipn", b"2.1").unwrap();
+
+        assert_eq!(DictionaryMut::from_dictionary(&dictionary, &mut buffer[..8]), Err(EndpointIdentifierError::InvalidLength));
+
+        let mut dictionary = DictionaryMut::from_dictionary(&dictionary, &mut buffer).unwrap();
+
+        assert_eq!(dictionary.insert(&source), Ok(EndpointIdentifierReference::new(0, 9)));
+        assert_eq!(dictionary.buffer(), b"ipn\x009.37\x002.1\x00");
+    }
+
+    #[test]
+    fn rejects_offsets_beyond_the_strings_inserted() {
+        let mut buffer = [0u8; 32];
+        let mut dictionary = DictionaryMut::new(&mut buffer);
+
+        assert_eq!(dictionary.string(0), Err(EndpointIdentifierError::InvalidOffset));
+
+        dictionary.insert(&EndpointIdentifier::new(b"ipn", b"9.37").unwrap()).unwrap();
+
+        assert_eq!(dictionary.string(4), Ok(&b"9.37"[..]));
+        assert_eq!(dictionary.string(9), Err(EndpointIdentifierError::InvalidOffset));
+        assert_eq!(dictionary.endpoint_identifier(&EndpointIdentifierReference::new(0, 9)), Err(EndpointIdentifierError::InvalidOffset));
     }
 }

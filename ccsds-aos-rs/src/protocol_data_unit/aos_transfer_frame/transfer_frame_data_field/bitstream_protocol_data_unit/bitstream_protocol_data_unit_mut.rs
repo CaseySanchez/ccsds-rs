@@ -7,7 +7,7 @@ pub use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field
 
 /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
 pub struct BitstreamProtocolDataUnitMut<'a> {
-    pub buffer: &'a mut [u8],
+    buffer: &'a mut [u8],
 }
 
 impl<'a> BitstreamProtocolDataUnitMut<'a> {
@@ -18,6 +18,16 @@ impl<'a> BitstreamProtocolDataUnitMut<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
+    pub fn buffer(&self) -> &[u8] {
+        self.buffer
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
+    pub fn buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
@@ -34,14 +44,18 @@ impl<'a> BitstreamProtocolDataUnitMut<'a> {
         let bitstream_protocol_data_unit_header_start = 0usize;
         let bitstream_protocol_data_unit_header_end = bitstream_protocol_data_unit_header_start + BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
 
-        BitstreamProtocolDataUnitHeader { buffer: &self.buffer[bitstream_protocol_data_unit_header_start..bitstream_protocol_data_unit_header_end] }
+        match BitstreamProtocolDataUnitHeader::new(&self.buffer[bitstream_protocol_data_unit_header_start..bitstream_protocol_data_unit_header_end]) {
+            Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3.4 B_PDU Bitstream Data Zone
     pub fn bitstream_data_zone(&self) -> &[u8] {
         let bitstream_data_zone_start = BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+        let bitstream_data_zone_end = self.buffer.len();
 
-        &self.buffer[bitstream_data_zone_start..]
+        &self.buffer[bitstream_data_zone_start..bitstream_data_zone_end]
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3.1 Overview
@@ -49,20 +63,25 @@ impl<'a> BitstreamProtocolDataUnitMut<'a> {
         let bitstream_protocol_data_unit_header_start = 0usize;
         let bitstream_protocol_data_unit_header_end = bitstream_protocol_data_unit_header_start + BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
 
-        BitstreamProtocolDataUnitHeaderMut { buffer: &mut self.buffer[bitstream_protocol_data_unit_header_start..bitstream_protocol_data_unit_header_end] }
+        match BitstreamProtocolDataUnitHeaderMut::new(&mut self.buffer[bitstream_protocol_data_unit_header_start..bitstream_protocol_data_unit_header_end]) {
+            Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// CCSDS 732.0-B-5 - 4.1.4.3.4 B_PDU Bitstream Data Zone
     pub fn bitstream_data_zone_mut(&mut self) -> &mut [u8] {
         let bitstream_data_zone_start = BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+        let bitstream_data_zone_end = self.buffer.len();
 
-        &mut self.buffer[bitstream_data_zone_start..]
+        &mut self.buffer[bitstream_data_zone_start..bitstream_data_zone_end]
     }
 }
 
 #[cfg(test)]
 mod test {
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::BitstreamProtocolDataUnitError;
+    use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_header::BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
     use crate::protocol_data_unit::aos_transfer_frame::transfer_frame_data_field::bitstream_protocol_data_unit::bitstream_protocol_data_unit_mut::BitstreamProtocolDataUnitMut;
 
     #[test]
@@ -87,5 +106,22 @@ mod test {
     fn rejects_invalid_lengths() {
         assert!(matches!(BitstreamProtocolDataUnitMut::new(&mut [0u8; 1]), Err(BitstreamProtocolDataUnitError::InvalidLength)));
         assert!(matches!(BitstreamProtocolDataUnitMut::new(&mut [0u8; 2050]), Err(BitstreamProtocolDataUnitError::InvalidLength)));
+    }
+
+    #[test]
+    fn reads_and_writes_octets_in_place() {
+        let mut buffer = [0u8; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let mut bitstream_protocol_data_unit = match BitstreamProtocolDataUnitMut::new(&mut buffer) {
+            Ok(bitstream_protocol_data_unit) => bitstream_protocol_data_unit,
+            Err(bitstream_protocol_data_unit_error) => panic!("invalid bitstream protocol data unit: {:?}", bitstream_protocol_data_unit_error),
+        };
+
+        assert_eq!(bitstream_protocol_data_unit.buffer(), &[0u8; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+
+        bitstream_protocol_data_unit.buffer_mut().fill(0xFF);
+
+        assert_eq!(bitstream_protocol_data_unit.buffer(), &[0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
     }
 }

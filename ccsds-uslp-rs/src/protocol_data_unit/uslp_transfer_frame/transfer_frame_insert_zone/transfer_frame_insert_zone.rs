@@ -4,7 +4,7 @@ pub use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_insert_zo
 
 /// CCSDS 732.1-B-3 - 4.1.3 Transfer Frame Insert Zone
 pub struct TransferFrameInsertZone<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> TransferFrameInsertZone<'a> {
@@ -16,10 +16,16 @@ impl<'a> TransferFrameInsertZone<'a> {
 
         Ok(Self { buffer })
     }
+
+    /// CCSDS 732.1-B-3 - 4.1.3 Transfer Frame Insert Zone
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_insert_zone::TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_insert_zone::TransferFrameInsertZoneError;
     use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_insert_zone::transfer_frame_insert_zone::TransferFrameInsertZone;
 
@@ -36,5 +42,17 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert!(matches!(TransferFrameInsertZone::new(&[]), Err(TransferFrameInsertZoneError::InvalidLength)));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM];
+
+        let octets = match TransferFrameInsertZone::new(&buffer) {
+            Ok(transfer_frame_insert_zone) => transfer_frame_insert_zone.buffer(),
+            Err(transfer_frame_insert_zone_error) => panic!("invalid transfer frame insert zone: {:?}", transfer_frame_insert_zone_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

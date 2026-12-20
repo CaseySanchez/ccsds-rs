@@ -48,16 +48,20 @@ impl DelayTolerantPayloadConditioningProtocolDataUnitHeader {
         let protocol_data_unit_type = if protocol_data_unit_type == PROTOCOL_DATA_UNIT_TYPE_DATA { ProtocolDataUnitType::Data } else { ProtocolDataUnitType::Acknowledgment };
 
         let profile_identifier_start = 1;
+
         let (profile_identifier, profile_identifier_length) = match SelfDelimitingNumericValue::decode(&buffer[profile_identifier_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::SelfDelimitingNumericValueError(error)),
         };
+
         let profile_identifier_end = profile_identifier_start + profile_identifier_length;
         let payload_sequence_number_start = profile_identifier_end;
+
         let (payload_sequence_number, payload_sequence_number_length) = match SelfDelimitingNumericValue::decode(&buffer[payload_sequence_number_start..]) {
             Ok(decoded) => decoded,
             Err(error) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::SelfDelimitingNumericValueError(error)),
         };
+
         let payload_sequence_number_end = payload_sequence_number_start + payload_sequence_number_length;
 
         Ok((Self::new(protocol_data_unit_type, profile_identifier.value, payload_sequence_number.value), payload_sequence_number_end))
@@ -77,12 +81,15 @@ impl DelayTolerantPayloadConditioningProtocolDataUnitHeader {
         buffer[0] = (VERSION_NUMBER << 6) | (RESERVED << 1) | u8::from(self.protocol_data_unit_type);
 
         let profile_identifier_start = 1;
+
         let profile_identifier_length = match SelfDelimitingNumericValue::new(self.profile_identifier).encode(&mut buffer[profile_identifier_start..]) {
             Ok(length) => length,
             Err(error) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::SelfDelimitingNumericValueError(error)),
         };
+
         let profile_identifier_end = profile_identifier_start + profile_identifier_length;
         let payload_sequence_number_start = profile_identifier_end;
+
         let payload_sequence_number_length = match SelfDelimitingNumericValue::new(self.payload_sequence_number).encode(&mut buffer[payload_sequence_number_start..]) {
             Ok(length) => length,
             Err(error) => return Err(DelayTolerantPayloadConditioningProtocolDataUnitError::SelfDelimitingNumericValueError(error)),

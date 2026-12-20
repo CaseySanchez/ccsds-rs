@@ -50,10 +50,10 @@ impl MultiplexerAccessPointOctetStreamExtractionFunction {
             return Err(MultiplexerAccessPointOctetStreamExtractionFunctionError::TransferFrameDataFieldExtractionError(TransferFrameDataFieldExtractionError::InvalidTransferFrameDataZoneConstructionRules));
         }
 
-        let transfer_frame_data_zone_start = transfer_frame_data_field_header.buffer.len();
-        let transfer_frame_data_zone_end = transfer_frame_data_field.buffer.len();
+        let transfer_frame_data_zone_start = transfer_frame_data_field_header.buffer().len();
+        let transfer_frame_data_zone_end = transfer_frame_data_field.buffer().len();
 
-        Ok(&transfer_frame_data_field.buffer[transfer_frame_data_zone_start..transfer_frame_data_zone_end])
+        Ok(&transfer_frame_data_field.buffer()[transfer_frame_data_zone_start..transfer_frame_data_zone_end])
     }
 }
 

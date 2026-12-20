@@ -4,7 +4,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.18 Invitation Cancellation Structure
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvitationCancellationStructure<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> InvitationCancellationStructure<'a> {
@@ -15,6 +15,11 @@ impl<'a> InvitationCancellationStructure<'a> {
         }
 
         Ok(Self { buffer })
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.18 Invitation Cancellation Structure
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.18 Invitation Cancellation Structure
@@ -96,5 +101,12 @@ mod test {
     #[test]
     fn rejects_invalid_length() {
         assert_eq!(InvitationCancellationStructure::new(&[0u8; 8]).err(), Some(SupplementaryDataError::InvalidLength));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8; INVITATION_CANCELLATION_STRUCTURE_LENGTH];
+
+        assert_eq!(InvitationCancellationStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }

@@ -75,6 +75,7 @@ impl LickliderTransmissionProtocolAuthentication {
         let authentication_value_length_field = SelfDelimitingNumericValue::new(authentication_value_length as u64);
 
         let segment_header_start = 0;
+
         let segment_header_end = match authenticated_segment_header.encode(1, &mut buffer[segment_header_start..]) {
             Ok(encoded_length) => segment_header_start + encoded_length,
             Err(error) => return Err(LickliderTransmissionProtocolAuthenticationError::SegmentHeaderError(error)),
@@ -143,6 +144,7 @@ impl LickliderTransmissionProtocolAuthentication {
 
                 let authentication_value_start = trailer_extension_end - trailer_extension.value.len();
                 let input = &buffer[..authentication_value_start];
+
                 let verified = match ciphersuite {
                     Ciphersuite::Null => cryptography.verify(ciphersuite, &NULL_CIPHERSUITE_HMAC_KEY, input, trailer_extension.value),
                     _ => remote_engine_configuration_information.as_ref().is_some_and(|remote_engine_configuration_information| {

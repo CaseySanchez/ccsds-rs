@@ -1,5 +1,8 @@
 pub mod sending_end;
 
+#[cfg(feature = "async")]
+pub mod async_sending_end;
+
 use core::convert::Infallible;
 
 use crate::function::all_frames_generation_function::AllFramesGenerationFunctionError;
@@ -11,7 +14,7 @@ use crate::function::virtual_channel_multiplexing_function::VirtualChannelMultip
 use crate::protocol_data_unit::tm_transfer_frame::transfer_frame_primary_header::TransferFramePrimaryHeaderError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SendingEndError<ApplySecurityError = Infallible, ChannelCodingError = Infallible> {
+pub enum SendingEndError<ApplySecurityError = Infallible> {
     UnmanagedServiceAccessPoint,
     InvalidTransferFrameLength,
     TransferFramePrimaryHeaderError(TransferFramePrimaryHeaderError),
@@ -21,7 +24,13 @@ pub enum SendingEndError<ApplySecurityError = Infallible, ChannelCodingError = I
     MasterChannelGenerationFunctionError(MasterChannelGenerationFunctionError),
     MasterChannelMultiplexingFunctionError(MasterChannelMultiplexingFunctionError),
     AllFramesGenerationFunctionError(AllFramesGenerationFunctionError),
-    ChannelCodingError(ChannelCodingError),
+}
+
+#[cfg(feature = "async")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AsyncSendingEndError<ApplySecurityError = Infallible, LowerError = Infallible> {
+    SendingEndError(SendingEndError<ApplySecurityError>),
+    LowerError(LowerError),
 }
 
 /// CCSDS 132.0-B-3 - 4.2.7 All Frames Generation Function

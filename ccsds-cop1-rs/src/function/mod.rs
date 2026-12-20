@@ -10,12 +10,13 @@ pub trait Timer {
 }
 
 #[cfg(test)]
-pub mod test {
+pub(crate) mod test {
     use crate::function::Timer;
     use crate::function::frame_acceptance_and_reporting_mechanism::frame_acceptance_and_reporting_mechanism::FrameAcceptanceAndReportingMechanism;
     use crate::function::frame_operation_procedure::Event;
     use crate::function::frame_operation_procedure::FrameOperationProcedureError;
     use crate::function::frame_operation_procedure::HigherProceduresNotification;
+    use crate::function::frame_operation_procedure::LowerProceduresRequest;
     use crate::function::frame_operation_procedure::Output;
     use crate::function::frame_operation_procedure::State;
     use crate::function::frame_operation_procedure::frame_operation_procedure::FrameOperationProcedure;
@@ -26,30 +27,29 @@ pub mod test {
     use crate::function::managed_parameters::FrameOperationProcedureManagedParameters;
     use crate::function::managed_parameters::TimeoutType;
     use crate::function::managed_parameters::TypeAdFrameRetransmission;
-    use crate::function::frame_operation_procedure::LowerProceduresRequest;
     use crate::service::BypassFlag;
     use crate::service::CommunicationsOperationProcedureParameters;
     use crate::service::ControlCommand;
     use crate::service::ControlCommandFlag;
     use crate::service::ServiceType;
     use crate::service::TransferFrameDataField;
-    use crate::service::asynchronous_notification;
     use crate::service::asynchronous_notification::AsynchronousNotification;
     use crate::service::asynchronous_notification::ReasonCode;
-    use crate::service::directive_notification;
+    use crate::service::asynchronous_notification;
     use crate::service::directive_notification::DirectiveNotification;
     use crate::service::directive_notification::NotificationType::AcceptResponseToDirective;
     use crate::service::directive_notification::NotificationType::PositiveConfirmResponseToDirective;
+    use crate::service::directive_notification;
     use crate::service::directive_request::DirectiveRequest;
     use crate::service::directive_request::DirectiveType;
     use crate::service::frame_data_unit_arrived_indication::FrameDataUnitArrivedIndication;
     use crate::service::request_to_transfer_frame_data_unit::RequestToTransferFrameDataUnit;
     use crate::service::response::Response;
     use crate::service::response::ResponseType;
-    use crate::service::transfer_notification;
     use crate::service::transfer_notification::NotificationType::AcceptResponseToRequestToTransferFrameDataUnit;
     use crate::service::transfer_notification::NotificationType::PositiveConfirmResponseToRequestToTransferFrameDataUnit;
     use crate::service::transfer_notification::TransferNotification;
+    use crate::service::transfer_notification;
     use crate::service::valid_frame_arrived_indication::ValidFrameArrivedIndication;
 
     pub const GLOBAL_VIRTUAL_CHANNEL_IDENTIFIER: u8 = 7;
@@ -418,6 +418,7 @@ pub mod test {
             fop_sliding_window_width: 2,
             timeout_type: TimeoutType::Alert,
         };
+
         let frame_acceptance_and_reporting_mechanism_managed_parameters = FrameAcceptanceAndReportingMechanismManagedParameters {
             type_ad_frame_retransmission: TypeAdFrameRetransmission::Allowed,
             farm_sliding_window_width: 4,

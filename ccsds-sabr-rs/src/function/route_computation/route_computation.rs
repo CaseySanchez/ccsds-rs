@@ -25,6 +25,7 @@ impl RouteComputationProcedure {
             Some(contact) => contact,
             None => return None,
         };
+
         let earliest_transmission_time = contact.start_time.max(preceding_earliest_arrival_time);
 
         if contact.end_time < earliest_transmission_time {
@@ -60,6 +61,7 @@ impl RouteComputationProcedure {
                 Some(earliest_arrival_time) => earliest_arrival_time,
                 None => return None,
             };
+
             termination_time = termination_time.min(contact.end_time);
             sending_node = contact.receiving_node;
         }
@@ -114,6 +116,7 @@ impl RouteComputationProcedure {
                 Some(current_index) => current_index,
                 None => return None,
             };
+
             let current_contact = match contact_plan.contact(current_index) {
                 Some(contact) => contact,
                 None => return None,
@@ -166,10 +169,12 @@ impl RouteComputationProcedure {
             },
             None => (local_node, now),
         };
+
         let terminal_index = match self.shortest_path(contact_plan, workspace, spur_node, spur_time, destination_node) {
             Some(terminal_index) => terminal_index,
             None => return None,
         };
+
         let mut spur_length = 0;
         let mut contact_index = terminal_index;
 

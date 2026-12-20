@@ -39,6 +39,7 @@ impl SendReceptionReportProcedure {
         };
 
         let remote_engine_identifier = state.session_identifier.session_originator;
+
         let remote_engine_configuration_information = match management_information_base.remote_engine_configuration_information(remote_engine_identifier) {
             Some(remote_engine_configuration_information) => remote_engine_configuration_information,
             None => return Ok(()),
@@ -51,6 +52,7 @@ impl SendReceptionReportProcedure {
         let upper_bound = checkpoint.offset.saturating_add(checkpoint.length());
         let primary = report_serial_number == 0;
         let reception_session = &mut engine_state.reception_sessions[reception_session_index];
+
         let lower_bound = if primary {
             state.last_primary_reception_report_upper_bound.unwrap_or(0)
         } else {
@@ -100,12 +102,14 @@ impl SendReceptionReportProcedure {
             while reception_claims_end < reception_claims_total_end {
                 reception_session.reception_claims[reception_claims_end].offset -= report_segment_lower_bound;
 
+                let candidate_reception_claims_end = reception_claims_end + 1;
+
                 let candidate = ReportSegment::new(
                     next_report_serial_number,
                     checkpoint_serial_number,
                     upper_bound,
                     report_segment_lower_bound,
-                    ReceptionClaims::Decoded(&reception_session.reception_claims[report_segment_reception_claims_start..reception_claims_end + 1]),
+                    ReceptionClaims::Decoded(&reception_session.reception_claims[report_segment_reception_claims_start..candidate_reception_claims_end]),
                 );
 
                 if candidate.encoded_length() > maximum_report_segment_length {
@@ -198,11 +202,11 @@ mod test {
     use crate::function::reception_session::ReceptionSessionState;
     use crate::function::scope_list::Scope;
     use crate::function::send_reception_report_procedure::send_reception_report_procedure::SendReceptionReportProcedure;
-    use crate::function::test::client_service_data;
     use crate::function::test::INITIAL_SERIAL_NUMBER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::REMOTE_ENGINE_IDENTIFIER;
     use crate::function::test::TestManagementInformationBase;
+    use crate::function::test::client_service_data;
     use crate::function::test::test_engine_state;
     use crate::protocol_data_unit::segment::cancel_segment::ReasonCode;
     use crate::protocol_data_unit::segment::data_segment::data_segment::DataSegment;

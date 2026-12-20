@@ -25,11 +25,11 @@ impl BundleTransmissionProcedure {
     }
 
     /// RFC 5050 - 5.2 Bundle Transmission
-    pub fn transmit<Mib: ManagementInformationBase, Neighbor: Copy>(
+    pub fn transmit<Mib: ManagementInformationBase, Neighbor: Copy, ApplicationDataUnit: AsRef<[u8]>>(
         &self,
         management_information_base: &Mib,
         state: &mut BundleProtocolAgentState<'_, Neighbor>,
-        send_request: &SendRequest<'_>,
+        send_request: &SendRequest<'_, ApplicationDataUnit>,
         now: DelayTolerantNetworkingTime,
     ) -> Result<(usize, LocalBundleIdentifier), ProcedureError> {
         let source = send_request.source_communications_endpoint_identifier;
@@ -70,7 +70,7 @@ impl BundleTransmissionProcedure {
                 lifetime: send_request.lifetime,
                 extended_class_of_service,
                 fragment: None,
-                payload: send_request.application_data_unit,
+                payload: send_request.application_data_unit.as_ref(),
             };
 
             match encode_new_bundle(&new_bundle, dictionary_buffer, bundle_buffer) {
@@ -118,13 +118,13 @@ mod test {
     use crate::service::bundle_protocol_service::DeliveryOptions;
     use crate::service::bundle_protocol_service::send_request::SendRequest;
 
-    fn send_request(source: &'static [u8], flags: u64, extended_class_of_service: Option<ExtendedClassOfServiceBlock>) -> SendRequest<'static> {
+    fn send_request(source: &'static [u8], flags: u64, extended_class_of_service: Option<ExtendedClassOfServiceBlock>) -> SendRequest<'static, &'static [u8]> {
         let delivery_options = DeliveryOptions {
             bundle_processing_control_flags: BundleProcessingControlFlags::new(flags),
             extended_class_of_service,
         };
 
-        SendRequest::new(endpoint_identifier(source), endpoint_identifier(b"ipn:3.1"), endpoint_identifier(b"ipn:2.1"), ClassOfService::Expedited, true, delivery_options, 60, b"data").unwrap()
+        SendRequest::new(endpoint_identifier(source), endpoint_identifier(b"ipn:3.1"), endpoint_identifier(b"ipn:2.1"), ClassOfService::Expedited, true, delivery_options, 60, &b"data"[..]).unwrap()
     }
 
     #[test]

@@ -1,3 +1,5 @@
+use core::ops::Range;
+
 pub use crate::function::master_channel_reception_function::MasterChannelReceptionFunctionError;
 pub use crate::function::master_channel_reception_function::MasterChannelReceptionOutput;
 
@@ -9,6 +11,7 @@ use crate::function::transfer_frame_primary_header;
 use crate::protocol_data_unit::uslp_transfer_frame::operational_control_field::OPERATIONAL_CONTROL_FIELD_LENGTH;
 use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::EndOfFramePrimaryHeaderFlag;
 use crate::protocol_data_unit::uslp_transfer_frame::transfer_frame_primary_header::VIRTUAL_CHANNEL_IDENTIFIER_MAXIMUM;
+use crate::service::GlobalVirtualChannelIdentifier;
 use crate::service::MasterChannelIdentifier;
 use crate::service::ServiceType;
 
@@ -42,6 +45,19 @@ impl<'c> MasterChannelReceptionFunction<'c> {
 
     /// CCSDS 732.1-B-3 - 4.3.9.2 Master Channel Reception Function
     pub fn receive<'a>(&mut self, transfer_frame: &'a [u8]) -> Result<Option<MasterChannelReceptionOutput<'a>>, MasterChannelReceptionFunctionError> {
+        match self.reception(transfer_frame) {
+            Ok(Some(operational_control_field_reception)) => Ok(Some(MasterChannelReceptionOutput {
+                global_virtual_channel_identifier: operational_control_field_reception.global_virtual_channel_identifier,
+                operational_control_field_service_data_unit: &transfer_frame[operational_control_field_reception.operational_control_field],
+                operational_control_field_service_data_unit_loss_flag: operational_control_field_reception.operational_control_field_service_data_unit_loss_flag,
+            })),
+            Ok(None) => Ok(None),
+            Err(master_channel_reception_function_error) => Err(master_channel_reception_function_error),
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.3.9.2 Master Channel Reception Function
+    pub(crate) fn reception(&mut self, transfer_frame: &[u8]) -> Result<Option<OperationalControlFieldReception>, MasterChannelReceptionFunctionError> {
         let transfer_frame_address = match transfer_frame_address(transfer_frame) {
             Some(transfer_frame_address) => transfer_frame_address,
             None => return Err(MasterChannelReceptionFunctionError::InvalidTransferFrameLength),
@@ -72,15 +88,22 @@ impl<'c> MasterChannelReceptionFunction<'c> {
 
         let trailer_length = OPERATIONAL_CONTROL_FIELD_LENGTH + self.physical_channel.frame_error_control_field_length();
 
-        if transfer_frame.len() < transfer_frame_primary_header.buffer.len() + trailer_length {
+        if transfer_frame.len() < transfer_frame_primary_header.buffer().len() + trailer_length {
             return Err(MasterChannelReceptionFunctionError::InvalidTransferFrameLength);
         }
 
         let operational_control_field_start = transfer_frame.len() - trailer_length;
         let operational_control_field_end = operational_control_field_start + OPERATIONAL_CONTROL_FIELD_LENGTH;
 
-        Ok(Some(MasterChannelReceptionOutput { global_virtual_channel_identifier, operational_control_field_service_data_unit: &transfer_frame[operational_control_field_start..operational_control_field_end], operational_control_field_service_data_unit_loss_flag }))
+        Ok(Some(OperationalControlFieldReception { global_virtual_channel_identifier, operational_control_field: operational_control_field_start..operational_control_field_end, operational_control_field_service_data_unit_loss_flag }))
     }
+}
+
+/// CCSDS 732.1-B-3 - 4.3.9 Master Channel Reception Function
+pub(crate) struct OperationalControlFieldReception {
+    pub(crate) global_virtual_channel_identifier: GlobalVirtualChannelIdentifier,
+    pub(crate) operational_control_field: Range<usize>,
+    pub(crate) operational_control_field_service_data_unit_loss_flag: bool,
 }
 
 #[cfg(test)]
@@ -101,6 +124,7 @@ mod test {
             Ok(master_channel_reception_function) => master_channel_reception_function,
             Err(master_channel_reception_function_error) => panic!("invalid master channel reception function: {:?}", master_channel_reception_function_error),
         };
+
         let mut transfer_frame = [0xC1, 0x23, 0x40, 0x20, 0x00, 0x0F, 0x89, 0x05, 0xE5, 0xAA, 0x01, 0x02, 0x03, 0x04, 0xF0, 0x0F];
 
         assert!(master_channel_reception_function.matches(&master_channel_identifier(SPACECRAFT_IDENTIFIER)));

@@ -5,23 +5,23 @@ use crate::service::asynchronous_message_service::validate_priority;
 
 /// CCSDS 735.1-B-1 - 3.1.9 PUBLISH.REQUEST
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PublishRequest<'a> {
+pub struct PublishRequest<ApplicationData> {
     pub subject_number: i16,
     pub priority: Option<u8>,
     pub flow_label: Option<u8>,
     pub application_data_length: u16,
-    pub application_data: Option<&'a [u8]>,
+    pub application_data: Option<ApplicationData>,
     pub context: Option<u32>,
 }
 
-impl<'a> PublishRequest<'a> {
+impl<ApplicationData: AsRef<[u8]>> PublishRequest<ApplicationData> {
     /// CCSDS 735.1-B-1 - 3.1.9.2 Semantics
-    pub fn new(subject_number: i16, priority: Option<u8>, flow_label: Option<u8>, application_data_length: u16, application_data: Option<&'a [u8]>, context: Option<u32>) -> Result<Self, AsynchronousMessageServiceError> {
+    pub fn new(subject_number: i16, priority: Option<u8>, flow_label: Option<u8>, application_data_length: u16, application_data: Option<ApplicationData>, context: Option<u32>) -> Result<Self, AsynchronousMessageServiceError> {
         if let Err(asynchronous_message_service_error) = validate_priority(priority) {
             return Err(asynchronous_message_service_error);
         }
 
-        if let Err(asynchronous_message_service_error) = validate_application_data(application_data_length, application_data) {
+        if let Err(asynchronous_message_service_error) = validate_application_data(application_data_length, application_data.as_ref()) {
             return Err(asynchronous_message_service_error);
         }
 
@@ -70,11 +70,11 @@ mod test {
 
     #[test]
     fn rejects_application_data_length_above_maximum() {
-        assert_eq!(PublishRequest::new(-5, Some(8), Some(8), 65001, None, Some(7)).err(), Some(AsynchronousMessageServiceError::InvalidApplicationDataLength));
+        assert_eq!(PublishRequest::new(-5, Some(8), Some(8), 65001, None::<&[u8]>, Some(7)).err(), Some(AsynchronousMessageServiceError::InvalidApplicationDataLength));
     }
 
     #[test]
     fn accepts_absent_application_data() {
-        assert!(PublishRequest::new(-5, Some(8), Some(8), 0, None, Some(7)).is_ok());
+        assert!(PublishRequest::new(-5, Some(8), Some(8), 0, None::<&[u8]>, Some(7)).is_ok());
     }
 }

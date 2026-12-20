@@ -5,7 +5,7 @@ use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::EN
 
 /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
 pub struct EncapsulatedDataField<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> EncapsulatedDataField<'a> {
@@ -17,10 +17,16 @@ impl<'a> EncapsulatedDataField<'a> {
 
         Ok(Self { buffer })
     }
+
+    /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::ENCAPSULATED_DATA_FIELD_MINIMUM_LENGTH;
     use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::EncapsulatedDataFieldError;
     use crate::protocol_data_unit::encapsulation_packet::encapsulated_data_field::encapsulated_data_field::EncapsulatedDataField;
 
@@ -36,5 +42,17 @@ mod test {
         let buffer: [u8; 0] = [];
 
         assert_eq!(EncapsulatedDataField::new(&buffer).err(), Some(EncapsulatedDataFieldError::InvalidLength));
+    }
+
+    #[test]
+    fn exposes_octets_that_outlive_view() {
+        let buffer = [0xFFu8; ENCAPSULATED_DATA_FIELD_MINIMUM_LENGTH as usize];
+
+        let octets = match EncapsulatedDataField::new(&buffer) {
+            Ok(encapsulated_data_field) => encapsulated_data_field.buffer(),
+            Err(encapsulated_data_field_error) => panic!("invalid encapsulated data field: {:?}", encapsulated_data_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

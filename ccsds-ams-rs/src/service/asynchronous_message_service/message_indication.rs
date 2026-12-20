@@ -6,7 +6,7 @@ use crate::service::asynchronous_message_service::validate_priority;
 
 /// CCSDS 735.1-B-1 - 3.1.14 MESSAGE.INDICATION
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MessageIndication<'a> {
+pub struct MessageIndication<ApplicationData> {
     pub continuum_number_of_source: u16,
     pub unit_number_of_source: u16,
     pub module_number_of_source: u8,
@@ -14,14 +14,14 @@ pub struct MessageIndication<'a> {
     pub priority: u8,
     pub flow_label: u8,
     pub application_data_length: u16,
-    pub application_data: Option<&'a [u8]>,
+    pub application_data: Option<ApplicationData>,
     pub context: Option<u32>,
 }
 
-impl<'a> MessageIndication<'a> {
+impl<ApplicationData: AsRef<[u8]>> MessageIndication<ApplicationData> {
     /// CCSDS 735.1-B-1 - 3.1.14.2 Semantics
     #[allow(clippy::too_many_arguments)]
-    pub fn new(continuum_number_of_source: u16, unit_number_of_source: u16, module_number_of_source: u8, subject_number: i16, priority: u8, flow_label: u8, application_data_length: u16, application_data: Option<&'a [u8]>, context: Option<u32>) -> Result<Self, AsynchronousMessageServiceError> {
+    pub fn new(continuum_number_of_source: u16, unit_number_of_source: u16, module_number_of_source: u8, subject_number: i16, priority: u8, flow_label: u8, application_data_length: u16, application_data: Option<ApplicationData>, context: Option<u32>) -> Result<Self, AsynchronousMessageServiceError> {
         if let Err(asynchronous_message_service_error) = validate_continuum_number(continuum_number_of_source) {
             return Err(asynchronous_message_service_error);
         }
@@ -30,7 +30,7 @@ impl<'a> MessageIndication<'a> {
             return Err(asynchronous_message_service_error);
         }
 
-        if let Err(asynchronous_message_service_error) = validate_application_data(application_data_length, application_data) {
+        if let Err(asynchronous_message_service_error) = validate_application_data(application_data_length, application_data.as_ref()) {
             return Err(asynchronous_message_service_error);
         }
 
@@ -85,11 +85,11 @@ mod test {
 
     #[test]
     fn rejects_application_data_length_above_maximum() {
-        assert_eq!(MessageIndication::new(0x0102, 0x0102, 3, -5, 8, 3, 65001, None, Some(7)).err(), Some(AsynchronousMessageServiceError::InvalidApplicationDataLength));
+        assert_eq!(MessageIndication::new(0x0102, 0x0102, 3, -5, 8, 3, 65001, None::<&[u8]>, Some(7)).err(), Some(AsynchronousMessageServiceError::InvalidApplicationDataLength));
     }
 
     #[test]
     fn accepts_absent_application_data() {
-        assert!(MessageIndication::new(0x0102, 0x0102, 3, -5, 8, 3, 0, None, Some(7)).is_ok());
+        assert!(MessageIndication::new(0x0102, 0x0102, 3, -5, 8, 3, 0, None::<&[u8]>, Some(7)).is_ok());
     }
 }

@@ -5,7 +5,7 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::supplementary_data::
 /// CCSDS 735.1-B-1 - 5.1.5.4 Module List
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleList<'a> {
-    pub buffer: &'a [u8],
+    buffer: &'a [u8],
 }
 
 impl<'a> ModuleList<'a> {
@@ -16,6 +16,11 @@ impl<'a> ModuleList<'a> {
             Ok(_) => Err(SupplementaryDataError::InvalidLength),
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.4 Module List
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.4 Module List
@@ -43,7 +48,10 @@ impl<'a> ModuleList<'a> {
 
     /// CCSDS 735.1-B-1 - 5.1.5.4 Module List
     pub fn module_numbers(&self) -> &'a [u8] {
-        &self.buffer[NUMBER_OF_MODULES_LENGTH..]
+        let module_numbers_start = NUMBER_OF_MODULES_LENGTH;
+        let module_numbers_end = self.buffer.len();
+
+        &self.buffer[module_numbers_start..module_numbers_end]
     }
 
     /// CCSDS 735.1-B-1 - 5.1.5.4 Module List
@@ -90,5 +98,12 @@ mod test {
         assert_eq!(ModuleList::new(&[1, 1, 1]).err(), Some(SupplementaryDataError::InvalidLength));
         assert_eq!(ModuleList::encode(&[1, 2], &mut [0u8; 2]), Err(SupplementaryDataError::InvalidLength));
         assert_eq!(ModuleList::encode(&[0u8; 256], &mut [0u8; 257]), Err(SupplementaryDataError::InvalidNumberOfEntries));
+    }
+
+    #[test]
+    fn returns_buffer() {
+        let buffer = [0u8];
+
+        assert_eq!(ModuleList::new(&buffer).unwrap().buffer(), &buffer[..]);
     }
 }
