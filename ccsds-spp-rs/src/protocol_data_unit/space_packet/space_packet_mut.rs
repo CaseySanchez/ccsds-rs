@@ -92,6 +92,19 @@ impl<'a> SpacePacketMut<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.4 Packet Data Field
+    pub fn into_packet_data_field_mut(self) -> PacketDataFieldMut<'a> {
+        let packet_data_field_start = PACKET_PRIMARY_HEADER_LENGTH;
+        let packet_data_field_end = self.buffer.len();
+
+        let buffer = self.buffer;
+
+        match PacketDataFieldMut::new(&mut buffer[packet_data_field_start..packet_data_field_end]) {
+            Ok(packet_data_field) => packet_data_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -176,5 +189,22 @@ mod test {
                 Err(space_packet_error) => panic!("invalid space packet: {:?}", space_packet_error),
             }
         }
+    }
+
+    #[test]
+    fn into_packet_data_field_mut_outlives_space_packet() {
+        let mut buffer = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xDE, 0xAD];
+
+        let space_packet = match SpacePacketMut::new(&mut buffer) {
+            Ok(space_packet) => space_packet,
+            Err(space_packet_error) => panic!("invalid space packet: {:?}", space_packet_error),
+        };
+
+        let mut packet_data_field = space_packet.into_packet_data_field_mut();
+
+        packet_data_field.buffer_mut().copy_from_slice(&[0xBE, 0xEF]);
+
+        assert_eq!(packet_data_field.buffer(), &[0xBE, 0xEF]);
+        assert_eq!(buffer, [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xBE, 0xEF]);
     }
 }

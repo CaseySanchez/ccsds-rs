@@ -24,6 +24,11 @@ impl<'a> TimeCodeFieldMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.2 Time Code Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -60,5 +65,19 @@ mod test {
 
         assert_eq!(time_code_field.buffer(), &[0x33, 0x44]);
         assert_eq!(buffer, [0x33, 0x44]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_time_code_field() {
+        let mut buffer = [0xDE, 0xAD];
+
+        let time_code_field = match TimeCodeFieldMut::new(&mut buffer) {
+            Ok(time_code_field) => time_code_field,
+            Err(time_code_field_error) => panic!("invalid time code field: {:?}", time_code_field_error),
+        };
+
+        time_code_field.into_buffer_mut().copy_from_slice(&[0xBE, 0xEF]);
+
+        assert_eq!(buffer, [0xBE, 0xEF]);
     }
 }

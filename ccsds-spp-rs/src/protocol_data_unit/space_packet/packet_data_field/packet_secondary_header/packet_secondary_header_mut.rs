@@ -109,6 +109,43 @@ impl<'a> PacketSecondaryHeaderMut<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.2 Time Code Field
+    pub fn into_time_code_field_mut(self) -> Option<TimeCodeFieldMut<'a>> {
+        if self.time_code_field_length == 0 {
+            return None;
+        }
+
+        let time_code_field_start = 0usize;
+        let time_code_field_end = time_code_field_start + self.time_code_field_length;
+
+        let buffer = self.buffer;
+
+        match TimeCodeFieldMut::new(&mut buffer[time_code_field_start..time_code_field_end]) {
+            Ok(time_code_field) => Some(time_code_field),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.3 Ancillary Data Field
+    pub fn into_ancillary_data_field_mut(self) -> Option<AncillaryDataFieldMut<'a>> {
+        if self.ancillary_data_field_length == 0 {
+            return None;
+        }
+
+        let time_code_field_start = 0usize;
+        let time_code_field_end = time_code_field_start + self.time_code_field_length;
+
+        let ancillary_data_field_start = time_code_field_end;
+        let ancillary_data_field_end = ancillary_data_field_start + self.ancillary_data_field_length;
+
+        let buffer = self.buffer;
+
+        match AncillaryDataFieldMut::new(&mut buffer[ancillary_data_field_start..ancillary_data_field_end]) {
+            Ok(ancillary_data_field) => Some(ancillary_data_field),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -223,5 +260,38 @@ mod test {
         assert!(packet_secondary_header.time_code_field().is_none());
         assert!(packet_secondary_header.time_code_field_mut().is_none());
         assert!(packet_secondary_header.ancillary_data_field_mut().is_some());
+    }
+
+    fn packet_secondary_header_mut(buffer: &mut [u8], time_code_field_length: usize, ancillary_data_field_length: usize) -> PacketSecondaryHeaderMut<'_> {
+        match PacketSecondaryHeaderMut::new(buffer, time_code_field_length, ancillary_data_field_length) {
+            Ok(packet_secondary_header) => packet_secondary_header,
+            Err(packet_secondary_header_error) => panic!("invalid packet secondary header: {:?}", packet_secondary_header_error),
+        }
+    }
+
+    #[test]
+    fn into_time_code_field_mut_outlives_packet_secondary_header() {
+        let mut buffer = [0x00, 0x00, 0x00];
+
+        match packet_secondary_header_mut(&mut buffer, 2, 1).into_time_code_field_mut() {
+            Some(mut time_code_field) => time_code_field.buffer_mut().copy_from_slice(&[0x11, 0x22]),
+            None => panic!("missing time code field"),
+        }
+
+        assert!(packet_secondary_header_mut(&mut buffer, 0, 3).into_time_code_field_mut().is_none());
+        assert_eq!(buffer, [0x11, 0x22, 0x00]);
+    }
+
+    #[test]
+    fn into_ancillary_data_field_mut_outlives_packet_secondary_header() {
+        let mut buffer = [0x00, 0x00, 0x00];
+
+        match packet_secondary_header_mut(&mut buffer, 2, 1).into_ancillary_data_field_mut() {
+            Some(mut ancillary_data_field) => ancillary_data_field.buffer_mut().copy_from_slice(&[0x33]),
+            None => panic!("missing ancillary data field"),
+        }
+
+        assert!(packet_secondary_header_mut(&mut buffer, 3, 0).into_ancillary_data_field_mut().is_none());
+        assert_eq!(buffer, [0x00, 0x00, 0x33]);
     }
 }

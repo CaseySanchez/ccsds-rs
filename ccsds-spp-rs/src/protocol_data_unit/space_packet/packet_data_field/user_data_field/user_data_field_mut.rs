@@ -24,6 +24,11 @@ impl<'a> UserDataFieldMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.3 User Data Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -59,6 +64,20 @@ mod test {
         user_data_field.buffer_mut().copy_from_slice(&[0xBE, 0xEF]);
 
         assert_eq!(user_data_field.buffer(), &[0xBE, 0xEF]);
+        assert_eq!(buffer, [0xBE, 0xEF]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_user_data_field() {
+        let mut buffer = [0xDE, 0xAD];
+
+        let user_data_field = match UserDataFieldMut::new(&mut buffer) {
+            Ok(user_data_field) => user_data_field,
+            Err(user_data_field_error) => panic!("invalid user data field: {:?}", user_data_field_error),
+        };
+
+        user_data_field.into_buffer_mut().copy_from_slice(&[0xBE, 0xEF]);
+
         assert_eq!(buffer, [0xBE, 0xEF]);
     }
 }

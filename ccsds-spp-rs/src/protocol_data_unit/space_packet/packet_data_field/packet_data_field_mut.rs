@@ -117,6 +117,50 @@ impl<'a> PacketDataFieldMut<'a> {
         }
     }
 
+    /// CCSDS 133.0-B-2 - 4.1.4.2 Packet Secondary Header
+    pub fn into_packet_secondary_header_mut(self, secondary_header_flag: SecondaryHeaderFlag, time_code_field_length: usize, ancillary_data_field_length: usize) -> Result<Option<PacketSecondaryHeaderMut<'a>>, PacketDataFieldError> {
+        let (packet_secondary_header_length, _) = match self.packet_data_field_layout(secondary_header_flag, time_code_field_length, ancillary_data_field_length) {
+            Ok(packet_data_field_layout) => packet_data_field_layout,
+            Err(packet_data_field_error) => return Err(packet_data_field_error),
+        };
+
+        if packet_secondary_header_length == 0 {
+            return Ok(None);
+        }
+
+        let packet_secondary_header_start = 0usize;
+        let packet_secondary_header_end = packet_secondary_header_start + packet_secondary_header_length;
+
+        let buffer = self.buffer;
+
+        match PacketSecondaryHeaderMut::new(&mut buffer[packet_secondary_header_start..packet_secondary_header_end], time_code_field_length, ancillary_data_field_length) {
+            Ok(packet_secondary_header) => Ok(Some(packet_secondary_header)),
+            Err(PacketSecondaryHeaderError::InvalidLength) => Err(PacketDataFieldError::InvalidLength),
+        }
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.3 User Data Field
+    pub fn into_user_data_field_mut(self, secondary_header_flag: SecondaryHeaderFlag, time_code_field_length: usize, ancillary_data_field_length: usize) -> Result<Option<UserDataFieldMut<'a>>, PacketDataFieldError> {
+        let (packet_secondary_header_length, user_data_field_length) = match self.packet_data_field_layout(secondary_header_flag, time_code_field_length, ancillary_data_field_length) {
+            Ok(packet_data_field_layout) => packet_data_field_layout,
+            Err(packet_data_field_error) => return Err(packet_data_field_error),
+        };
+
+        if user_data_field_length == 0 {
+            return Ok(None);
+        }
+
+        let user_data_field_start = packet_secondary_header_length;
+        let user_data_field_end = user_data_field_start + user_data_field_length;
+
+        let buffer = self.buffer;
+
+        match UserDataFieldMut::new(&mut buffer[user_data_field_start..user_data_field_end]) {
+            Ok(user_data_field) => Ok(Some(user_data_field)),
+            Err(UserDataFieldError::InvalidLength) => Err(PacketDataFieldError::InvalidLength),
+        }
+    }
+
     /// CCSDS 133.0-B-2 - 4.1.4.1 General
     fn packet_data_field_layout(&self, secondary_header_flag: SecondaryHeaderFlag, time_code_field_length: usize, ancillary_data_field_length: usize) -> Result<(usize, usize), PacketDataFieldError> {
         let packet_secondary_header_length = match secondary_header_flag {
@@ -252,5 +296,42 @@ mod test {
 
         assert_eq!(packet_data_field.buffer(), &[0x33, 0x44, 0xBB]);
         assert_eq!(buffer, [0x33, 0x44, 0xBB]);
+    }
+
+    #[test]
+    fn into_packet_secondary_header_mut_outlives_packet_data_field() {
+        let mut buffer = [0x00; 6];
+
+        match packet_data_field_mut(&mut buffer).into_packet_secondary_header_mut(SecondaryHeaderFlag::Present, 2, 1) {
+            Ok(Some(mut packet_secondary_header)) => packet_secondary_header.buffer_mut().copy_from_slice(&[0x11, 0x22, 0x33]),
+            Ok(None) => panic!("missing packet secondary header"),
+            Err(packet_data_field_error) => panic!("invalid packet data field: {:?}", packet_data_field_error),
+        }
+
+        assert!(matches!(packet_data_field_mut(&mut buffer).into_packet_secondary_header_mut(SecondaryHeaderFlag::Absent, 2, 1), Ok(None)));
+        assert_eq!(packet_data_field_mut(&mut buffer).into_packet_secondary_header_mut(SecondaryHeaderFlag::Present, 0, 0).err(), Some(PacketDataFieldError::InvalidLength));
+        assert_eq!(packet_data_field_mut(&mut buffer).into_packet_secondary_header_mut(SecondaryHeaderFlag::Present, 6, 1).err(), Some(PacketDataFieldError::InvalidLength));
+        assert_eq!(buffer, [0x11, 0x22, 0x33, 0x00, 0x00, 0x00]);
+    }
+
+    #[test]
+    fn into_user_data_field_mut_outlives_packet_data_field() {
+        let mut buffer = [0x00; 6];
+
+        match packet_data_field_mut(&mut buffer).into_user_data_field_mut(SecondaryHeaderFlag::Present, 2, 1) {
+            Ok(Some(mut user_data_field)) => user_data_field.buffer_mut().copy_from_slice(&[0xAA, 0xBB, 0xCC]),
+            Ok(None) => panic!("missing user data field"),
+            Err(packet_data_field_error) => panic!("invalid packet data field: {:?}", packet_data_field_error),
+        }
+
+        assert!(matches!(packet_data_field_mut(&mut buffer).into_user_data_field_mut(SecondaryHeaderFlag::Present, 4, 2), Ok(None)));
+        assert_eq!(packet_data_field_mut(&mut buffer).into_user_data_field_mut(SecondaryHeaderFlag::Present, 6, 1).err(), Some(PacketDataFieldError::InvalidLength));
+        assert_eq!(buffer, [0x00, 0x00, 0x00, 0xAA, 0xBB, 0xCC]);
+
+        match packet_data_field_mut(&mut buffer).into_user_data_field_mut(SecondaryHeaderFlag::Absent, 2, 1) {
+            Ok(Some(user_data_field)) => assert_eq!(user_data_field.buffer(), &[0x00, 0x00, 0x00, 0xAA, 0xBB, 0xCC]),
+            Ok(None) => panic!("missing user data field"),
+            Err(packet_data_field_error) => panic!("invalid packet data field: {:?}", packet_data_field_error),
+        }
     }
 }

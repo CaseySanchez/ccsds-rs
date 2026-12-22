@@ -24,6 +24,11 @@ impl<'a> AncillaryDataFieldMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.3 Ancillary Data Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -60,5 +65,19 @@ mod test {
 
         assert_eq!(ancillary_data_field.buffer(), &[0x33, 0x44]);
         assert_eq!(buffer, [0x33, 0x44]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_ancillary_data_field() {
+        let mut buffer = [0xDE, 0xAD];
+
+        let ancillary_data_field = match AncillaryDataFieldMut::new(&mut buffer) {
+            Ok(ancillary_data_field) => ancillary_data_field,
+            Err(ancillary_data_field_error) => panic!("invalid ancillary data field: {:?}", ancillary_data_field_error),
+        };
+
+        ancillary_data_field.into_buffer_mut().copy_from_slice(&[0xBE, 0xEF]);
+
+        assert_eq!(buffer, [0xBE, 0xEF]);
     }
 }
