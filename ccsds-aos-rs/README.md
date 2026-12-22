@@ -2,6 +2,18 @@
 
 Implements the [CCSDS 732.0-B-5 AOS Space Data Link Protocol](https://ccsds.org/publications/bluebooks/entry/4547/) standard.
 
+## Dependencies
+
+Each crate below implements a document that CCSDS 732.0-B-5 references normatively (1.7 References).
+
+| Crate | Reference |
+| --- | --- |
+| [ccsds-spp-rs](../ccsds-spp-rs/) | [8] CCSDS 133.0-B-2 Space Packet Protocol |
+| [ccsds-epp-rs](../ccsds-epp-rs/) | [9] CCSDS 133.1-B-3 Encapsulation Packet Protocol |
+| [ccsds-sdls-rs](../ccsds-sdls-rs/) | [10] CCSDS 355.0-B-2 Space Data Link Security Protocol, [11] CCSDS 355.1-B-1 Space Data Link Security Protocol - Extended Procedures |
+
+The `async` feature also depends on [ccsds-io-rs](../ccsds-io-rs/), which no document references.
+
 ## Modules
 
 | Name | Description |

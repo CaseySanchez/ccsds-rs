@@ -2,6 +2,16 @@
 
 Implements the [CCSDS 735.1-B-1 Asynchronous Message Service](https://ccsds.org/publications/bluebooks/entry/3149/) standard.
 
+## Dependencies
+
+Each crate below implements a document that CCSDS 735.1-B-1 references normatively (1.4 References).
+
+| Crate | Reference |
+| --- | --- |
+| [ccsds-time-code-rs](../ccsds-time-code-rs/) | [3] CCSDS 301.0-B-4 Time Code Formats |
+
+The `async` feature also depends on [ccsds-io-rs](../ccsds-io-rs/), which no document references.
+
 ## Modules
 
 | Name | Description |

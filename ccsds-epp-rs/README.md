@@ -2,6 +2,12 @@
 
 Implements the [CCSDS 133.1-B-3 Encapsulation Packet Protocol](https://ccsds.org/publications/bluebooks/entry/3261/) standard.
 
+## Dependencies
+
+None. CCSDS 133.1-B-3 references CCSDS 132.0-B-2, 232.0-B-3, 732.0-B-3, and 732.1-B-1 normatively (1.7 [1], [2], [3], [5]). Those crates depend on this crate instead.
+
+The `async` feature also depends on [ccsds-io-rs](../ccsds-io-rs/), which no document references.
+
 ## Modules
 
 | Name | Description |

@@ -2,6 +2,10 @@
 
 Implements the [CCSDS 232.1-B-2 Communications Operation Procedure-1](https://ccsds.org/publications/bluebooks/entry/3269/) standard.
 
+## Dependencies
+
+None. CCSDS 232.1-B-2 references CCSDS 232.0-B-2 and 732.1-B-1 normatively (1.7 [3], [4]). Those crates depend on this crate instead; this crate exchanges the inter-procedure signals of section 3 as plain values.
+
 ## Modules
 
 | Name | Description |

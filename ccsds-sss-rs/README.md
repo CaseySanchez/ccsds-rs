@@ -2,6 +2,10 @@
 
 Implements the [CCSDS 853.0-M-1 Spacecraft Onboard Interface Services - Subnetwork Synchronisation Service](https://ccsds.org/publications/magentabooks/entry/3298/) standard.
 
+## Dependencies
+
+None. CCSDS 853.0-M-1 contains no normative references (1.7).
+
 ## Modules
 
 | Name | Description |

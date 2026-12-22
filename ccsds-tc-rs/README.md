@@ -2,6 +2,19 @@
 
 Implements the [CCSDS 232.0-B-4 TC Space Data Link Protocol](https://ccsds.org/publications/bluebooks/entry/3279/) standard.
 
+## Dependencies
+
+Each crate below implements a document that CCSDS 232.0-B-4 references normatively (1.7 References).
+
+| Crate | Reference |
+| --- | --- |
+| [ccsds-cop1-rs](../ccsds-cop1-rs/) | [4] CCSDS 232.1-B-2 Communications Operation Procedure-1 |
+| [ccsds-sdls-rs](../ccsds-sdls-rs/) | [7] CCSDS 355.0-B-1 Space Data Link Security Protocol |
+
+Reference [7] cites CCSDS 355.0-B-1; `ccsds-sdls-rs` implements CCSDS 355.0-B-2.
+
+The `async` feature also depends on [ccsds-io-rs](../ccsds-io-rs/), which no document references.
+
 ## Modules
 
 | Name | Description |

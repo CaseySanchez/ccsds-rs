@@ -2,6 +2,10 @@
 
 Implements the [CCSDS 852.0-M-1 Spacecraft Onboard Interface Services - Subnetwork Memory Access Service](https://ccsds.org/publications/magentabooks/entry/3297/) standard.
 
+## Dependencies
+
+None. CCSDS 852.0-M-1 contains no normative references (1.7).
+
 ## Modules
 
 | Name | Description |

@@ -2,6 +2,10 @@
 
 Implements the [CCSDS 354.0-M-1 Symmetric Key Management](https://ccsds.org/publications/magentabooks/entry/3142/) standard.
 
+## Dependencies
+
+None. CCSDS 354.0-M-1 contains no normative references (1.8).
+
 ## Modules
 
 | Name | Description |

@@ -2,6 +2,20 @@
 
 Implements the [CCSDS 355.0-B-2 Space Data Link Security Protocol](https://ccsds.org/publications/bluebooks/entry/3258/) and [CCSDS 355.1-B-1 Space Data Link Security Protocol - Extended Procedures](https://ccsds.org/publications/bluebooks/) standards.
 
+## Dependencies
+
+Each crate below implements a document that CCSDS 355.1-B-1 references normatively (1.8 References).
+
+| Crate | Reference |
+| --- | --- |
+| [ccsds-skm-rs](../ccsds-skm-rs/) | [2] CCSDS 354.0-R-1 Symmetric Key Management |
+
+Reference [2] cites CCSDS 354.0-R-1; `ccsds-skm-rs` implements CCSDS 354.0-M-1.
+
+CCSDS 355.0-B-2 references CCSDS 355.1-B-1 normatively (1.8 [6]), and CCSDS 355.1-B-1 references CCSDS 355.0-B-1 (1.8 [1]); this crate implements both.
+
+CCSDS 355.0-B-2 also references CCSDS 132.0-B-3, 232.0-B-4, 732.0-B-4, and 732.1-B-2 (1.8 [1], [2], [3], [5]). Those crates depend on this crate instead.
+
 ## Modules
 
 | Name | Description |

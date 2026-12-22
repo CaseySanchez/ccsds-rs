@@ -2,6 +2,10 @@
 
 Defines the async I/O traits used by the opt-in `async` feature of each CCSDS crate.
 
+## Dependencies
+
+None. This crate has no source document.
+
 ## Modules
 
 | Name | Description |

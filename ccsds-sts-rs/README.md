@@ -2,6 +2,10 @@
 
 Implements the [CCSDS 855.0-M-1 Spacecraft Onboard Interface Services - Subnetwork Test Service](https://ccsds.org/publications/magentabooks/entry/3300/) standard.
 
+## Dependencies
+
+None. CCSDS 855.0-M-1 contains no normative references (1.7).
+
 ## Modules
 
 | Name | Description |

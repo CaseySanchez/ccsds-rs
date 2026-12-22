@@ -2,6 +2,19 @@
 
 Implements the [CCSDS 732.1-B-3 Unified Space Data Link Protocol](https://ccsds.org/publications/bluebooks/entry/3287/) standard.
 
+## Dependencies
+
+Each crate below implements a document that CCSDS 732.1-B-3 references normatively (1.7 References).
+
+| Crate | Reference |
+| --- | --- |
+| [ccsds-cop1-rs](../ccsds-cop1-rs/) | [9] CCSDS 232.1-B-2 Communications Operation Procedure-1 |
+| [ccsds-spp-rs](../ccsds-spp-rs/) | [12] CCSDS 133.0-B-2 Space Packet Protocol |
+| [ccsds-epp-rs](../ccsds-epp-rs/) | [13] CCSDS 133.1-B-3 Encapsulation Packet Protocol |
+| [ccsds-sdls-rs](../ccsds-sdls-rs/) | [15] CCSDS 355.0-B-2 Space Data Link Security Protocol, [16] CCSDS 355.1-B-1 Space Data Link Security Protocol - Extended Procedures |
+
+The `async` feature also depends on [ccsds-io-rs](../ccsds-io-rs/), which no document references.
+
 ## Modules
 
 | Name | Description |

@@ -2,6 +2,10 @@
 
 Implements the [CCSDS 851.0-M-1 Spacecraft Onboard Interface Services - Subnetwork Packet Service](https://ccsds.org/publications/magentabooks/entry/3296/) standard.
 
+## Dependencies
+
+None. CCSDS 851.0-M-1 contains no normative references (1.7).
+
 ## Modules
 
 | Name | Description |

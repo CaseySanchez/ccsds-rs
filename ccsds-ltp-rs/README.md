@@ -2,6 +2,12 @@
 
 Implements the [CCSDS 734.1-B-1 Licklider Transmission Protocol](https://ccsds.org/publications/bluebooks/entry/3163/) standard.
 
+## Dependencies
+
+None. CCSDS 734.1-B-1 references CCSDS 133.1-B-2 and 133.0-B-1 normatively (1.6 [9], [11]) for carrying LTP segments (annex B), which this crate does not implement; the caller carries the segments over the underlying service.
+
+The `async` feature also depends on [ccsds-io-rs](../ccsds-io-rs/), which no document references.
+
 ## Modules
 
 | Name | Description |

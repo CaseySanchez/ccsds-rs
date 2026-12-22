@@ -2,6 +2,14 @@
 
 Implements the [CCSDS 734.3-B-1 Schedule-Aware Bundle Routing](https://ccsds.org/publications/bluebooks/entry/3167/) standard.
 
+## Dependencies
+
+Each crate below implements a document that CCSDS 734.3-B-1 references normatively (1.5 References).
+
+| Crate | Reference |
+| --- | --- |
+| [ccsds-bp-rs](../ccsds-bp-rs/) | [1] CCSDS 734.2-B-1 CCSDS Bundle Protocol Specification |
+
 ## Modules
 
 | Name | Description |

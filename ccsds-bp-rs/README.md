@@ -2,6 +2,19 @@
 
 Implements the [CCSDS 734.2-B-1 Bundle Protocol Specification](https://ccsds.org/publications/bluebooks/entry/3164/) standard.
 
+## Dependencies
+
+Each crate below implements a document that CCSDS 734.2-B-1 references normatively (1.5 References).
+
+| Crate | Reference |
+| --- | --- |
+| [ccsds-ltp-rs](../ccsds-ltp-rs/) | [6] CCSDS 734.1-B-1 Licklider Transmission Protocol (LTP) for CCSDS |
+| [ccsds-epp-rs](../ccsds-epp-rs/) | [8] CCSDS 133.1-B-2 Encapsulation Service |
+
+Reference [8] cites CCSDS 133.1-B-2; `ccsds-epp-rs` implements CCSDS 133.1-B-3.
+
+The `async` feature also depends on [ccsds-io-rs](../ccsds-io-rs/), which no document references.
+
 ## Modules
 
 | Name | Description |

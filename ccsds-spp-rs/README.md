@@ -2,6 +2,12 @@
 
 Implements the [CCSDS 133.0-B-2 Space Packet Protocol](https://ccsds.org/publications/bluebooks/entry/3264/) standard.
 
+## Dependencies
+
+None. CCSDS 133.0-B-2 references CCSDS 301.0-B-4 Time Code Formats normatively (1.7 [3]); the Time Code Field is handled as octets of a caller-supplied length, so [ccsds-time-code-rs](../ccsds-time-code-rs/) is not a dependency.
+
+The `async` feature also depends on [ccsds-io-rs](../ccsds-io-rs/), which no document references.
+
 ## Modules
 
 | Name | Description |
