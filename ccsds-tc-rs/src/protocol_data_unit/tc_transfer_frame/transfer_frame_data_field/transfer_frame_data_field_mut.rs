@@ -65,6 +65,16 @@ impl<'a> TransferFrameDataFieldMut<'a> {
             Err(control_command_error) => Err(TransferFrameDataFieldError::ControlCommandError(control_command_error)),
         }
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn into_frame_data_unit_mut(self, presence_of_segment_header: bool) -> Result<FrameDataUnitMut<'a>, TransferFrameDataFieldError> {
+        let buffer = self.buffer;
+
+        match FrameDataUnitMut::new(buffer, presence_of_segment_header) {
+            Ok(frame_data_unit) => Ok(frame_data_unit),
+            Err(_) => Err(TransferFrameDataFieldError::InvalidLength),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -134,5 +144,31 @@ mod test {
 
         assert_eq!(transfer_frame_data_field.buffer(), &[0xFF; 2]);
         assert_eq!(buffer, [0xFF; 2]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_transfer_frame_data_field_mut() {
+        let mut buffer = [0u8; 2];
+
+        let frame_data_unit = match TransferFrameDataFieldMut::new(&mut buffer) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field.into_frame_data_unit_mut(false),
+            Err(transfer_frame_data_field_error) => panic!("invalid transfer frame data field: {:?}", transfer_frame_data_field_error),
+        };
+
+        match frame_data_unit {
+            Ok(mut frame_data_unit) => frame_data_unit.user_data_mut().copy_from_slice(&[1, 2]),
+            Err(transfer_frame_data_field_error) => panic!("invalid frame data unit: {:?}", transfer_frame_data_field_error),
+        }
+
+        assert_eq!(buffer, [1, 2]);
+
+        let mut buffer = [0u8; 0];
+
+        let frame_data_unit = match TransferFrameDataFieldMut::new(&mut buffer) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field.into_frame_data_unit_mut(true),
+            Err(transfer_frame_data_field_error) => panic!("invalid transfer frame data field: {:?}", transfer_frame_data_field_error),
+        };
+
+        assert!(matches!(frame_data_unit, Err(TransferFrameDataFieldError::InvalidLength)));
     }
 }

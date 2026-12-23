@@ -25,6 +25,11 @@ impl<'a> BitstreamData<'a> {
     pub fn buffer(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.0-B-5 - 3.2.3 Bitstream Data
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -48,5 +53,17 @@ mod test {
     #[test]
     fn rejects_invalid_number_of_bits() {
         assert!(matches!(BitstreamData::new(&[0u8; 2], 17), Err(BitstreamDataError::InvalidNumberOfBits)));
+    }
+
+    #[test]
+    fn into_buffer_outlives_bitstream_data() {
+        let buffer = [0xFFu8; 2];
+
+        let octets = match BitstreamData::new(&buffer, 11) {
+            Ok(bitstream_data) => bitstream_data.into_buffer(),
+            Err(bitstream_data_error) => panic!("invalid bitstream data: {:?}", bitstream_data_error),
+        };
+
+        assert_eq!(octets, &buffer);
     }
 }

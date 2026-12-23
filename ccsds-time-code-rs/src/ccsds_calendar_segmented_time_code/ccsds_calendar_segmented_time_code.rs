@@ -86,6 +86,28 @@ impl<'a> CcsdsCalendarSegmentedTimeCode<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 301.0-B-4 - 3.4.2 P-Field
+    pub fn into_time_code_preamble_field(self) -> TimeCodePreambleField<'a> {
+        let time_code_preamble_field_start = 0usize;
+        let time_code_preamble_field_end = time_code_preamble_field_start + TIME_CODE_PREAMBLE_FIELD_LENGTH;
+
+        match TimeCodePreambleField::new(&self.buffer[time_code_preamble_field_start..time_code_preamble_field_end]) {
+            Ok(time_code_preamble_field) => time_code_preamble_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 301.0-B-4 - 3.4.1 T-Field
+    pub fn into_time_specification_field(self) -> TimeSpecificationField<'a> {
+        let time_specification_field_start = TIME_CODE_PREAMBLE_FIELD_LENGTH;
+        let time_specification_field_end = self.buffer.len();
+
+        match TimeSpecificationField::new(&self.buffer[time_specification_field_start..time_specification_field_end], self.calendar_variation_flag, self.resolution) {
+            Ok(time_specification_field) => time_specification_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -124,6 +146,24 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+        assert_eq!(time_code_preamble_field.buffer(), &[0b0101_1000]);
+        assert_eq!(time_specification_field.buffer(), &[0x20, 0x24, 0x00, 0x01, 0x00, 0x00, 0x00]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_ccsds_calendar_segmented_time_code() {
+        let buffer = [0b0101_1000, 0x20, 0x24, 0x00, 0x01, 0x00, 0x00, 0x00];
+
+        let time_code_preamble_field = match CcsdsCalendarSegmentedTimeCode::new(&buffer) {
+            Ok(ccsds_calendar_segmented_time_code) => ccsds_calendar_segmented_time_code.into_time_code_preamble_field(),
+            Err(ccsds_calendar_segmented_time_code_error) => panic!("invalid time code: {:?}", ccsds_calendar_segmented_time_code_error),
+        };
+
+        let time_specification_field = match CcsdsCalendarSegmentedTimeCode::new(&buffer) {
+            Ok(ccsds_calendar_segmented_time_code) => ccsds_calendar_segmented_time_code.into_time_specification_field(),
+            Err(ccsds_calendar_segmented_time_code_error) => panic!("invalid time code: {:?}", ccsds_calendar_segmented_time_code_error),
+        };
+
         assert_eq!(time_code_preamble_field.buffer(), &[0b0101_1000]);
         assert_eq!(time_specification_field.buffer(), &[0x20, 0x24, 0x00, 0x01, 0x00, 0x00, 0x00]);
     }

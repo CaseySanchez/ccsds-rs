@@ -69,6 +69,11 @@ impl<'a> PacketIdentification<'a> {
 
         application_process_identifier
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -148,5 +153,14 @@ mod test {
         };
 
         assert_eq!(octets, &[0x15, 0xA5]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_packet_identification() {
+        let buffer = [0x01, 0x23];
+
+        let octets = packet_identification(&buffer).into_buffer();
+
+        assert_eq!(octets, &[0x01, 0x23]);
     }
 }

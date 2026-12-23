@@ -69,6 +69,11 @@ impl<'a> InvitationCancellationStructure<'a> {
 
         role_number
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.18 Invitation Cancellation Structure
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -108,5 +113,13 @@ mod test {
         let buffer = [0u8; INVITATION_CANCELLATION_STRUCTURE_LENGTH];
 
         assert_eq!(InvitationCancellationStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_invitation_cancellation_structure() {
+        let buffer = [0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03];
+        let invitation_cancellation_structure_buffer = InvitationCancellationStructure::new(&buffer).unwrap().into_buffer();
+
+        assert_eq!(invitation_cancellation_structure_buffer, &[0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03][..]);
     }
 }

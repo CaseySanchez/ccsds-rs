@@ -27,6 +27,11 @@ impl<'a> OctetStringMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 133.0-B-2 - 3.2.3 Octet String
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -76,6 +81,20 @@ mod test {
         octet_string.buffer_mut().copy_from_slice(&[0xBE, 0xEF]);
 
         assert_eq!(octet_string.buffer(), &[0xBE, 0xEF]);
+        assert_eq!(buffer, [0xBE, 0xEF]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_octet_string_mut() {
+        let mut buffer = [0xDE, 0xAD];
+
+        let octet_string = match OctetStringMut::new(&mut buffer) {
+            Ok(octet_string) => octet_string,
+            Err(octet_string_error) => panic!("invalid octet string: {:?}", octet_string_error),
+        };
+
+        octet_string.into_buffer_mut().copy_from_slice(&[0xBE, 0xEF]);
+
         assert_eq!(buffer, [0xBE, 0xEF]);
     }
 }

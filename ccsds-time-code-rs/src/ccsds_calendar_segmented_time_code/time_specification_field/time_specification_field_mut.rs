@@ -410,6 +410,11 @@ impl<'a> TimeSpecificationFieldMut<'a> {
             remaining_value /= 100;
         }
     }
+
+    /// CCSDS 301.0-B-4 - 3.4.1 T-Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -525,5 +530,19 @@ mod test {
 
         assert_eq!(time_specification_field.buffer(), &[0xFF; 7]);
         assert_eq!(buffer, [0xFF; 7]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_time_specification_field_mut() {
+        let mut buffer = [0u8; 7];
+
+        let octets = match TimeSpecificationFieldMut::new(&mut buffer, CalendarVariationFlag::DayOfYear, 0) {
+            Ok(time_specification_field) => time_specification_field.into_buffer_mut(),
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        octets.copy_from_slice(&[0xFFu8; 7]);
+
+        assert_eq!(buffer, [0xFFu8; 7]);
     }
 }

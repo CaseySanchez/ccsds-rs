@@ -196,6 +196,93 @@ impl<'a> TmTransferFrame<'a> {
 
         shift_register
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.2 Transfer Frame Primary Header
+    pub fn into_transfer_frame_primary_header(self) -> TransferFramePrimaryHeader<'a> {
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+
+        match TransferFramePrimaryHeader::new(&self.buffer[transfer_frame_primary_header_start..transfer_frame_primary_header_end]) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.3 Transfer Frame Secondary Header
+    pub fn into_transfer_frame_secondary_header(self) -> Option<TransferFrameSecondaryHeader<'a>> {
+        let transfer_frame_secondary_header_length = match self.transfer_frame_secondary_header_length {
+            Some(transfer_frame_secondary_header_length) => transfer_frame_secondary_header_length,
+            None => return None,
+        };
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_secondary_header_start = transfer_frame_primary_header_end;
+        let transfer_frame_secondary_header_end = transfer_frame_secondary_header_start + transfer_frame_secondary_header_length;
+
+        match TransferFrameSecondaryHeader::new(&self.buffer[transfer_frame_secondary_header_start..transfer_frame_secondary_header_end]) {
+            Ok(transfer_frame_secondary_header) => Some(transfer_frame_secondary_header),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.4 Transfer Frame Data Field
+    pub fn into_transfer_frame_data_field(self) -> TransferFrameDataField<'a> {
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_secondary_header_start = transfer_frame_primary_header_end;
+        let transfer_frame_secondary_header_end = transfer_frame_secondary_header_start + self.transfer_frame_secondary_header_length.unwrap_or(0);
+        let transfer_frame_data_field_start = transfer_frame_secondary_header_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+
+        TransferFrameDataField::new(&self.buffer[transfer_frame_data_field_start..transfer_frame_data_field_end])
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.5 Operational Control Field
+    pub fn into_operational_control_field(self) -> Option<OperationalControlField<'a>> {
+        let operational_control_field_length = match self.operational_control_field_length {
+            Some(operational_control_field_length) => operational_control_field_length,
+            None => return None,
+        };
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_secondary_header_start = transfer_frame_primary_header_end;
+        let transfer_frame_secondary_header_end = transfer_frame_secondary_header_start + self.transfer_frame_secondary_header_length.unwrap_or(0);
+        let transfer_frame_data_field_start = transfer_frame_secondary_header_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+        let operational_control_field_start = transfer_frame_data_field_end;
+        let operational_control_field_end = operational_control_field_start + operational_control_field_length;
+
+        match OperationalControlField::new(&self.buffer[operational_control_field_start..operational_control_field_end]) {
+            Ok(operational_control_field) => Some(operational_control_field),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.6 Frame Error Control Field
+    pub fn into_frame_error_control_field(self) -> Option<FrameErrorControlField<'a>> {
+        let frame_error_control_field_length = match self.frame_error_control_field_length {
+            Some(frame_error_control_field_length) => frame_error_control_field_length,
+            None => return None,
+        };
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_secondary_header_start = transfer_frame_primary_header_end;
+        let transfer_frame_secondary_header_end = transfer_frame_secondary_header_start + self.transfer_frame_secondary_header_length.unwrap_or(0);
+        let transfer_frame_data_field_start = transfer_frame_secondary_header_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+        let operational_control_field_start = transfer_frame_data_field_end;
+        let operational_control_field_end = operational_control_field_start + self.operational_control_field_length.unwrap_or(0);
+        let frame_error_control_field_start = operational_control_field_end;
+        let frame_error_control_field_end = frame_error_control_field_start + frame_error_control_field_length;
+
+        match FrameErrorControlField::new(&self.buffer[frame_error_control_field_start..frame_error_control_field_end]) {
+            Ok(frame_error_control_field) => Some(frame_error_control_field),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -297,5 +384,61 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_tm_transfer_frame() {
+        let buffer = [0x00, 0x13, 0x01, 0x02, 0b1001_1000, 0x00, 0x01, 0xEE, 0xAA, 0xBB, 0x80, 0x00, 0x00, 0x00, 0x12, 0x34];
+        let absent = [0x00, 0x12, 0x01, 0x02, 0b0001_1000, 0x00, 0xAA];
+
+        let transfer_frame_primary_header = match TmTransferFrame::new(&buffer, true) {
+            Ok(tm_transfer_frame) => tm_transfer_frame.into_transfer_frame_primary_header(),
+            Err(tm_transfer_frame_error) => panic!("invalid tm transfer frame: {:?}", tm_transfer_frame_error),
+        };
+
+        let transfer_frame_secondary_header = match TmTransferFrame::new(&buffer, true) {
+            Ok(tm_transfer_frame) => tm_transfer_frame.into_transfer_frame_secondary_header(),
+            Err(tm_transfer_frame_error) => panic!("invalid tm transfer frame: {:?}", tm_transfer_frame_error),
+        };
+
+        let transfer_frame_data_field = match TmTransferFrame::new(&buffer, true) {
+            Ok(tm_transfer_frame) => tm_transfer_frame.into_transfer_frame_data_field(),
+            Err(tm_transfer_frame_error) => panic!("invalid tm transfer frame: {:?}", tm_transfer_frame_error),
+        };
+
+        let operational_control_field = match TmTransferFrame::new(&buffer, true) {
+            Ok(tm_transfer_frame) => tm_transfer_frame.into_operational_control_field(),
+            Err(tm_transfer_frame_error) => panic!("invalid tm transfer frame: {:?}", tm_transfer_frame_error),
+        };
+
+        let frame_error_control_field = match TmTransferFrame::new(&buffer, true) {
+            Ok(tm_transfer_frame) => tm_transfer_frame.into_frame_error_control_field(),
+            Err(tm_transfer_frame_error) => panic!("invalid tm transfer frame: {:?}", tm_transfer_frame_error),
+        };
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0x00, 0x13, 0x01, 0x02, 0b1001_1000, 0x00]);
+        assert_eq!(transfer_frame_secondary_header.map(|transfer_frame_secondary_header| transfer_frame_secondary_header.buffer()), Some([0x01, 0xEE].as_slice()));
+        assert_eq!(transfer_frame_data_field.buffer(), &[0xAA, 0xBB]);
+        assert_eq!(operational_control_field.map(|operational_control_field| operational_control_field.buffer()), Some([0x80, 0x00, 0x00, 0x00].as_slice()));
+        assert_eq!(frame_error_control_field.map(|frame_error_control_field| frame_error_control_field.buffer()), Some([0x12, 0x34].as_slice()));
+
+        let absent_transfer_frame_secondary_header = match TmTransferFrame::new(&absent, false) {
+            Ok(tm_transfer_frame) => tm_transfer_frame.into_transfer_frame_secondary_header(),
+            Err(tm_transfer_frame_error) => panic!("invalid tm transfer frame: {:?}", tm_transfer_frame_error),
+        };
+
+        let absent_operational_control_field = match TmTransferFrame::new(&absent, false) {
+            Ok(tm_transfer_frame) => tm_transfer_frame.into_operational_control_field(),
+            Err(tm_transfer_frame_error) => panic!("invalid tm transfer frame: {:?}", tm_transfer_frame_error),
+        };
+
+        let absent_frame_error_control_field = match TmTransferFrame::new(&absent, false) {
+            Ok(tm_transfer_frame) => tm_transfer_frame.into_frame_error_control_field(),
+            Err(tm_transfer_frame_error) => panic!("invalid tm transfer frame: {:?}", tm_transfer_frame_error),
+        };
+
+        assert!(absent_transfer_frame_secondary_header.is_none());
+        assert!(absent_operational_control_field.is_none());
+        assert!(absent_frame_error_control_field.is_none());
     }
 }

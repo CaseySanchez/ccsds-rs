@@ -39,6 +39,14 @@ impl<'a> TransferFrameDataField<'a> {
             Err(control_command_error) => Err(TransferFrameDataFieldError::ControlCommandError(control_command_error)),
         }
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn into_frame_data_unit(self, presence_of_segment_header: bool) -> Result<FrameDataUnit<'a>, TransferFrameDataFieldError> {
+        match FrameDataUnit::new(self.buffer, presence_of_segment_header) {
+            Ok(frame_data_unit) => Ok(frame_data_unit),
+            Err(_) => Err(TransferFrameDataFieldError::InvalidLength),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -89,5 +97,29 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_transfer_frame_data_field() {
+        let buffer = [0b1000_0010, 0b0000_0000, 0x10];
+
+        let frame_data_unit = match TransferFrameDataField::new(&buffer) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field.into_frame_data_unit(true),
+            Err(transfer_frame_data_field_error) => panic!("invalid transfer frame data field: {:?}", transfer_frame_data_field_error),
+        };
+
+        match frame_data_unit {
+            Ok(frame_data_unit) => assert_eq!(frame_data_unit.buffer(), &[0b1000_0010, 0b0000_0000, 0x10]),
+            Err(transfer_frame_data_field_error) => panic!("invalid frame data unit: {:?}", transfer_frame_data_field_error),
+        }
+
+        let buffer = [0u8; 0];
+
+        let frame_data_unit = match TransferFrameDataField::new(&buffer) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field.into_frame_data_unit(true),
+            Err(transfer_frame_data_field_error) => panic!("invalid transfer frame data field: {:?}", transfer_frame_data_field_error),
+        };
+
+        assert!(matches!(frame_data_unit, Err(TransferFrameDataFieldError::InvalidLength)));
     }
 }

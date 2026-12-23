@@ -164,6 +164,11 @@ impl<'a> CommunicationsLinkControlWord<'a> {
     pub fn report_value(&self) -> u8 {
         self.buffer[3]
     }
+
+    /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -226,6 +231,18 @@ mod test {
 
         let octets = match CommunicationsLinkControlWord::new(&buffer) {
             Ok(communications_link_control_word) => communications_link_control_word.buffer(),
+            Err(communications_link_control_word_error) => panic!("invalid communications link control word: {:?}", communications_link_control_word_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_communications_link_control_word() {
+        let buffer = [0b0001_0101, 0b1010_1000, 0b1010_1100, 0x5A];
+
+        let octets = match CommunicationsLinkControlWord::new(&buffer) {
+            Ok(communications_link_control_word) => communications_link_control_word.into_buffer(),
             Err(communications_link_control_word_error) => panic!("invalid communications link control word: {:?}", communications_link_control_word_error),
         };
 

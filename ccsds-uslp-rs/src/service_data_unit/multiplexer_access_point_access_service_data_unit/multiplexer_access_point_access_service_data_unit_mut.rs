@@ -18,6 +18,11 @@ impl<'a> MultiplexerAccessPointAccessServiceDataUnitMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.1-B-3 - 3.2.3 MAP Access Service Data Unit
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -45,6 +50,17 @@ mod test {
         multiplexer_access_point_access_service_data_unit.buffer_mut().fill(0xFF);
 
         assert_eq!(multiplexer_access_point_access_service_data_unit.buffer(), &[0xFF; 2]);
+        assert_eq!(buffer, [0xFF; 2]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_multiplexer_access_point_access_service_data_unit_mut() {
+        let mut buffer = [0u8; 2];
+
+        let octets = MultiplexerAccessPointAccessServiceDataUnitMut::new(&mut buffer).into_buffer_mut();
+
+        octets.fill(0xFF);
+
         assert_eq!(buffer, [0xFF; 2]);
     }
 }

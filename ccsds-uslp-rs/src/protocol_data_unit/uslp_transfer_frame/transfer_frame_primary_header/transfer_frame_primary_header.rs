@@ -199,6 +199,11 @@ impl<'a> TransferFramePrimaryHeader<'a> {
 
         virtual_channel_frame_count
     }
+
+    /// CCSDS 732.1-B-3 - 4.1.2 Transfer Frame Primary Header
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -274,6 +279,18 @@ mod test {
 
         let octets = match TransferFramePrimaryHeader::new(&buffer) {
             Ok(transfer_frame_primary_header) => transfer_frame_primary_header.buffer(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_transfer_frame_primary_header() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH_MINIMUM];
+
+        let octets = match TransferFramePrimaryHeader::new(&buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_buffer(),
             Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
         };
 

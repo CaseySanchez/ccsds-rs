@@ -19,6 +19,11 @@ impl<'a> UserDataField<'a> {
     pub fn buffer(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.3 User Data Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -46,6 +51,18 @@ mod test {
 
         let octets = match UserDataField::new(&buffer) {
             Ok(user_data_field) => user_data_field.buffer(),
+            Err(user_data_field_error) => panic!("invalid user data field: {:?}", user_data_field_error),
+        };
+
+        assert_eq!(octets, &[0xDE, 0xAD]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_user_data_field() {
+        let buffer = [0xDE, 0xAD];
+
+        let octets = match UserDataField::new(&buffer) {
+            Ok(user_data_field) => user_data_field.into_buffer(),
             Err(user_data_field_error) => panic!("invalid user data field: {:?}", user_data_field_error),
         };
 

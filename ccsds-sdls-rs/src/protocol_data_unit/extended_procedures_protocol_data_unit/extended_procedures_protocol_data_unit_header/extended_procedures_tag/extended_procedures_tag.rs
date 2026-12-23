@@ -65,6 +65,11 @@ impl<'a> ExtendedProceduresTag<'a> {
 
         procedure_identification
     }
+
+    /// CCSDS 355.1-B-1 - 5.3.2.2.1.2 Extended Procedures Tag
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -121,5 +126,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_extended_procedures_tag() {
+        let buffer = [0b0011_0111];
+
+        let octets = match ExtendedProceduresTag::new(&buffer) {
+            Ok(extended_procedures_tag) => extended_procedures_tag.into_buffer(),
+            Err(extended_procedures_tag_error) => panic!("invalid extended procedures tag: {:?}", extended_procedures_tag_error),
+        };
+
+        assert_eq!(octets, &[0b0011_0111]);
     }
 }

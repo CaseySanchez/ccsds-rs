@@ -93,6 +93,28 @@ impl<'a> ContactSummary<'a> {
             None => self.buffer.len(),
         }
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.9 Contact Summary
+    pub fn into_meta_ams_endpoint_name(self) -> MetaAmsEndpointName<'a> {
+        let meta_ams_endpoint_name_end = self.meta_ams_endpoint_name_end();
+        let meta_ams_endpoint_name_start = 0;
+
+        match MetaAmsEndpointName::new(&self.buffer[meta_ams_endpoint_name_start..meta_ams_endpoint_name_end]) {
+            Ok(meta_ams_endpoint_name) => meta_ams_endpoint_name,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.9 Contact Summary
+    pub fn into_delivery_vector_list(self) -> DeliveryVectorList<'a> {
+        let delivery_vector_list_start = self.meta_ams_endpoint_name_end();
+        let delivery_vector_list_end = self.buffer.len();
+
+        match DeliveryVectorList::new(&self.buffer[delivery_vector_list_start..delivery_vector_list_end]) {
+            Ok(delivery_vector_list) => delivery_vector_list,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -127,5 +149,15 @@ mod test {
         let buffer = *b"m\0\x00";
 
         assert_eq!(ContactSummary::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_contact_summary() {
+        let buffer = *b"m\0\x01\x11a=b\0";
+        let meta_ams_endpoint_name = ContactSummary::new(&buffer).unwrap().into_meta_ams_endpoint_name();
+        let delivery_vector_list = ContactSummary::new(&buffer).unwrap().into_delivery_vector_list();
+
+        assert_eq!(meta_ams_endpoint_name.buffer(), b"m\0");
+        assert_eq!(delivery_vector_list.buffer(), b"\x01\x11a=b\0");
     }
 }

@@ -18,6 +18,11 @@ impl<'a> OctetStreamDataMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.1-B-3 - 3.2.5 MAP Octet Stream Data
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -45,6 +50,17 @@ mod test {
         octet_stream_data.buffer_mut().fill(0xFF);
 
         assert_eq!(octet_stream_data.buffer(), &[0xFF; 2]);
+        assert_eq!(buffer, [0xFF; 2]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_octet_stream_data_mut() {
+        let mut buffer = [0u8; 2];
+
+        let octets = OctetStreamDataMut::new(&mut buffer).into_buffer_mut();
+
+        octets.fill(0xFF);
+
         assert_eq!(buffer, [0xFF; 2]);
     }
 }

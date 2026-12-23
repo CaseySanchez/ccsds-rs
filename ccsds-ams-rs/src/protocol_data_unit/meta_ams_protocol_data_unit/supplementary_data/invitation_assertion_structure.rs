@@ -96,6 +96,11 @@ impl<'a> InvitationAssertionStructure<'a> {
 
         flow_label
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -141,5 +146,13 @@ mod test {
         let buffer = [0u8; INVITATION_ASSERTION_STRUCTURE_LENGTH];
 
         assert_eq!(InvitationAssertionStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_invitation_assertion_structure() {
+        let buffer = [0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06];
+        let invitation_assertion_structure_buffer = InvitationAssertionStructure::new(&buffer).unwrap().into_buffer();
+
+        assert_eq!(invitation_assertion_structure_buffer, &[0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06][..]);
     }
 }

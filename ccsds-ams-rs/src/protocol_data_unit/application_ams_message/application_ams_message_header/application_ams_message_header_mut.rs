@@ -278,6 +278,11 @@ impl<'a> ApplicationAmsMessageHeaderMut<'a> {
         self.buffer[14] = (application_data_length >> 8) as u8;
         self.buffer[15] = application_data_length as u8;
     }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -348,5 +353,15 @@ mod test {
         application_ams_message_header_mut.buffer_mut()[0] = 0xFF;
 
         assert_eq!(application_ams_message_header_mut.buffer()[0], 0xFF);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_application_ams_message_header_mut() {
+        let mut buffer = [0u8; APPLICATION_AMS_MESSAGE_HEADER_LENGTH];
+        let application_ams_message_header_buffer = ApplicationAmsMessageHeaderMut::new(&mut buffer).unwrap().into_buffer_mut();
+
+        application_ams_message_header_buffer.copy_from_slice(&[0b0010_0001, 0x07, 0b1000_0000, 0x02, 0x00, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x05, 0xFF, 0xFF, 0x00, 0x01]);
+
+        assert_eq!(buffer, [0b0010_0001, 0x07, 0b1000_0000, 0x02, 0x00, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x05, 0xFF, 0xFF, 0x00, 0x01]);
     }
 }

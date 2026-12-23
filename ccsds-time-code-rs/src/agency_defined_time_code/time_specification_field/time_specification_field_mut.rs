@@ -27,6 +27,11 @@ impl<'a> TimeSpecificationFieldMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 301.0-B-4 - 3.6.1 T-Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -67,5 +72,19 @@ mod test {
 
         assert_eq!(time_specification_field.buffer(), &[0xFF; TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM]);
         assert_eq!(buffer, [0xFF; TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_time_specification_field_mut() {
+        let mut buffer = [0u8; TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM];
+
+        let octets = match TimeSpecificationFieldMut::new(&mut buffer) {
+            Ok(time_specification_field) => time_specification_field.into_buffer_mut(),
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        octets.copy_from_slice(&[0xFFu8; TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM]);
+
+        assert_eq!(buffer, [0xFFu8; TIME_SPECIFICATION_FIELD_LENGTH_MINIMUM]);
     }
 }

@@ -67,6 +67,14 @@ impl<'a> MetaAmsEndpointName<'a> {
 
         Ok(meta_ams_endpoint_name_end + 1)
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.2 MAMS Endpoint Name
+    pub fn into_meta_ams_endpoint_name(self) -> &'a [u8] {
+        let meta_ams_endpoint_name_start = 0;
+        let meta_ams_endpoint_name_end = self.buffer.len().saturating_sub(1);
+
+        &self.buffer[meta_ams_endpoint_name_start..meta_ams_endpoint_name_end]
+    }
 }
 
 #[cfg(test)]
@@ -109,5 +117,13 @@ mod test {
         let buffer = *b"m\0";
 
         assert_eq!(MetaAmsEndpointName::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_meta_ams_endpoint_name() {
+        let buffer = *b"host:5000\0";
+        let meta_ams_endpoint_name = MetaAmsEndpointName::new(&buffer).unwrap().into_meta_ams_endpoint_name();
+
+        assert_eq!(meta_ams_endpoint_name, b"host:5000");
     }
 }

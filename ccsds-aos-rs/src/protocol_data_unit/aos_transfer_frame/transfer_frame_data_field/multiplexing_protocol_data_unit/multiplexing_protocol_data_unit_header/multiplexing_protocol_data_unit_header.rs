@@ -31,6 +31,11 @@ impl<'a> MultiplexingProtocolDataUnitHeader<'a> {
 
         first_header_pointer
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.2 Multiplexing Protocol Data Unit
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -61,6 +66,18 @@ mod test {
 
         let octets = match MultiplexingProtocolDataUnitHeader::new(&buffer) {
             Ok(multiplexing_protocol_data_unit_header) => multiplexing_protocol_data_unit_header.buffer(),
+            Err(multiplexing_protocol_data_unit_header_error) => panic!("invalid multiplexing protocol data unit header: {:?}", multiplexing_protocol_data_unit_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_multiplexing_protocol_data_unit_header() {
+        let buffer = [0xFFu8; MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let octets = match MultiplexingProtocolDataUnitHeader::new(&buffer) {
+            Ok(multiplexing_protocol_data_unit_header) => multiplexing_protocol_data_unit_header.into_buffer(),
             Err(multiplexing_protocol_data_unit_header_error) => panic!("invalid multiplexing protocol data unit header: {:?}", multiplexing_protocol_data_unit_header_error),
         };
 

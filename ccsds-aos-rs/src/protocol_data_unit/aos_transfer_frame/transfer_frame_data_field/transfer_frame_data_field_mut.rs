@@ -18,6 +18,11 @@ impl<'a> TransferFrameDataFieldMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -44,6 +49,17 @@ mod test {
         transfer_frame_data_field.buffer_mut().fill(0xFF);
 
         assert_eq!(transfer_frame_data_field.buffer(), &[0xFF; 2]);
+        assert_eq!(buffer, [0xFF; 2]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_transfer_frame_data_field_mut() {
+        let mut buffer = [0u8; 2];
+
+        let octets = TransferFrameDataFieldMut::new(&mut buffer).into_buffer_mut();
+
+        octets.copy_from_slice(&[0xFF; 2]);
+
         assert_eq!(buffer, [0xFF; 2]);
     }
 }

@@ -90,6 +90,24 @@ impl<'a> SecurityHeader<'a> {
 
         Some(pad_length)
     }
+
+    /// CCSDS 355.0-B-2 - 4.1.1.3 Initialization Vector
+    pub fn into_initialization_vector(self) -> &'a [u8] {
+        let initialization_vector_start = SECURITY_PARAMETER_INDEX_LENGTH;
+        let initialization_vector_end = initialization_vector_start + self.security_header_lengths.initialization_vector_length;
+
+        &self.buffer[initialization_vector_start..initialization_vector_end]
+    }
+
+    /// CCSDS 355.0-B-2 - 4.1.1.4 Sequence Number
+    pub fn into_sequence_number(self) -> &'a [u8] {
+        let initialization_vector_start = SECURITY_PARAMETER_INDEX_LENGTH;
+        let initialization_vector_end = initialization_vector_start + self.security_header_lengths.initialization_vector_length;
+        let sequence_number_start = initialization_vector_end;
+        let sequence_number_end = sequence_number_start + self.security_header_lengths.sequence_number_length;
+
+        &self.buffer[sequence_number_start..sequence_number_end]
+    }
 }
 
 #[cfg(test)]
@@ -175,5 +193,22 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_security_header() {
+        let buffer = [0x00, 0x2A, 0xA1, 0xA2, 0x01, 0x02, 0x03, 0x04];
+
+        let initialization_vector = match SecurityHeader::new(&buffer, SECURITY_HEADER_LENGTHS) {
+            Ok(security_header) => security_header.into_initialization_vector(),
+            Err(security_header_error) => panic!("invalid security header: {:?}", security_header_error),
+        };
+        let sequence_number = match SecurityHeader::new(&buffer, SECURITY_HEADER_LENGTHS) {
+            Ok(security_header) => security_header.into_sequence_number(),
+            Err(security_header_error) => panic!("invalid security header: {:?}", security_header_error),
+        };
+
+        assert_eq!(initialization_vector, &[0xA1, 0xA2]);
+        assert_eq!(sequence_number, &[0x01, 0x02, 0x03]);
     }
 }

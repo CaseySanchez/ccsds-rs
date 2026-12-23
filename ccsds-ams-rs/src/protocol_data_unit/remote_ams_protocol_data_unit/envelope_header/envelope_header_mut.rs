@@ -264,6 +264,11 @@ impl<'a> EnvelopeHeaderMut<'a> {
         self.buffer[10] = (length_of_content >> 8) as u8;
         self.buffer[11] = length_of_content as u8;
     }
+
+    /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -331,5 +336,15 @@ mod test {
         envelope_header_mut.buffer_mut()[0] = 0xFF;
 
         assert_eq!(envelope_header_mut.buffer()[0], 0xFF);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_envelope_header_mut() {
+        let mut buffer = [0u8; ENVELOPE_HEADER_LENGTH];
+        let envelope_header_buffer = EnvelopeHeaderMut::new(&mut buffer).unwrap().into_buffer_mut();
+
+        envelope_header_buffer.copy_from_slice(&[0b0000_0101, 0, 0, 1, 0, 2, 1, 9, 0, 5, 0, 2]);
+
+        assert_eq!(buffer, [0b0000_0101, 0, 0, 1, 0, 2, 1, 9, 0, 5, 0, 2]);
     }
 }

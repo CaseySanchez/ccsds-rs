@@ -65,6 +65,28 @@ impl<'a> RemoteAmsProtocolDataUnit<'a> {
             None => Err(RemoteAmsProtocolDataUnitError::InvalidLength),
         }
     }
+
+    /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+    pub fn into_envelope_header(self) -> EnvelopeHeader<'a> {
+        let envelope_header_start = 0;
+        let envelope_header_end = ENVELOPE_HEADER_LENGTH;
+
+        match EnvelopeHeader::new(&self.buffer[envelope_header_start..envelope_header_end]) {
+            Ok(envelope_header) => envelope_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.3.4 Encapsulated AAMS Messages
+    pub fn into_content(self) -> Result<&'a [u8], RemoteAmsProtocolDataUnitError> {
+        let content_start = ENVELOPE_HEADER_LENGTH;
+        let content_end = content_start + usize::from(self.envelope_header().length_of_content());
+
+        match self.buffer.get(content_start..content_end) {
+            Some(content) => Ok(content),
+            None => Err(RemoteAmsProtocolDataUnitError::InvalidLength),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -116,5 +138,16 @@ mod test {
         let buffer = [0u8; ENVELOPE_HEADER_LENGTH];
 
         assert_eq!(RemoteAmsProtocolDataUnit::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_remote_ams_protocol_data_unit() {
+        let buffer = [0b0000_0101, 0, 0, 1, 0, 2, 1, 9, 0, 5, 0, 2, 0xAB, 0xCD];
+        let envelope_header = RemoteAmsProtocolDataUnit::new(&buffer).unwrap().into_envelope_header();
+        let content = RemoteAmsProtocolDataUnit::new(&buffer).unwrap().into_content();
+
+        assert_eq!(envelope_header.buffer(), &[0b0000_0101, 0, 0, 1, 0, 2, 1, 9, 0, 5, 0, 2][..]);
+        assert_eq!(content, Ok(&[0xAB, 0xCD][..]));
+        assert_eq!(RemoteAmsProtocolDataUnit::new(&buffer[..13]).unwrap().into_content(), Err(RemoteAmsProtocolDataUnitError::InvalidLength));
     }
 }

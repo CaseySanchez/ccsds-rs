@@ -187,6 +187,17 @@ impl<'a> MetaAmsProtocolDataUnitHeader<'a> {
             Err(ccsds_unsegmented_time_code_error) => Err(MetaAmsProtocolDataUnitHeaderError::CcsdsUnsegmentedTimeCodeError(ccsds_unsegmented_time_code_error)),
         }
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn into_time_tag(self) -> Result<CcsdsUnsegmentedTimeCode<'a>, MetaAmsProtocolDataUnitHeaderError> {
+        let time_tag_start = TIME_TAG_START;
+        let time_tag_end = self.buffer.len();
+
+        match CcsdsUnsegmentedTimeCode::new(&self.buffer[time_tag_start..time_tag_end]) {
+            Ok(time_tag) => Ok(time_tag),
+            Err(ccsds_unsegmented_time_code_error) => Err(MetaAmsProtocolDataUnitHeaderError::CcsdsUnsegmentedTimeCodeError(ccsds_unsegmented_time_code_error)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -272,5 +283,13 @@ mod test {
         let buffer = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0b0001_1101, 0, 0, 0, 0, 0];
 
         assert_eq!(MetaAmsProtocolDataUnitHeader::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_meta_ams_protocol_data_unit_header() {
+        let buffer = HEADER;
+        let time_tag = MetaAmsProtocolDataUnitHeader::new(&buffer).unwrap().into_time_tag().unwrap();
+
+        assert_eq!(time_tag.buffer(), &[0b0001_0000, 0x2A][..]);
     }
 }

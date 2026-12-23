@@ -68,6 +68,11 @@ impl<'a> TimeSpecificationField<'a> {
     pub fn fractional_time_unit_length(&self) -> usize {
         self.buffer.len() - self.basic_time_unit_length
     }
+
+    /// CCSDS 301.0-B-4 - 3.2.1 T-Field Description
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -116,6 +121,18 @@ mod test {
 
         let octets = match TimeSpecificationField::new(&buffer, 4, 2) {
             Ok(time_specification_field) => time_specification_field.buffer(),
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_time_specification_field() {
+        let buffer = [0xFFu8; 6];
+
+        let octets = match TimeSpecificationField::new(&buffer, 4, 2) {
+            Ok(time_specification_field) => time_specification_field.into_buffer(),
             Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
         };
 

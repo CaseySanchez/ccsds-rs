@@ -139,6 +139,28 @@ impl<'a> ApplicationAmsMessage<'a> {
 
         Ok(computed_checksum)
     }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn into_application_ams_message_header(self) -> ApplicationAmsMessageHeader<'a> {
+        let application_ams_message_header_start = 0;
+        let application_ams_message_header_end = APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
+
+        match ApplicationAmsMessageHeader::new(&self.buffer[application_ams_message_header_start..application_ams_message_header_end]) {
+            Ok(application_ams_message_header) => application_ams_message_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn into_application_data(self) -> Result<&'a [u8], ApplicationAmsMessageError> {
+        let application_data_start = APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
+        let application_data_end = application_data_start + usize::from(self.application_ams_message_header().application_data_length());
+
+        match self.buffer.get(application_data_start..application_data_end) {
+            Some(application_data) => Ok(application_data),
+            None => Err(ApplicationAmsMessageError::InvalidLength),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -226,5 +248,16 @@ mod test {
         let buffer = [0u8; APPLICATION_AMS_MESSAGE_HEADER_LENGTH];
 
         assert_eq!(ApplicationAmsMessage::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_application_ams_message() {
+        let buffer = MESSAGE;
+        let application_ams_message_header = ApplicationAmsMessage::new(&buffer).unwrap().into_application_ams_message_header();
+        let application_data = ApplicationAmsMessage::new(&buffer).unwrap().into_application_data();
+
+        assert_eq!(application_ams_message_header.buffer(), &MESSAGE[..APPLICATION_AMS_MESSAGE_HEADER_LENGTH]);
+        assert_eq!(application_data, Ok(&[0xAA, 0xBB, 0xCC][..]));
+        assert_eq!(ApplicationAmsMessage::new(&buffer[..APPLICATION_AMS_MESSAGE_HEADER_LENGTH]).unwrap().into_application_data(), Err(ApplicationAmsMessageError::InvalidLength));
     }
 }

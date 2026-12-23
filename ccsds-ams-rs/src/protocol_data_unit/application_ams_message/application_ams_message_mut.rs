@@ -185,6 +185,32 @@ impl<'a> ApplicationAmsMessageMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn into_application_ams_message_header_mut(self) -> ApplicationAmsMessageHeaderMut<'a> {
+        let application_ams_message_header_start = 0;
+        let application_ams_message_header_end = APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match ApplicationAmsMessageHeaderMut::new(&mut buffer[application_ams_message_header_start..application_ams_message_header_end]) {
+            Ok(application_ams_message_header) => application_ams_message_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn into_application_data_mut(self) -> Result<&'a mut [u8], ApplicationAmsMessageError> {
+        let application_data_start = APPLICATION_AMS_MESSAGE_HEADER_LENGTH;
+        let application_data_end = application_data_start + usize::from(self.application_ams_message_header().application_data_length());
+
+        let buffer = self.buffer;
+
+        match buffer.get_mut(application_data_start..application_data_end) {
+            Some(application_data) => Ok(application_data),
+            None => Err(ApplicationAmsMessageError::InvalidLength),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -239,5 +265,25 @@ mod test {
         application_ams_message_mut.buffer_mut()[0] = 0xFF;
 
         assert_eq!(application_ams_message_mut.buffer()[0], 0xFF);
+    }
+
+    #[test]
+    fn into_subfields_outlive_application_ams_message_mut() {
+        let mut buffer = [0u8; 18];
+        let mut application_ams_message_header_mut = ApplicationAmsMessageMut::new(&mut buffer).unwrap().into_application_ams_message_header_mut();
+
+        application_ams_message_header_mut.set_application_data_length(2);
+
+        let application_data = ApplicationAmsMessageMut::new(&mut buffer).unwrap().into_application_data_mut().unwrap();
+
+        application_data.copy_from_slice(&[0x12, 0x34]);
+
+        assert_eq!(buffer, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0x12, 0x34]);
+
+        let mut header_only_buffer = [0u8; APPLICATION_AMS_MESSAGE_HEADER_LENGTH];
+
+        ApplicationAmsMessageMut::new(&mut header_only_buffer).unwrap().into_application_ams_message_header_mut().set_application_data_length(1);
+
+        assert_eq!(ApplicationAmsMessageMut::new(&mut header_only_buffer).unwrap().into_application_data_mut().err(), Some(ApplicationAmsMessageError::InvalidLength));
     }
 }

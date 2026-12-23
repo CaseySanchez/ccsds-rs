@@ -165,6 +165,56 @@ impl<'a> TcTransferFrameMut<'a> {
 
         shift_register
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
+    pub fn into_transfer_frame_primary_header_mut(self) -> TransferFramePrimaryHeaderMut<'a> {
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match TransferFramePrimaryHeaderMut::new(&mut buffer[transfer_frame_primary_header_start..transfer_frame_primary_header_end]) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3 Transfer Frame Data Field
+    pub fn into_transfer_frame_data_field_mut(self) -> TransferFrameDataFieldMut<'a> {
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_data_field_start = transfer_frame_primary_header_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+
+        let buffer = self.buffer;
+
+        match TransferFrameDataFieldMut::new(&mut buffer[transfer_frame_data_field_start..transfer_frame_data_field_end]) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.4 Frame Error Control Field
+    pub fn into_frame_error_control_field_mut(self) -> Option<FrameErrorControlFieldMut<'a>> {
+        let frame_error_control_field_length = match self.frame_error_control_field_length {
+            Some(frame_error_control_field_length) => frame_error_control_field_length,
+            None => return None,
+        };
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_data_field_start = transfer_frame_primary_header_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+        let frame_error_control_field_start = transfer_frame_data_field_end;
+        let frame_error_control_field_end = frame_error_control_field_start + frame_error_control_field_length;
+
+        let buffer = self.buffer;
+
+        match FrameErrorControlFieldMut::new(&mut buffer[frame_error_control_field_start..frame_error_control_field_end]) {
+            Ok(frame_error_control_field) => Some(frame_error_control_field),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -269,5 +319,45 @@ mod test {
         assert!(matches!(TcTransferFrameMut::new(&mut [0u8; 4], false), Err(TcTransferFrameError::InvalidLength)));
         assert!(matches!(TcTransferFrameMut::new(&mut [0u8; 6], true), Err(TcTransferFrameError::InvalidLength)));
         assert!(matches!(TcTransferFrameMut::new(&mut [0u8; 1025], false), Err(TcTransferFrameError::InvalidLength)));
+    }
+
+    #[test]
+    fn into_subfields_outlive_tc_transfer_frame_mut() {
+        let mut buffer = [0u8; 8];
+
+        let mut transfer_frame_primary_header = match TcTransferFrameMut::new(&mut buffer, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.into_transfer_frame_primary_header_mut(),
+            Err(tc_transfer_frame_error) => panic!("invalid tc transfer frame: {:?}", tc_transfer_frame_error),
+        };
+
+        transfer_frame_primary_header.buffer_mut().copy_from_slice(&[0x00, 0x01, 0x04, 0x07, 0x03]);
+
+        let mut transfer_frame_data_field = match TcTransferFrameMut::new(&mut buffer, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.into_transfer_frame_data_field_mut(),
+            Err(tc_transfer_frame_error) => panic!("invalid tc transfer frame: {:?}", tc_transfer_frame_error),
+        };
+
+        transfer_frame_data_field.buffer_mut().copy_from_slice(&[0xAA]);
+
+        let frame_error_control_field = match TcTransferFrameMut::new(&mut buffer, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.into_frame_error_control_field_mut(),
+            Err(tc_transfer_frame_error) => panic!("invalid tc transfer frame: {:?}", tc_transfer_frame_error),
+        };
+
+        match frame_error_control_field {
+            Some(mut frame_error_control_field) => frame_error_control_field.set_frame_error_control_field(0x1234),
+            None => panic!("missing frame error control field"),
+        }
+
+        assert_eq!(buffer, [0x00, 0x01, 0x04, 0x07, 0x03, 0xAA, 0x12, 0x34]);
+
+        let mut buffer = [0u8; 6];
+
+        let frame_error_control_field = match TcTransferFrameMut::new(&mut buffer, false) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.into_frame_error_control_field_mut(),
+            Err(tc_transfer_frame_error) => panic!("invalid tc transfer frame: {:?}", tc_transfer_frame_error),
+        };
+
+        assert!(frame_error_control_field.is_none());
     }
 }

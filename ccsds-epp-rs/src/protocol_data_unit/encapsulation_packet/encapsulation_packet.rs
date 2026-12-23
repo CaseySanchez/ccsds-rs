@@ -95,6 +95,32 @@ impl<'a> EncapsulationPacket<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
+    pub fn into_packet_header(self) -> PacketHeader<'a> {
+        let packet_header_start = 0usize;
+        let packet_header_end = packet_header_start + self.packet_header_length;
+
+        match PacketHeader::new(&self.buffer[packet_header_start..packet_header_end]) {
+            Ok(packet_header) => packet_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
+    pub fn into_encapsulated_data_field(self) -> Option<EncapsulatedDataField<'a>> {
+        let encapsulated_data_field_start = self.packet_header_length;
+        let encapsulated_data_field_end = self.buffer.len();
+
+        if encapsulated_data_field_start == encapsulated_data_field_end {
+            return None;
+        }
+
+        match EncapsulatedDataField::new(&self.buffer[encapsulated_data_field_start..encapsulated_data_field_end]) {
+            Ok(encapsulated_data_field) => Some(encapsulated_data_field),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -164,5 +190,19 @@ mod test {
         assert_eq!(octets, &buffer);
         assert_eq!(packet_header.buffer(), &[0b1110_1001, 0x04]);
         assert_eq!(encapsulated_data_field.map(|encapsulated_data_field| encapsulated_data_field.buffer()), Some([0xDE, 0xAD].as_slice()));
+    }
+
+    #[test]
+    fn into_subfields_outlive_encapsulation_packet() {
+        let buffer = [0b1110_1001, 0x04, 0xDE, 0xAD];
+        let idle_buffer = [0b1110_0001, 0x02];
+
+        let packet_header = encapsulation_packet(&buffer).into_packet_header();
+        let encapsulated_data_field = encapsulation_packet(&buffer).into_encapsulated_data_field();
+        let absent_encapsulated_data_field = encapsulation_packet(&idle_buffer).into_encapsulated_data_field();
+
+        assert_eq!(packet_header.buffer(), &[0b1110_1001, 0x04]);
+        assert_eq!(encapsulated_data_field.map(|encapsulated_data_field| encapsulated_data_field.buffer()), Some([0xDE, 0xAD].as_slice()));
+        assert!(absent_encapsulated_data_field.is_none());
     }
 }

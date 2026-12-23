@@ -26,6 +26,11 @@ impl<'a> TransferFrameInsertZoneMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.3 Transfer Frame Insert Zone
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -63,6 +68,20 @@ mod test {
         transfer_frame_insert_zone.buffer_mut().fill(0xFF);
 
         assert_eq!(transfer_frame_insert_zone.buffer(), &[0xFF; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM]);
+        assert_eq!(buffer, [0xFF; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_transfer_frame_insert_zone_mut() {
+        let mut buffer = [0u8; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM];
+
+        let octets = match TransferFrameInsertZoneMut::new(&mut buffer) {
+            Ok(transfer_frame_insert_zone) => transfer_frame_insert_zone.into_buffer_mut(),
+            Err(transfer_frame_insert_zone_error) => panic!("invalid transfer frame insert zone: {:?}", transfer_frame_insert_zone_error),
+        };
+
+        octets.copy_from_slice(&[0xFF; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM]);
+
         assert_eq!(buffer, [0xFF; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM]);
     }
 }

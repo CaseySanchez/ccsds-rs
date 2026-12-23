@@ -264,6 +264,103 @@ impl<'a> AosTransferFrameMut<'a> {
 
         shift_register
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.2 Transfer Frame Primary Header
+    pub fn into_transfer_frame_primary_header_mut(self) -> TransferFramePrimaryHeaderMut<'a> {
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + self.transfer_frame_primary_header_length;
+
+        let buffer = self.buffer;
+
+        match TransferFramePrimaryHeaderMut::new(&mut buffer[transfer_frame_primary_header_start..transfer_frame_primary_header_end]) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.3 Transfer Frame Insert Zone
+    pub fn into_transfer_frame_insert_zone_mut(self) -> Option<TransferFrameInsertZoneMut<'a>> {
+        let transfer_frame_insert_zone_length = match self.transfer_frame_insert_zone_length {
+            Some(transfer_frame_insert_zone_length) => transfer_frame_insert_zone_length,
+            None => return None,
+        };
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + self.transfer_frame_primary_header_length;
+        let transfer_frame_insert_zone_start = transfer_frame_primary_header_end;
+        let transfer_frame_insert_zone_end = transfer_frame_insert_zone_start + transfer_frame_insert_zone_length;
+
+        let buffer = self.buffer;
+
+        match TransferFrameInsertZoneMut::new(&mut buffer[transfer_frame_insert_zone_start..transfer_frame_insert_zone_end]) {
+            Ok(transfer_frame_insert_zone) => Some(transfer_frame_insert_zone),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
+    pub fn into_transfer_frame_data_field_mut(self) -> TransferFrameDataFieldMut<'a> {
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + self.transfer_frame_primary_header_length;
+        let transfer_frame_insert_zone_start = transfer_frame_primary_header_end;
+        let transfer_frame_insert_zone_end = transfer_frame_insert_zone_start + self.transfer_frame_insert_zone_length.unwrap_or(0);
+        let transfer_frame_data_field_start = transfer_frame_insert_zone_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+
+        let buffer = self.buffer;
+
+        TransferFrameDataFieldMut::new(&mut buffer[transfer_frame_data_field_start..transfer_frame_data_field_end])
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.5 Operational Control Field
+    pub fn into_operational_control_field_mut(self) -> Option<OperationalControlFieldMut<'a>> {
+        let operational_control_field_length = match self.operational_control_field_length {
+            Some(operational_control_field_length) => operational_control_field_length,
+            None => return None,
+        };
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + self.transfer_frame_primary_header_length;
+        let transfer_frame_insert_zone_start = transfer_frame_primary_header_end;
+        let transfer_frame_insert_zone_end = transfer_frame_insert_zone_start + self.transfer_frame_insert_zone_length.unwrap_or(0);
+        let transfer_frame_data_field_start = transfer_frame_insert_zone_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+        let operational_control_field_start = transfer_frame_data_field_end;
+        let operational_control_field_end = operational_control_field_start + operational_control_field_length;
+
+        let buffer = self.buffer;
+
+        match OperationalControlFieldMut::new(&mut buffer[operational_control_field_start..operational_control_field_end]) {
+            Ok(operational_control_field) => Some(operational_control_field),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.6 Frame Error Control Field
+    pub fn into_frame_error_control_field_mut(self) -> Option<FrameErrorControlFieldMut<'a>> {
+        let frame_error_control_field_length = match self.frame_error_control_field_length {
+            Some(frame_error_control_field_length) => frame_error_control_field_length,
+            None => return None,
+        };
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + self.transfer_frame_primary_header_length;
+        let transfer_frame_insert_zone_start = transfer_frame_primary_header_end;
+        let transfer_frame_insert_zone_end = transfer_frame_insert_zone_start + self.transfer_frame_insert_zone_length.unwrap_or(0);
+        let transfer_frame_data_field_start = transfer_frame_insert_zone_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+        let operational_control_field_start = transfer_frame_data_field_end;
+        let operational_control_field_end = operational_control_field_start + self.operational_control_field_length.unwrap_or(0);
+        let frame_error_control_field_start = operational_control_field_end;
+        let frame_error_control_field_end = frame_error_control_field_start + frame_error_control_field_length;
+
+        let buffer = self.buffer;
+
+        match FrameErrorControlFieldMut::new(&mut buffer[frame_error_control_field_start..frame_error_control_field_end]) {
+            Ok(frame_error_control_field) => Some(frame_error_control_field),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -360,5 +457,80 @@ mod test {
             },
             Err(aos_transfer_frame_error) => panic!("{aos_transfer_frame_error:?}"),
         }
+    }
+
+    #[test]
+    fn into_subfields_outlive_aos_transfer_frame_mut() {
+        let mut buffer = [0u8; 17];
+
+        let mut transfer_frame_primary_header = match AosTransferFrameMut::new(&mut buffer, true, Some(1), true, true) {
+            Ok(aos_transfer_frame) => aos_transfer_frame.into_transfer_frame_primary_header_mut(),
+            Err(aos_transfer_frame_error) => panic!("invalid aos transfer frame: {:?}", aos_transfer_frame_error),
+        };
+
+        assert_eq!(transfer_frame_primary_header.set_transfer_frame_version_number(0b01), Ok(()));
+        assert_eq!(transfer_frame_primary_header.set_virtual_channel_identifier(1), Ok(()));
+
+        let transfer_frame_insert_zone = match AosTransferFrameMut::new(&mut buffer, true, Some(1), true, true) {
+            Ok(aos_transfer_frame) => aos_transfer_frame.into_transfer_frame_insert_zone_mut(),
+            Err(aos_transfer_frame_error) => panic!("invalid aos transfer frame: {:?}", aos_transfer_frame_error),
+        };
+
+        match transfer_frame_insert_zone {
+            Some(mut transfer_frame_insert_zone) => transfer_frame_insert_zone.buffer_mut().copy_from_slice(&[0xEE]),
+            None => panic!("missing transfer frame insert zone"),
+        }
+
+        let mut transfer_frame_data_field = match AosTransferFrameMut::new(&mut buffer, true, Some(1), true, true) {
+            Ok(aos_transfer_frame) => aos_transfer_frame.into_transfer_frame_data_field_mut(),
+            Err(aos_transfer_frame_error) => panic!("invalid aos transfer frame: {:?}", aos_transfer_frame_error),
+        };
+
+        transfer_frame_data_field.buffer_mut().copy_from_slice(&[0xAA, 0xBB]);
+
+        let operational_control_field = match AosTransferFrameMut::new(&mut buffer, true, Some(1), true, true) {
+            Ok(aos_transfer_frame) => aos_transfer_frame.into_operational_control_field_mut(),
+            Err(aos_transfer_frame_error) => panic!("invalid aos transfer frame: {:?}", aos_transfer_frame_error),
+        };
+
+        match operational_control_field {
+            Some(mut operational_control_field) => operational_control_field.set_type_flag(TypeFlag::Type2Report),
+            None => panic!("missing operational control field"),
+        }
+
+        let frame_error_control_field = match AosTransferFrameMut::new(&mut buffer, true, Some(1), true, true) {
+            Ok(aos_transfer_frame) => aos_transfer_frame.into_frame_error_control_field_mut(),
+            Err(aos_transfer_frame_error) => panic!("invalid aos transfer frame: {:?}", aos_transfer_frame_error),
+        };
+
+        match frame_error_control_field {
+            Some(mut frame_error_control_field) => frame_error_control_field.set_frame_error_control_field(0x1234),
+            None => panic!("missing frame error control field"),
+        }
+
+        assert_eq!(buffer, [0x40, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xEE, 0xAA, 0xBB, 0x80, 0x00, 0x00, 0x00, 0x12, 0x34]);
+
+        let mut buffer = [0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAA];
+
+        let transfer_frame_insert_zone = match AosTransferFrameMut::new(&mut buffer, false, None, false, false) {
+            Ok(aos_transfer_frame) => aos_transfer_frame.into_transfer_frame_insert_zone_mut(),
+            Err(aos_transfer_frame_error) => panic!("invalid aos transfer frame: {:?}", aos_transfer_frame_error),
+        };
+
+        assert!(transfer_frame_insert_zone.is_none());
+
+        let operational_control_field = match AosTransferFrameMut::new(&mut buffer, false, None, false, false) {
+            Ok(aos_transfer_frame) => aos_transfer_frame.into_operational_control_field_mut(),
+            Err(aos_transfer_frame_error) => panic!("invalid aos transfer frame: {:?}", aos_transfer_frame_error),
+        };
+
+        assert!(operational_control_field.is_none());
+
+        let frame_error_control_field = match AosTransferFrameMut::new(&mut buffer, false, None, false, false) {
+            Ok(aos_transfer_frame) => aos_transfer_frame.into_frame_error_control_field_mut(),
+            Err(aos_transfer_frame_error) => panic!("invalid aos transfer frame: {:?}", aos_transfer_frame_error),
+        };
+
+        assert!(frame_error_control_field.is_none());
     }
 }

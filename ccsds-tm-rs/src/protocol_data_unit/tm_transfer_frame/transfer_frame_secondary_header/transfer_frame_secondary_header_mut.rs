@@ -83,6 +83,29 @@ impl<'a> TransferFrameSecondaryHeaderMut<'a> {
 
         &mut self.buffer[transfer_frame_secondary_header_data_field_start..transfer_frame_secondary_header_data_field_end]
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.3.2 Transfer Frame Secondary Header Identification Field
+    pub fn into_transfer_frame_secondary_header_identification_field_mut(self) -> TransferFrameSecondaryHeaderIdentificationFieldMut<'a> {
+        let transfer_frame_secondary_header_identification_field_start = 0usize;
+        let transfer_frame_secondary_header_identification_field_end = transfer_frame_secondary_header_identification_field_start + TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH;
+
+        let buffer = self.buffer;
+
+        match TransferFrameSecondaryHeaderIdentificationFieldMut::new(&mut buffer[transfer_frame_secondary_header_identification_field_start..transfer_frame_secondary_header_identification_field_end]) {
+            Ok(transfer_frame_secondary_header_identification_field) => transfer_frame_secondary_header_identification_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.3.3 Transfer Frame Secondary Header Data Field
+    pub fn into_transfer_frame_secondary_header_data_field_mut(self) -> &'a mut [u8] {
+        let transfer_frame_secondary_header_data_field_start = TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH;
+        let buffer = self.buffer;
+
+        let transfer_frame_secondary_header_data_field_end = buffer.len();
+
+        &mut buffer[transfer_frame_secondary_header_data_field_start..transfer_frame_secondary_header_data_field_end]
+    }
 }
 
 #[cfg(test)]
@@ -130,5 +153,27 @@ mod test {
 
         assert_eq!(transfer_frame_secondary_header.buffer(), &[0xFF; TRANSFER_FRAME_SECONDARY_HEADER_MINIMUM_LENGTH]);
         assert_eq!(buffer, [0xFF; TRANSFER_FRAME_SECONDARY_HEADER_MINIMUM_LENGTH]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_transfer_frame_secondary_header_mut() {
+        let mut buffer = [0u8; 3];
+
+        let mut transfer_frame_secondary_header_identification_field = match TransferFrameSecondaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_secondary_header) => transfer_frame_secondary_header.into_transfer_frame_secondary_header_identification_field_mut(),
+            Err(transfer_frame_secondary_header_error) => panic!("invalid transfer frame secondary header: {:?}", transfer_frame_secondary_header_error),
+        };
+
+        assert_eq!(transfer_frame_secondary_header_identification_field.set_transfer_frame_secondary_header_length(2), Ok(()));
+        assert_eq!(buffer, [0b0000_0010, 0x00, 0x00]);
+
+        let transfer_frame_secondary_header_data_field = match TransferFrameSecondaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_secondary_header) => transfer_frame_secondary_header.into_transfer_frame_secondary_header_data_field_mut(),
+            Err(transfer_frame_secondary_header_error) => panic!("invalid transfer frame secondary header: {:?}", transfer_frame_secondary_header_error),
+        };
+
+        transfer_frame_secondary_header_data_field.copy_from_slice(&[0xAB, 0xCD]);
+
+        assert_eq!(buffer, [0b0000_0010, 0xAB, 0xCD]);
     }
 }

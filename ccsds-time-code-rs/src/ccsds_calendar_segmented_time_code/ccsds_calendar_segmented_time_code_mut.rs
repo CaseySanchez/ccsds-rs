@@ -119,6 +119,32 @@ impl<'a> CcsdsCalendarSegmentedTimeCodeMut<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 301.0-B-4 - 3.4.2 P-Field
+    pub fn into_time_code_preamble_field_mut(self) -> TimeCodePreambleFieldMut<'a> {
+        let time_code_preamble_field_start = 0usize;
+        let time_code_preamble_field_end = time_code_preamble_field_start + TIME_CODE_PREAMBLE_FIELD_LENGTH;
+
+        let buffer = self.buffer;
+
+        match TimeCodePreambleFieldMut::new(&mut buffer[time_code_preamble_field_start..time_code_preamble_field_end]) {
+            Ok(time_code_preamble_field) => time_code_preamble_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 301.0-B-4 - 3.4.1 T-Field
+    pub fn into_time_specification_field_mut(self) -> TimeSpecificationFieldMut<'a> {
+        let time_specification_field_start = TIME_CODE_PREAMBLE_FIELD_LENGTH;
+        let buffer = self.buffer;
+
+        let time_specification_field_end = buffer.len();
+
+        match TimeSpecificationFieldMut::new(&mut buffer[time_specification_field_start..time_specification_field_end], self.calendar_variation_flag, self.resolution) {
+            Ok(time_specification_field) => time_specification_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -169,5 +195,28 @@ mod test {
         assert!(ccsds_calendar_segmented_time_code.validate().is_err());
         assert_eq!(ccsds_calendar_segmented_time_code.time_code_preamble_field().buffer(), &[0b0000_0000]);
         assert_eq!(ccsds_calendar_segmented_time_code.time_specification_field().buffer(), &[0x20, 0x24, 0x00, 0x01, 0x00, 0x00, 0x00]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_ccsds_calendar_segmented_time_code_mut() {
+        let mut buffer = [0b0101_1000, 0x20, 0x24, 0x00, 0x01, 0x00, 0x00, 0x00];
+
+        let mut time_specification_field = match CcsdsCalendarSegmentedTimeCodeMut::new(&mut buffer) {
+            Ok(ccsds_calendar_segmented_time_code) => ccsds_calendar_segmented_time_code.into_time_specification_field_mut(),
+            Err(ccsds_calendar_segmented_time_code_error) => panic!("invalid time code: {:?}", ccsds_calendar_segmented_time_code_error),
+        };
+
+        time_specification_field.buffer_mut().copy_from_slice(&[0x19, 0x88, 0x01, 0x18, 0x17, 0x20, 0x43]);
+
+        assert_eq!(buffer, [0b0101_1000, 0x19, 0x88, 0x01, 0x18, 0x17, 0x20, 0x43]);
+
+        let mut time_code_preamble_field = match CcsdsCalendarSegmentedTimeCodeMut::new(&mut buffer) {
+            Ok(ccsds_calendar_segmented_time_code) => ccsds_calendar_segmented_time_code.into_time_code_preamble_field_mut(),
+            Err(ccsds_calendar_segmented_time_code_error) => panic!("invalid time code: {:?}", ccsds_calendar_segmented_time_code_error),
+        };
+
+        time_code_preamble_field.buffer_mut().copy_from_slice(&[0b0000_0000]);
+
+        assert_eq!(buffer, [0b0000_0000, 0x19, 0x88, 0x01, 0x18, 0x17, 0x20, 0x43]);
     }
 }

@@ -128,6 +128,36 @@ impl<'a> EncapsulationPacketMut<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
+    pub fn into_packet_header_mut(self) -> PacketHeaderMut<'a> {
+        let packet_header_start = 0usize;
+        let packet_header_end = packet_header_start + self.packet_header_length;
+
+        let buffer = self.buffer;
+
+        match PacketHeaderMut::new(&mut buffer[packet_header_start..packet_header_end]) {
+            Ok(packet_header) => packet_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
+    pub fn into_encapsulated_data_field_mut(self) -> Option<EncapsulatedDataFieldMut<'a>> {
+        let encapsulated_data_field_start = self.packet_header_length;
+        let buffer = self.buffer;
+
+        let encapsulated_data_field_end = buffer.len();
+
+        if encapsulated_data_field_start == encapsulated_data_field_end {
+            return None;
+        }
+
+        match EncapsulatedDataFieldMut::new(&mut buffer[encapsulated_data_field_start..encapsulated_data_field_end]) {
+            Ok(encapsulated_data_field) => Some(encapsulated_data_field),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -208,5 +238,26 @@ mod test {
 
         assert_eq!(encapsulation_packet.packet_header().buffer().len(), 2);
         assert_eq!(encapsulation_packet.validate(), Err(EncapsulationPacketError::PacketHeaderError(PacketHeaderError::InvalidLength)));
+    }
+
+    #[test]
+    fn into_subfields_outlive_encapsulation_packet_mut() {
+        let mut buffer = [0b1110_1001, 0x04, 0x00, 0x00];
+
+        let mut packet_header = encapsulation_packet(&mut buffer).into_packet_header_mut();
+
+        assert_eq!(packet_header.set_encapsulation_protocol_identifier(0b111), Ok(()));
+
+        match encapsulation_packet(&mut buffer).into_encapsulated_data_field_mut() {
+            Some(mut encapsulated_data_field) => encapsulated_data_field.buffer_mut().copy_from_slice(&[0xBE, 0xEF]),
+            None => panic!("missing encapsulated data field"),
+        }
+
+        assert_eq!(buffer, [0b1111_1101, 0x04, 0xBE, 0xEF]);
+
+        let mut idle_buffer = [0b1110_0001, 0x02];
+
+        assert!(encapsulation_packet(&mut idle_buffer).into_encapsulated_data_field_mut().is_none());
+        assert_eq!(idle_buffer, [0b1110_0001, 0x02]);
     }
 }

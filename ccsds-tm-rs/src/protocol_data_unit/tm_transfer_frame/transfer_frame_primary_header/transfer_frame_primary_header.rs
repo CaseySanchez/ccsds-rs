@@ -100,6 +100,28 @@ impl<'a> TransferFramePrimaryHeader<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
+    pub fn into_master_channel_identifier(self) -> MasterChannelIdentifier<'a> {
+        let master_channel_identifier_start = 0usize;
+        let master_channel_identifier_end = master_channel_identifier_start + MASTER_CHANNEL_IDENTIFIER_LENGTH;
+
+        match MasterChannelIdentifier::new(&self.buffer[master_channel_identifier_start..master_channel_identifier_end]) {
+            Ok(master_channel_identifier) => master_channel_identifier,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
+    pub fn into_transfer_frame_data_field_status(self) -> TransferFrameDataFieldStatus<'a> {
+        let transfer_frame_data_field_status_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH - TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
+        let transfer_frame_data_field_status_end = transfer_frame_data_field_status_start + TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
+
+        match TransferFrameDataFieldStatus::new(&self.buffer[transfer_frame_data_field_status_start..transfer_frame_data_field_status_end]) {
+            Ok(transfer_frame_data_field_status) => transfer_frame_data_field_status,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -162,5 +184,23 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_transfer_frame_primary_header() {
+        let buffer = [0x02, 0xAB, 0x12, 0x34, 0b0101_1000, 0x00];
+
+        let master_channel_identifier = match TransferFramePrimaryHeader::new(&buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_master_channel_identifier(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        let transfer_frame_data_field_status = match TransferFramePrimaryHeader::new(&buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_transfer_frame_data_field_status(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(master_channel_identifier.buffer(), &[0x02, 0xAB]);
+        assert_eq!(transfer_frame_data_field_status.buffer(), &[0b0101_1000, 0x00]);
     }
 }

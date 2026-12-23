@@ -30,6 +30,11 @@ impl<'a> BitstreamDataMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.0-B-5 - 3.2.3 Bitstream Data
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -53,5 +58,19 @@ mod test {
     #[test]
     fn rejects_invalid_number_of_bits() {
         assert!(matches!(BitstreamDataMut::new(&mut [0u8; 2], 17), Err(BitstreamDataError::InvalidNumberOfBits)));
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_bitstream_data_mut() {
+        let mut buffer = [0u8; 2];
+
+        let octets = match BitstreamDataMut::new(&mut buffer, 11) {
+            Ok(bitstream_data) => bitstream_data.into_buffer_mut(),
+            Err(bitstream_data_error) => panic!("invalid bitstream data: {:?}", bitstream_data_error),
+        };
+
+        octets.copy_from_slice(&[0xFF; 2]);
+
+        assert_eq!(buffer, [0xFF; 2]);
     }
 }

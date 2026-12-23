@@ -63,6 +63,28 @@ impl<'a> SpacePacket<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.3 Packet Primary Header
+    pub fn into_packet_primary_header(self) -> PacketPrimaryHeader<'a> {
+        let packet_primary_header_start = 0usize;
+        let packet_primary_header_end = packet_primary_header_start + PACKET_PRIMARY_HEADER_LENGTH;
+
+        match PacketPrimaryHeader::new(&self.buffer[packet_primary_header_start..packet_primary_header_end]) {
+            Ok(packet_primary_header) => packet_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.4 Packet Data Field
+    pub fn into_packet_data_field(self) -> PacketDataField<'a> {
+        let packet_data_field_start = PACKET_PRIMARY_HEADER_LENGTH;
+        let packet_data_field_end = self.buffer.len();
+
+        match PacketDataField::new(&self.buffer[packet_data_field_start..packet_data_field_end]) {
+            Ok(packet_data_field) => packet_data_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -151,5 +173,16 @@ mod test {
         };
 
         assert_eq!(octets, &[0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xDE, 0xAD]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_space_packet() {
+        let buffer = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xDE, 0xAD];
+
+        let packet_primary_header = space_packet(&buffer).into_packet_primary_header();
+        let packet_data_field = space_packet(&buffer).into_packet_data_field();
+
+        assert_eq!(packet_primary_header.buffer(), &[0x01, 0x23, 0xC0, 0x00, 0x00, 0x01]);
+        assert_eq!(packet_data_field.buffer(), &[0xDE, 0xAD]);
     }
 }

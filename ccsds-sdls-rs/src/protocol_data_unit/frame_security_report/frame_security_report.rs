@@ -109,6 +109,11 @@ impl<'a> FrameSecurityReport<'a> {
 
         sequence_number_value
     }
+
+    /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -167,5 +172,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_frame_security_report() {
+        let buffer = [0b1100_1101, 0x12, 0x34, 0x56];
+
+        let octets = match FrameSecurityReport::new(&buffer) {
+            Ok(frame_security_report) => frame_security_report.into_buffer(),
+            Err(frame_security_report_error) => panic!("invalid frame security report: {:?}", frame_security_report_error),
+        };
+
+        assert_eq!(octets, &[0b1100_1101, 0x12, 0x34, 0x56]);
     }
 }

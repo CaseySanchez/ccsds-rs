@@ -185,6 +185,11 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
     pub fn set_frame_sequence_number(&mut self, frame_sequence_number: u8) {
         self.buffer[4] = frame_sequence_number;
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -255,5 +260,19 @@ mod test {
 
         assert_eq!(transfer_frame_primary_header.buffer(), &[0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
         assert_eq!(buffer, [0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_transfer_frame_primary_header_mut() {
+        let mut buffer = [0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let octets = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_buffer_mut(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        octets.copy_from_slice(&[0b0011_0010, 0b1010_1010, 0b1010_1001, 0b0101_0101, 0x7E]);
+
+        assert_eq!(buffer, [0b0011_0010, 0b1010_1010, 0b1010_1001, 0b0101_0101, 0x7E]);
     }
 }

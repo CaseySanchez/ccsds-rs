@@ -69,6 +69,39 @@ impl<'a> PacketSecondaryHeader<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.2 Time Code Field
+    pub fn into_time_code_field(self) -> Option<TimeCodeField<'a>> {
+        if self.time_code_field_length == 0 {
+            return None;
+        }
+
+        let time_code_field_start = 0usize;
+        let time_code_field_end = time_code_field_start + self.time_code_field_length;
+
+        match TimeCodeField::new(&self.buffer[time_code_field_start..time_code_field_end]) {
+            Ok(time_code_field) => Some(time_code_field),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.3 Ancillary Data Field
+    pub fn into_ancillary_data_field(self) -> Option<AncillaryDataField<'a>> {
+        if self.ancillary_data_field_length == 0 {
+            return None;
+        }
+
+        let time_code_field_start = 0usize;
+        let time_code_field_end = time_code_field_start + self.time_code_field_length;
+
+        let ancillary_data_field_start = time_code_field_end;
+        let ancillary_data_field_end = ancillary_data_field_start + self.ancillary_data_field_length;
+
+        match AncillaryDataField::new(&self.buffer[ancillary_data_field_start..ancillary_data_field_end]) {
+            Ok(ancillary_data_field) => Some(ancillary_data_field),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -152,5 +185,40 @@ mod test {
         };
 
         assert_eq!(octets, &[0x11, 0x22, 0x33]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_packet_secondary_header() {
+        let buffer = [0x11, 0x22, 0x33];
+
+        let time_code_field = match PacketSecondaryHeader::new(&buffer, 2, 1) {
+            Ok(packet_secondary_header) => packet_secondary_header.into_time_code_field(),
+            Err(packet_secondary_header_error) => panic!("invalid packet secondary header: {:?}", packet_secondary_header_error),
+        };
+
+        let ancillary_data_field = match PacketSecondaryHeader::new(&buffer, 2, 1) {
+            Ok(packet_secondary_header) => packet_secondary_header.into_ancillary_data_field(),
+            Err(packet_secondary_header_error) => panic!("invalid packet secondary header: {:?}", packet_secondary_header_error),
+        };
+
+        match time_code_field {
+            Some(time_code_field) => assert_eq!(time_code_field.buffer(), &[0x11, 0x22]),
+            None => panic!("missing time code field"),
+        }
+
+        match ancillary_data_field {
+            Some(ancillary_data_field) => assert_eq!(ancillary_data_field.buffer(), &[0x33]),
+            None => panic!("missing ancillary data field"),
+        }
+
+        match PacketSecondaryHeader::new(&buffer, 0, 3) {
+            Ok(packet_secondary_header) => assert!(packet_secondary_header.into_time_code_field().is_none()),
+            Err(packet_secondary_header_error) => panic!("invalid packet secondary header: {:?}", packet_secondary_header_error),
+        }
+
+        match PacketSecondaryHeader::new(&buffer, 3, 0) {
+            Ok(packet_secondary_header) => assert!(packet_secondary_header.into_ancillary_data_field().is_none()),
+            Err(packet_secondary_header_error) => panic!("invalid packet secondary header: {:?}", packet_secondary_header_error),
+        }
     }
 }

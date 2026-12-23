@@ -124,6 +124,11 @@ impl<'a> TransferFramePrimaryHeader<'a> {
     pub fn frame_sequence_number(&self) -> u8 {
         self.buffer[4]
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -187,6 +192,18 @@ mod test {
 
         let octets = match TransferFramePrimaryHeader::new(&buffer) {
             Ok(transfer_frame_primary_header) => transfer_frame_primary_header.buffer(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_transfer_frame_primary_header() {
+        let buffer = [0b0011_0010, 0b1010_1010, 0b1010_1001, 0b0101_0101, 0x7E];
+
+        let octets = match TransferFramePrimaryHeader::new(&buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_buffer(),
             Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
         };
 

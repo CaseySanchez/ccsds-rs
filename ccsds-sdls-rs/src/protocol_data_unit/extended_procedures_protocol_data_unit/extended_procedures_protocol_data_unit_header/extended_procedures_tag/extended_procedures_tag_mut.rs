@@ -103,6 +103,11 @@ impl<'a> ExtendedProceduresTagMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 355.1-B-1 - 5.3.2.2.1.2 Extended Procedures Tag
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -155,5 +160,19 @@ mod test {
 
         assert_eq!(extended_procedures_tag.buffer(), &[0xFF; EXTENDED_PROCEDURES_TAG_LENGTH]);
         assert_eq!(buffer, [0xFF; EXTENDED_PROCEDURES_TAG_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_extended_procedures_tag_mut() {
+        let mut buffer = [0u8; EXTENDED_PROCEDURES_TAG_LENGTH];
+
+        let octets = match ExtendedProceduresTagMut::new(&mut buffer) {
+            Ok(extended_procedures_tag) => extended_procedures_tag.into_buffer_mut(),
+            Err(extended_procedures_tag_error) => panic!("invalid extended procedures tag: {:?}", extended_procedures_tag_error),
+        };
+
+        octets.copy_from_slice(&[0b1110_1011]);
+
+        assert_eq!(buffer, [0b1110_1011]);
     }
 }

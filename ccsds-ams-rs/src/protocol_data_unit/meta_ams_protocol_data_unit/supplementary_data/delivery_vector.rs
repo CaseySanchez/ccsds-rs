@@ -138,6 +138,16 @@ impl<'a> DeliveryVector<'a> {
 
         Ok(length)
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.7 Delivery Vector
+    pub fn into_delivery_point_names(self) -> impl Iterator<Item = &'a [u8]> {
+        let delivery_point_names = match self.buffer.get(1..self.buffer.len().saturating_sub(1)) {
+            Some(delivery_point_names) if self.number_of_delivery_point_names() > 0 => delivery_point_names,
+            _ => &[],
+        };
+
+        delivery_point_names.split(|octet| *octet == DELIVERY_POINT_NAME_DELIMITER).take(usize::from(self.number_of_delivery_point_names()))
+    }
 }
 
 #[cfg(test)]
@@ -190,5 +200,19 @@ mod test {
         let buffer = [0x10u8];
 
         assert_eq!(DeliveryVector::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_delivery_vector() {
+        let buffer = *b"\x32udp=a:1,tcp=b:2\0";
+        let mut delivery_point_names = DeliveryVector::new(&buffer).unwrap().into_delivery_point_names();
+
+        assert_eq!(delivery_point_names.next(), Some(&b"udp=a:1"[..]));
+        assert_eq!(delivery_point_names.next(), Some(&b"tcp=b:2"[..]));
+        assert_eq!(delivery_point_names.next(), None);
+
+        let empty_buffer = [0x10u8];
+
+        assert_eq!(DeliveryVector::new(&empty_buffer).unwrap().into_delivery_point_names().count(), 0);
     }
 }

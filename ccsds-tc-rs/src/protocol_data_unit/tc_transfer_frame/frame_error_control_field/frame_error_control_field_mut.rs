@@ -68,6 +68,11 @@ impl<'a> FrameErrorControlFieldMut<'a> {
 
         shift_register
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.4 Frame Error Control Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -123,5 +128,19 @@ mod test {
 
         assert_eq!(frame_error_control_field.buffer(), &[0xFF; FRAME_ERROR_CONTROL_FIELD_LENGTH]);
         assert_eq!(buffer, [0xFF; FRAME_ERROR_CONTROL_FIELD_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_frame_error_control_field_mut() {
+        let mut buffer = [0u8; FRAME_ERROR_CONTROL_FIELD_LENGTH];
+
+        let octets = match FrameErrorControlFieldMut::new(&mut buffer) {
+            Ok(frame_error_control_field) => frame_error_control_field.into_buffer_mut(),
+            Err(frame_error_control_field_error) => panic!("invalid frame error control field: {:?}", frame_error_control_field_error),
+        };
+
+        octets.copy_from_slice(&[0x29, 0xB1]);
+
+        assert_eq!(buffer, [0x29, 0xB1]);
     }
 }

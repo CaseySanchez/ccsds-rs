@@ -82,6 +82,28 @@ impl<'a> PacketPrimaryHeader<'a> {
 
         packet_data_length
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
+    pub fn into_packet_identification(self) -> PacketIdentification<'a> {
+        let packet_identification_start = 0usize;
+        let packet_identification_end = packet_identification_start + PACKET_IDENTIFICATION_LENGTH;
+
+        match PacketIdentification::new(&self.buffer[packet_identification_start..packet_identification_end]) {
+            Ok(packet_identification) => packet_identification,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
+    pub fn into_packet_sequence_control(self) -> PacketSequenceControl<'a> {
+        let packet_sequence_control_start = PACKET_IDENTIFICATION_LENGTH;
+        let packet_sequence_control_end = packet_sequence_control_start + PACKET_SEQUENCE_CONTROL_LENGTH;
+
+        match PacketSequenceControl::new(&self.buffer[packet_sequence_control_start..packet_sequence_control_end]) {
+            Ok(packet_sequence_control) => packet_sequence_control,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -169,5 +191,16 @@ mod test {
         };
 
         assert_eq!(octets, &[0x15, 0xA5, 0x6A, 0x5C, 0x12, 0x34]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_packet_primary_header() {
+        let buffer = [0x15, 0xA5, 0x6A, 0x5C, 0x12, 0x34];
+
+        let packet_identification = packet_primary_header(&buffer).into_packet_identification();
+        let packet_sequence_control = packet_primary_header(&buffer).into_packet_sequence_control();
+
+        assert_eq!(packet_identification.buffer(), &[0x15, 0xA5]);
+        assert_eq!(packet_sequence_control.buffer(), &[0x6A, 0x5C]);
     }
 }

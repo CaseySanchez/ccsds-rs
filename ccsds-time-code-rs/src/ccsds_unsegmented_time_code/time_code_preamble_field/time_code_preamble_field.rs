@@ -168,6 +168,11 @@ impl<'a> TimeCodePreambleField<'a> {
 
         fractional_time_unit_length
     }
+
+    /// CCSDS 301.0-B-4 - 3.2.2 P-Field Description
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -229,6 +234,18 @@ mod test {
 
         let octets = match TimeCodePreambleField::new(&buffer) {
             Ok(time_code_preamble_field) => time_code_preamble_field.buffer(),
+            Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_time_code_preamble_field() {
+        let buffer = [0xFFu8; TIME_CODE_PREAMBLE_FIELD_LENGTH_MINIMUM];
+
+        let octets = match TimeCodePreambleField::new(&buffer) {
+            Ok(time_code_preamble_field) => time_code_preamble_field.into_buffer(),
             Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
         };
 

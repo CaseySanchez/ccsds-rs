@@ -26,6 +26,11 @@ impl<'a> OperationalControlFieldServiceDataUnitMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.1-B-3 - 3.2.6 Operational Control Field Service Data Unit
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -59,6 +64,20 @@ mod test {
         operational_control_field_service_data_unit.buffer_mut().fill(0xFF);
 
         assert_eq!(operational_control_field_service_data_unit.buffer(), &[0xFF; OPERATIONAL_CONTROL_FIELD_SERVICE_DATA_UNIT_LENGTH]);
+        assert_eq!(buffer, [0xFF; OPERATIONAL_CONTROL_FIELD_SERVICE_DATA_UNIT_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_operational_control_field_service_data_unit_mut() {
+        let mut buffer = [0u8; OPERATIONAL_CONTROL_FIELD_SERVICE_DATA_UNIT_LENGTH];
+
+        let octets = match OperationalControlFieldServiceDataUnitMut::new(&mut buffer) {
+            Ok(operational_control_field_service_data_unit) => operational_control_field_service_data_unit.into_buffer_mut(),
+            Err(operational_control_field_service_data_unit_error) => panic!("invalid operational control field service data unit: {:?}", operational_control_field_service_data_unit_error),
+        };
+
+        octets.fill(0xFF);
+
         assert_eq!(buffer, [0xFF; OPERATIONAL_CONTROL_FIELD_SERVICE_DATA_UNIT_LENGTH]);
     }
 }

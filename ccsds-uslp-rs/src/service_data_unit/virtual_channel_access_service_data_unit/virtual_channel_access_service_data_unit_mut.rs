@@ -18,6 +18,11 @@ impl<'a> VirtualChannelAccessServiceDataUnitMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.1-B-3 - 3.2.4 Virtual Channel Access Service Data Unit
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -45,6 +50,17 @@ mod test {
         virtual_channel_access_service_data_unit.buffer_mut().fill(0xFF);
 
         assert_eq!(virtual_channel_access_service_data_unit.buffer(), &[0xFF; 2]);
+        assert_eq!(buffer, [0xFF; 2]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_virtual_channel_access_service_data_unit_mut() {
+        let mut buffer = [0u8; 2];
+
+        let octets = VirtualChannelAccessServiceDataUnitMut::new(&mut buffer).into_buffer_mut();
+
+        octets.fill(0xFF);
+
         assert_eq!(buffer, [0xFF; 2]);
     }
 }

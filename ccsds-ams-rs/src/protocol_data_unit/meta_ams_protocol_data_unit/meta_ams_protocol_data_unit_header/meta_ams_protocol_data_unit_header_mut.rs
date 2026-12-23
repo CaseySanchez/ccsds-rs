@@ -239,6 +239,19 @@ impl<'a> MetaAmsProtocolDataUnitHeaderMut<'a> {
         self.buffer[10] = (reference >> 8) as u8;
         self.buffer[11] = reference as u8;
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn into_time_tag_mut(self) -> Result<CcsdsUnsegmentedTimeCodeMut<'a>, MetaAmsProtocolDataUnitHeaderError> {
+        let time_tag_start = TIME_TAG_START;
+        let buffer = self.buffer;
+
+        let time_tag_end = buffer.len();
+
+        match CcsdsUnsegmentedTimeCodeMut::new(&mut buffer[time_tag_start..time_tag_end]) {
+            Ok(time_tag) => Ok(time_tag),
+            Err(ccsds_unsegmented_time_code_error) => Err(MetaAmsProtocolDataUnitHeaderError::CcsdsUnsegmentedTimeCodeError(ccsds_unsegmented_time_code_error)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -312,5 +325,15 @@ mod test {
         meta_ams_protocol_data_unit_header_mut.buffer_mut()[0] = 0xFF;
 
         assert_eq!(meta_ams_protocol_data_unit_header_mut.buffer()[0], 0xFF);
+    }
+
+    #[test]
+    fn into_subfields_outlive_meta_ams_protocol_data_unit_header_mut() {
+        let mut buffer = HEADER;
+        let mut time_tag = MetaAmsProtocolDataUnitHeaderMut::new(&mut buffer).unwrap().into_time_tag_mut().unwrap();
+
+        time_tag.time_specification_field_mut().set_basic_time_unit(7).unwrap();
+
+        assert_eq!(buffer, [0b0000_0001, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0b0001_0000, 7]);
     }
 }

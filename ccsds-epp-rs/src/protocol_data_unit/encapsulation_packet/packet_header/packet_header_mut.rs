@@ -287,6 +287,11 @@ impl<'a> PacketHeaderMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -373,5 +378,19 @@ mod test {
 
         assert_eq!(packet_header.buffer(), &[0xFF; 2]);
         assert_eq!(buffer, [0xFF; 2]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_packet_header_mut() {
+        let mut buffer = [0u8; 2];
+
+        let octets = match PacketHeaderMut::new(&mut buffer) {
+            Ok(packet_header) => packet_header.into_buffer_mut(),
+            Err(packet_header_error) => panic!("invalid packet header: {:?}", packet_header_error),
+        };
+
+        octets.copy_from_slice(&[0b1110_1001, 0x04]);
+
+        assert_eq!(buffer, [0b1110_1001, 0x04]);
     }
 }

@@ -86,6 +86,28 @@ impl<'a> ReconnectStructure<'a> {
             Err(_) => self.buffer.len(),
         }
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.19 Reconnect Structure
+    pub fn into_module_status_structure(self) -> ModuleStatusStructure<'a> {
+        let module_status_structure_end = self.module_status_structure_end();
+        let module_status_structure_start = 0;
+
+        match ModuleStatusStructure::new(&self.buffer[module_status_structure_start..module_status_structure_end]) {
+            Ok(module_status_structure) => module_status_structure,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.19 Reconnect Structure
+    pub fn into_module_list(self) -> ModuleList<'a> {
+        let module_list_start = self.module_status_structure_end();
+        let module_list_end = self.buffer.len();
+
+        match ModuleList::new(&self.buffer[module_list_start..module_list_end]) {
+            Ok(module_list) => module_list,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -120,5 +142,15 @@ mod test {
         let buffer = *b"\x00\x01\x02\x03m\0\x00\x00\x00\x00\x00\x00";
 
         assert_eq!(ReconnectStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_reconnect_structure() {
+        let buffer = *b"\x00\x01\x02\x03m\0\x00\x00\x00\x00\x00\x02\x02\x03";
+        let module_status_structure = ReconnectStructure::new(&buffer).unwrap().into_module_status_structure();
+        let module_list = ReconnectStructure::new(&buffer).unwrap().into_module_list();
+
+        assert_eq!(module_status_structure.buffer(), MODULE_STATUS_STRUCTURE);
+        assert_eq!(module_list.buffer(), &[2, 2, 3][..]);
     }
 }

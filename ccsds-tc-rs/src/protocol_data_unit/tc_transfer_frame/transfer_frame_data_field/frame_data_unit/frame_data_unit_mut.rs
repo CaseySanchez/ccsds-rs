@@ -77,6 +77,34 @@ impl<'a> FrameDataUnitMut<'a> {
 
         &mut self.buffer[user_data_start..user_data_end]
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
+    pub fn into_segment_header_mut(self) -> Option<SegmentHeaderMut<'a>> {
+        if !self.presence_of_segment_header {
+            return None;
+        }
+
+        let segment_header_start = 0usize;
+        let segment_header_end = segment_header_start + SEGMENT_HEADER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match SegmentHeaderMut::new(&mut buffer[segment_header_start..segment_header_end]) {
+            Ok(segment_header) => Some(segment_header),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2 Frame Data Unit
+    pub fn into_user_data_mut(self) -> &'a mut [u8] {
+        let segment_header_length = if self.presence_of_segment_header { SEGMENT_HEADER_LENGTH } else { 0 };
+        let user_data_start = segment_header_length;
+        let buffer = self.buffer;
+
+        let user_data_end = buffer.len();
+
+        &mut buffer[user_data_start..user_data_end]
+    }
 }
 
 #[cfg(test)]
@@ -155,5 +183,38 @@ mod test {
             },
             Err(frame_data_unit_error) => panic!("{frame_data_unit_error:?}"),
         }
+    }
+
+    #[test]
+    fn into_subfields_outlive_frame_data_unit_mut() {
+        let mut buffer = [0u8; 3];
+
+        let segment_header = match FrameDataUnitMut::new(&mut buffer, true) {
+            Ok(frame_data_unit) => frame_data_unit.into_segment_header_mut(),
+            Err(frame_data_unit_error) => panic!("invalid frame data unit: {:?}", frame_data_unit_error),
+        };
+
+        match segment_header {
+            Some(mut segment_header) => segment_header.buffer_mut().copy_from_slice(&[0b0100_0101]),
+            None => panic!("missing segment header"),
+        }
+
+        let user_data = match FrameDataUnitMut::new(&mut buffer, true) {
+            Ok(frame_data_unit) => frame_data_unit.into_user_data_mut(),
+            Err(frame_data_unit_error) => panic!("invalid frame data unit: {:?}", frame_data_unit_error),
+        };
+
+        user_data.copy_from_slice(&[0xAB, 0xCD]);
+
+        assert_eq!(buffer, [0b0100_0101, 0xAB, 0xCD]);
+
+        let mut buffer = [0u8; 2];
+
+        let segment_header = match FrameDataUnitMut::new(&mut buffer, false) {
+            Ok(frame_data_unit) => frame_data_unit.into_segment_header_mut(),
+            Err(frame_data_unit_error) => panic!("invalid frame data unit: {:?}", frame_data_unit_error),
+        };
+
+        assert!(segment_header.is_none());
     }
 }

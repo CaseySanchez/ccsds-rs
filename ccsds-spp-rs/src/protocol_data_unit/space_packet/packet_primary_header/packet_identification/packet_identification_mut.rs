@@ -104,6 +104,11 @@ impl<'a> PacketIdentificationMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -193,5 +198,16 @@ mod test {
     fn rejects_invalid_length() {
         assert_eq!(PacketIdentificationMut::new(&mut [0u8; 1]).err(), Some(PacketIdentificationError::InvalidLength));
         assert_eq!(PacketIdentificationMut::new(&mut [0u8; 3]).err(), Some(PacketIdentificationError::InvalidLength));
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_packet_identification_mut() {
+        let mut buffer = [0x01, 0x23];
+
+        let octets = packet_identification_mut(&mut buffer).into_buffer_mut();
+
+        octets.copy_from_slice(&[0x18, 0x45]);
+
+        assert_eq!(buffer, [0x18, 0x45]);
     }
 }

@@ -51,6 +51,11 @@ impl<'a> OperationalControlField<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 732.1-B-3 - 4.1.5 Operational Control Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -88,6 +93,18 @@ mod test {
 
         let octets = match OperationalControlField::new(&buffer) {
             Ok(operational_control_field) => operational_control_field.buffer(),
+            Err(operational_control_field_error) => panic!("invalid operational control field: {:?}", operational_control_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_operational_control_field() {
+        let buffer = [0xFFu8; OPERATIONAL_CONTROL_FIELD_LENGTH];
+
+        let octets = match OperationalControlField::new(&buffer) {
+            Ok(operational_control_field) => operational_control_field.into_buffer(),
             Err(operational_control_field_error) => panic!("invalid operational control field: {:?}", operational_control_field_error),
         };
 

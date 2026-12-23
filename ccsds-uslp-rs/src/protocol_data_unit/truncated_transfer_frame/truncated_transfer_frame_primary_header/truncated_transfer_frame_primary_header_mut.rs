@@ -170,6 +170,11 @@ impl<'a> TruncatedTransferFramePrimaryHeaderMut<'a> {
     pub fn set_end_of_frame_primary_header_flag(&mut self, end_of_frame_primary_header_flag: EndOfFramePrimaryHeaderFlag) {
         self.buffer[3] = (self.buffer[3] & 0b1111_1110) | u8::from(end_of_frame_primary_header_flag);
     }
+
+    /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -235,6 +240,20 @@ mod test {
         truncated_transfer_frame_primary_header.buffer_mut().fill(0xFF);
 
         assert_eq!(truncated_transfer_frame_primary_header.buffer(), &[0xFF; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_truncated_transfer_frame_primary_header_mut() {
+        let mut buffer = [0u8; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let octets = match TruncatedTransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header.into_buffer_mut(),
+            Err(truncated_transfer_frame_primary_header_error) => panic!("invalid truncated transfer frame primary header: {:?}", truncated_transfer_frame_primary_header_error),
+        };
+
+        octets.fill(0xFF);
+
         assert_eq!(buffer, [0xFF; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
     }
 }

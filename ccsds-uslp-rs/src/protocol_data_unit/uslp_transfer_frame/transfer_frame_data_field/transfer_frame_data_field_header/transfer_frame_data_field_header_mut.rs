@@ -101,6 +101,11 @@ impl<'a> TransferFrameDataFieldHeaderMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 732.1-B-3 - 4.1.4.2 Transfer Frame Data Field Header
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -156,6 +161,20 @@ mod test {
         transfer_frame_data_field_header.buffer_mut().fill(0xFF);
 
         assert_eq!(transfer_frame_data_field_header.buffer(), &[0xFF; TRANSFER_FRAME_DATA_FIELD_HEADER_LENGTH_MINIMUM]);
+        assert_eq!(buffer, [0xFF; TRANSFER_FRAME_DATA_FIELD_HEADER_LENGTH_MINIMUM]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_transfer_frame_data_field_header_mut() {
+        let mut buffer = [0u8; TRANSFER_FRAME_DATA_FIELD_HEADER_LENGTH_MINIMUM];
+
+        let octets = match TransferFrameDataFieldHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_data_field_header) => transfer_frame_data_field_header.into_buffer_mut(),
+            Err(transfer_frame_data_field_header_error) => panic!("invalid transfer frame data field header: {:?}", transfer_frame_data_field_header_error),
+        };
+
+        octets.fill(0xFF);
+
         assert_eq!(buffer, [0xFF; TRANSFER_FRAME_DATA_FIELD_HEADER_LENGTH_MINIMUM]);
     }
 }

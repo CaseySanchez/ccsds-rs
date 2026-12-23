@@ -131,6 +131,32 @@ impl<'a> PacketPrimaryHeaderMut<'a> {
         self.buffer[4] = (packet_data_length >> 8) as u8;
         self.buffer[5] = packet_data_length as u8;
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.3 Packet Identification Field
+    pub fn into_packet_identification_mut(self) -> PacketIdentificationMut<'a> {
+        let packet_identification_start = 0usize;
+        let packet_identification_end = packet_identification_start + PACKET_IDENTIFICATION_LENGTH;
+
+        let buffer = self.buffer;
+
+        match PacketIdentificationMut::new(&mut buffer[packet_identification_start..packet_identification_end]) {
+            Ok(packet_identification) => packet_identification,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
+    pub fn into_packet_sequence_control_mut(self) -> PacketSequenceControlMut<'a> {
+        let packet_sequence_control_start = PACKET_IDENTIFICATION_LENGTH;
+        let packet_sequence_control_end = packet_sequence_control_start + PACKET_SEQUENCE_CONTROL_LENGTH;
+
+        let buffer = self.buffer;
+
+        match PacketSequenceControlMut::new(&mut buffer[packet_sequence_control_start..packet_sequence_control_end]) {
+            Ok(packet_sequence_control) => packet_sequence_control,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -253,5 +279,20 @@ mod test {
         assert_eq!(packet_primary_header.packet_sequence_control().sequence_flags(), SequenceFlags::First);
         assert_eq!(packet_primary_header.packet_sequence_control().packet_sequence_count_or_packet_name(), 0x2A5C);
         assert_eq!(packet_primary_header.packet_data_length(), 0x1234);
+    }
+
+    #[test]
+    fn into_subfields_outlive_packet_primary_header_mut() {
+        let mut buffer = [0x00; 6];
+
+        let mut packet_identification = packet_primary_header_mut(&mut buffer).into_packet_identification_mut();
+
+        assert!(packet_identification.set_application_process_identifier(0x5A5).is_ok());
+        assert_eq!(buffer, [0x05, 0xA5, 0x00, 0x00, 0x00, 0x00]);
+
+        let mut packet_sequence_control = packet_primary_header_mut(&mut buffer).into_packet_sequence_control_mut();
+
+        assert!(packet_sequence_control.set_packet_sequence_count_or_packet_name(0x2A5C).is_ok());
+        assert_eq!(buffer, [0x05, 0xA5, 0x2A, 0x5C, 0x00, 0x00]);
     }
 }

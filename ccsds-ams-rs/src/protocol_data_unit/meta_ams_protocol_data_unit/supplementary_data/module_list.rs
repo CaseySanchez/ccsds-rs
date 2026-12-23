@@ -74,6 +74,14 @@ impl<'a> ModuleList<'a> {
 
         Ok(module_numbers_end)
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.4 Module List
+    pub fn into_module_numbers(self) -> &'a [u8] {
+        let module_numbers_start = NUMBER_OF_MODULES_LENGTH;
+        let module_numbers_end = self.buffer.len();
+
+        &self.buffer[module_numbers_start..module_numbers_end]
+    }
 }
 
 #[cfg(test)]
@@ -105,5 +113,13 @@ mod test {
         let buffer = [0u8];
 
         assert_eq!(ModuleList::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_module_list() {
+        let buffer = [3, 3, 5, 7];
+        let module_numbers = ModuleList::new(&buffer).unwrap().into_module_numbers();
+
+        assert_eq!(module_numbers, &[3, 5, 7]);
     }
 }

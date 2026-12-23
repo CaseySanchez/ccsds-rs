@@ -82,6 +82,11 @@ impl<'a> BitstreamProtocolDataUnitHeaderMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +144,20 @@ mod test {
         bitstream_protocol_data_unit_header.buffer_mut().fill(0xFF);
 
         assert_eq!(bitstream_protocol_data_unit_header.buffer(), &[0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+        assert_eq!(buffer, [0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_bitstream_protocol_data_unit_header_mut() {
+        let mut buffer = [0u8; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let octets = match BitstreamProtocolDataUnitHeaderMut::new(&mut buffer) {
+            Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header.into_buffer_mut(),
+            Err(bitstream_protocol_data_unit_header_error) => panic!("invalid bitstream protocol data unit header: {:?}", bitstream_protocol_data_unit_header_error),
+        };
+
+        octets.copy_from_slice(&[0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+
         assert_eq!(buffer, [0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
     }
 }

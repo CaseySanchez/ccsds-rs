@@ -126,6 +126,11 @@ impl<'a> TimeSpecificationField<'a> {
 
         Some(submillisecond_of_millisecond)
     }
+
+    /// CCSDS 301.0-B-4 - 3.3.1 T-Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -183,6 +188,18 @@ mod test {
 
         let octets = match TimeSpecificationField::new(&buffer, LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::Absent) {
             Ok(time_specification_field) => time_specification_field.buffer(),
+            Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_time_specification_field() {
+        let buffer = [0xFFu8; 6];
+
+        let octets = match TimeSpecificationField::new(&buffer, LengthOfDaySegment::SixteenBit, LengthOfSubmillisecondSegment::Absent) {
+            Ok(time_specification_field) => time_specification_field.into_buffer(),
             Err(time_specification_field_error) => panic!("invalid time specification field: {:?}", time_specification_field_error),
         };
 

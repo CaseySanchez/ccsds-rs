@@ -113,6 +113,50 @@ impl<'a> TcTransferFrame<'a> {
 
         shift_register
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.2 Transfer Frame Primary Header
+    pub fn into_transfer_frame_primary_header(self) -> TransferFramePrimaryHeader<'a> {
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+
+        match TransferFramePrimaryHeader::new(&self.buffer[transfer_frame_primary_header_start..transfer_frame_primary_header_end]) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.3 Transfer Frame Data Field
+    pub fn into_transfer_frame_data_field(self) -> TransferFrameDataField<'a> {
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_data_field_start = transfer_frame_primary_header_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+
+        match TransferFrameDataField::new(&self.buffer[transfer_frame_data_field_start..transfer_frame_data_field_end]) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.1.4 Frame Error Control Field
+    pub fn into_frame_error_control_field(self) -> Option<FrameErrorControlField<'a>> {
+        let frame_error_control_field_length = match self.frame_error_control_field_length {
+            Some(frame_error_control_field_length) => frame_error_control_field_length,
+            None => return None,
+        };
+
+        let transfer_frame_primary_header_start = 0usize;
+        let transfer_frame_primary_header_end = transfer_frame_primary_header_start + TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_data_field_start = transfer_frame_primary_header_end;
+        let transfer_frame_data_field_end = transfer_frame_data_field_start + self.transfer_frame_data_field_length;
+        let frame_error_control_field_start = transfer_frame_data_field_end;
+        let frame_error_control_field_end = frame_error_control_field_start + frame_error_control_field_length;
+
+        match FrameErrorControlField::new(&self.buffer[frame_error_control_field_start..frame_error_control_field_end]) {
+            Ok(frame_error_control_field) => Some(frame_error_control_field),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -214,5 +258,43 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_tc_transfer_frame() {
+        let buffer = [0x00, 0x01, 0x04, 0x07, 0x03, 0xAA, 0x12, 0x34];
+
+        let transfer_frame_primary_header = match TcTransferFrame::new(&buffer, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.into_transfer_frame_primary_header(),
+            Err(tc_transfer_frame_error) => panic!("invalid tc transfer frame: {:?}", tc_transfer_frame_error),
+        };
+
+        assert_eq!(transfer_frame_primary_header.buffer(), &[0x00, 0x01, 0x04, 0x07, 0x03]);
+
+        let transfer_frame_data_field = match TcTransferFrame::new(&buffer, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.into_transfer_frame_data_field(),
+            Err(tc_transfer_frame_error) => panic!("invalid tc transfer frame: {:?}", tc_transfer_frame_error),
+        };
+
+        assert_eq!(transfer_frame_data_field.buffer(), &[0xAA]);
+
+        let frame_error_control_field = match TcTransferFrame::new(&buffer, true) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.into_frame_error_control_field(),
+            Err(tc_transfer_frame_error) => panic!("invalid tc transfer frame: {:?}", tc_transfer_frame_error),
+        };
+
+        match frame_error_control_field {
+            Some(frame_error_control_field) => assert_eq!(frame_error_control_field.buffer(), &[0x12, 0x34]),
+            None => panic!("missing frame error control field"),
+        }
+
+        let buffer = [0x00, 0x01, 0x04, 0x05, 0x03, 0xAA];
+
+        let frame_error_control_field = match TcTransferFrame::new(&buffer, false) {
+            Ok(tc_transfer_frame) => tc_transfer_frame.into_frame_error_control_field(),
+            Err(tc_transfer_frame_error) => panic!("invalid tc transfer frame: {:?}", tc_transfer_frame_error),
+        };
+
+        assert!(frame_error_control_field.is_none());
     }
 }

@@ -68,7 +68,7 @@ mod test {
     }
 
     #[test]
-    fn into_buffer_mut_outlives_ancillary_data_field() {
+    fn into_buffer_mut_outlives_ancillary_data_field_mut() {
         let mut buffer = [0xDE, 0xAD];
 
         let ancillary_data_field = match AncillaryDataFieldMut::new(&mut buffer) {

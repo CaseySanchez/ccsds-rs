@@ -268,6 +268,58 @@ impl<'a> MetaAmsProtocolDataUnitMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn into_meta_ams_protocol_data_unit_header_mut(self) -> Result<MetaAmsProtocolDataUnitHeaderMut<'a>, MetaAmsProtocolDataUnitError> {
+        let buffer = self.buffer;
+
+        let meta_ams_protocol_data_unit_header_end = match MetaAmsProtocolDataUnitHeader::length(buffer) {
+            Ok(meta_ams_protocol_data_unit_header_end) => meta_ams_protocol_data_unit_header_end,
+            Err(meta_ams_protocol_data_unit_header_error) => return Err(MetaAmsProtocolDataUnitError::MetaAmsProtocolDataUnitHeaderError(meta_ams_protocol_data_unit_header_error)),
+        };
+
+        let meta_ams_protocol_data_unit_header_start = 0;
+
+        match MetaAmsProtocolDataUnitHeaderMut::new(&mut buffer[meta_ams_protocol_data_unit_header_start..meta_ams_protocol_data_unit_header_end]) {
+            Ok(meta_ams_protocol_data_unit_header) => Ok(meta_ams_protocol_data_unit_header),
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn into_digital_signature_mut(self) -> Result<&'a mut [u8], MetaAmsProtocolDataUnitError> {
+        let (digital_signature_start, digital_signature_end) = match self.digital_signature_bounds() {
+            Ok(digital_signature_bounds) => digital_signature_bounds,
+            Err(meta_ams_protocol_data_unit_error) => return Err(meta_ams_protocol_data_unit_error),
+        };
+
+        let buffer = self.buffer;
+
+        match buffer.get_mut(digital_signature_start..digital_signature_end) {
+            Some(digital_signature) => Ok(digital_signature),
+            None => Err(MetaAmsProtocolDataUnitError::InvalidLength),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn into_supplementary_data_mut(self) -> Result<&'a mut [u8], MetaAmsProtocolDataUnitError> {
+        let (_, supplementary_data_start) = match self.digital_signature_bounds() {
+            Ok(digital_signature_bounds) => digital_signature_bounds,
+            Err(meta_ams_protocol_data_unit_error) => return Err(meta_ams_protocol_data_unit_error),
+        };
+
+        let supplementary_data_end = match self.supplementary_data_end() {
+            Ok(supplementary_data_end) => supplementary_data_end,
+            Err(meta_ams_protocol_data_unit_error) => return Err(meta_ams_protocol_data_unit_error),
+        };
+
+        let buffer = self.buffer;
+
+        match buffer.get_mut(supplementary_data_start..supplementary_data_end) {
+            Some(supplementary_data) => Ok(supplementary_data),
+            None => Err(MetaAmsProtocolDataUnitError::InvalidLength),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -323,5 +375,36 @@ mod test {
         meta_ams_protocol_data_unit_mut.buffer_mut()[0] = 0xFF;
 
         assert_eq!(meta_ams_protocol_data_unit_mut.buffer()[0], 0xFF);
+    }
+
+    #[test]
+    fn into_subfields_outlive_meta_ams_protocol_data_unit_mut() {
+        let mut buffer = [0u8; 18];
+
+        buffer[12] = 0b0001_0000;
+
+        let mut meta_ams_protocol_data_unit_header_mut = MetaAmsProtocolDataUnitMut::new(&mut buffer).unwrap().into_meta_ams_protocol_data_unit_header_mut().unwrap();
+
+        meta_ams_protocol_data_unit_header_mut.set_length_of_digital_signature(1);
+        meta_ams_protocol_data_unit_header_mut.set_length_of_supplementary_data(3);
+
+        let digital_signature = MetaAmsProtocolDataUnitMut::new(&mut buffer).unwrap().into_digital_signature_mut().unwrap();
+
+        digital_signature.copy_from_slice(&[0xD1]);
+
+        let supplementary_data = MetaAmsProtocolDataUnitMut::new(&mut buffer).unwrap().into_supplementary_data_mut().unwrap();
+
+        supplementary_data.copy_from_slice(&[1, 2, 3]);
+
+        assert_eq!(buffer, [0, 0, 0, 0, 0, 1, 0, 3, 0, 0, 0, 0, 0b0001_0000, 0, 0xD1, 1, 2, 3]);
+
+        let mut short_buffer = [0u8; 14];
+
+        short_buffer[12] = 0b0001_0000;
+
+        MetaAmsProtocolDataUnitMut::new(&mut short_buffer).unwrap().into_meta_ams_protocol_data_unit_header_mut().unwrap().set_length_of_digital_signature(1);
+
+        assert_eq!(MetaAmsProtocolDataUnitMut::new(&mut short_buffer).unwrap().into_digital_signature_mut().err(), Some(MetaAmsProtocolDataUnitError::InvalidLength));
+        assert_eq!(MetaAmsProtocolDataUnitMut::new(&mut short_buffer).unwrap().into_supplementary_data_mut().err(), Some(MetaAmsProtocolDataUnitError::InvalidLength));
     }
 }

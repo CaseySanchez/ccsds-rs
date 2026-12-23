@@ -67,6 +67,28 @@ impl<'a> AgencyDefinedTimeCode<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 301.0-B-4 - 3.6.2 P-Field
+    pub fn into_time_code_preamble_field(self) -> TimeCodePreambleField<'a> {
+        let time_code_preamble_field_start = 0usize;
+        let time_code_preamble_field_end = time_code_preamble_field_start + TIME_CODE_PREAMBLE_FIELD_LENGTH;
+
+        match TimeCodePreambleField::new(&self.buffer[time_code_preamble_field_start..time_code_preamble_field_end]) {
+            Ok(time_code_preamble_field) => time_code_preamble_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 301.0-B-4 - 3.6.1 T-Field
+    pub fn into_time_specification_field(self) -> TimeSpecificationField<'a> {
+        let time_specification_field_start = TIME_CODE_PREAMBLE_FIELD_LENGTH;
+        let time_specification_field_end = self.buffer.len();
+
+        match TimeSpecificationField::new(&self.buffer[time_specification_field_start..time_specification_field_end]) {
+            Ok(time_specification_field) => time_specification_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -102,6 +124,24 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+        assert_eq!(time_code_preamble_field.buffer(), &[0b0110_0000]);
+        assert_eq!(time_specification_field.buffer(), &[0xAB]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_agency_defined_time_code() {
+        let buffer = [0b0110_0000, 0xAB];
+
+        let time_code_preamble_field = match AgencyDefinedTimeCode::new(&buffer) {
+            Ok(agency_defined_time_code) => agency_defined_time_code.into_time_code_preamble_field(),
+            Err(agency_defined_time_code_error) => panic!("invalid time code: {:?}", agency_defined_time_code_error),
+        };
+
+        let time_specification_field = match AgencyDefinedTimeCode::new(&buffer) {
+            Ok(agency_defined_time_code) => agency_defined_time_code.into_time_specification_field(),
+            Err(agency_defined_time_code_error) => panic!("invalid time code: {:?}", agency_defined_time_code_error),
+        };
+
         assert_eq!(time_code_preamble_field.buffer(), &[0b0110_0000]);
         assert_eq!(time_specification_field.buffer(), &[0xAB]);
     }

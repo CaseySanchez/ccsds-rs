@@ -167,6 +167,11 @@ impl<'a> ApplicationAmsMessageHeader<'a> {
 
         application_data_length
     }
+
+    /// CCSDS 735.1-B-1 - 5.2.1 General
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -267,5 +272,13 @@ mod test {
         let buffer = [0u8; APPLICATION_AMS_MESSAGE_HEADER_LENGTH];
 
         assert_eq!(ApplicationAmsMessageHeader::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_application_ams_message_header() {
+        let buffer = [0b0010_0001, 0x07, 0b1000_0000, 0x02, 0x00, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x05, 0xFF, 0xFF, 0x00, 0x01];
+        let application_ams_message_header_buffer = ApplicationAmsMessageHeader::new(&buffer).unwrap().into_buffer();
+
+        assert_eq!(application_ams_message_header_buffer, &[0b0010_0001, 0x07, 0b1000_0000, 0x02, 0x00, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x05, 0xFF, 0xFF, 0x00, 0x01][..]);
     }
 }

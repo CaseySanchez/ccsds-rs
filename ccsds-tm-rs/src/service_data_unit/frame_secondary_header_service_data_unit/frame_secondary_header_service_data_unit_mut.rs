@@ -42,6 +42,11 @@ impl<'a> FrameSecondaryHeaderServiceDataUnitMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 132.0-B-3 - 3.2.4 Frame Secondary Header Service Data Unit (FSH_SDU)
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -92,5 +97,19 @@ mod test {
 
         assert_eq!(frame_secondary_header_service_data_unit.buffer(), &[0xFF; FRAME_SECONDARY_HEADER_SERVICE_DATA_UNIT_MINIMUM_LENGTH]);
         assert_eq!(buffer, [0xFF; FRAME_SECONDARY_HEADER_SERVICE_DATA_UNIT_MINIMUM_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_frame_secondary_header_service_data_unit_mut() {
+        let mut buffer = [0u8; 3];
+
+        let octets = match FrameSecondaryHeaderServiceDataUnitMut::new(&mut buffer) {
+            Ok(frame_secondary_header_service_data_unit) => frame_secondary_header_service_data_unit.into_buffer_mut(),
+            Err(frame_secondary_header_service_data_unit_error) => panic!("invalid frame secondary header service data unit: {:?}", frame_secondary_header_service_data_unit_error),
+        };
+
+        octets.copy_from_slice(&[0b0000_0010, 0x12, 0x34]);
+
+        assert_eq!(buffer, [0b0000_0010, 0x12, 0x34]);
     }
 }

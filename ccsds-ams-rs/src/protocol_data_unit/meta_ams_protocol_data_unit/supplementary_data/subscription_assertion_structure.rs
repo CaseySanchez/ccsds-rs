@@ -96,6 +96,11 @@ impl<'a> SubscriptionAssertionStructure<'a> {
 
         flow_label
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.10 Subscription Assertion Structure
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -141,5 +146,13 @@ mod test {
         let buffer = [0u8; SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH];
 
         assert_eq!(SubscriptionAssertionStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_subscription_assertion_structure() {
+        let buffer = [0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06];
+        let subscription_assertion_structure_buffer = SubscriptionAssertionStructure::new(&buffer).unwrap().into_buffer();
+
+        assert_eq!(subscription_assertion_structure_buffer, &[0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06][..]);
     }
 }

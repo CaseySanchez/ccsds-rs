@@ -43,6 +43,11 @@ impl<'a> SegmentHeader<'a> {
 
         multiplexer_access_point_identifier
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -76,6 +81,18 @@ mod test {
 
         let octets = match SegmentHeader::new(&buffer) {
             Ok(segment_header) => segment_header.buffer(),
+            Err(segment_header_error) => panic!("invalid segment header: {:?}", segment_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_segment_header() {
+        let buffer = [0b0110_1010];
+
+        let octets = match SegmentHeader::new(&buffer) {
+            Ok(segment_header) => segment_header.into_buffer(),
             Err(segment_header_error) => panic!("invalid segment header: {:?}", segment_header_error),
         };
 

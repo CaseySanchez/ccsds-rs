@@ -119,6 +119,11 @@ impl<'a> TimeCodePreambleFieldMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 301.0-B-4 - 3.6.2 P-Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -184,5 +189,19 @@ mod test {
 
         assert_eq!(time_code_preamble_field.buffer(), &[0xFF; TIME_CODE_PREAMBLE_FIELD_LENGTH]);
         assert_eq!(buffer, [0xFF; TIME_CODE_PREAMBLE_FIELD_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_time_code_preamble_field_mut() {
+        let mut buffer = [0u8; TIME_CODE_PREAMBLE_FIELD_LENGTH];
+
+        let octets = match TimeCodePreambleFieldMut::new(&mut buffer) {
+            Ok(time_code_preamble_field) => time_code_preamble_field.into_buffer_mut(),
+            Err(time_code_preamble_field_error) => panic!("invalid time code preamble field: {:?}", time_code_preamble_field_error),
+        };
+
+        octets.copy_from_slice(&[0xFFu8; TIME_CODE_PREAMBLE_FIELD_LENGTH]);
+
+        assert_eq!(buffer, [0xFFu8; TIME_CODE_PREAMBLE_FIELD_LENGTH]);
     }
 }

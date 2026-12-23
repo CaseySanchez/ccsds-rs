@@ -85,6 +85,19 @@ impl<'a> ExtendedProceduresProtocolDataUnitHeaderMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 355.1-B-1 - 5.3.2.2.1.2 Extended Procedures Tag
+    pub fn into_extended_procedures_tag_mut(self) -> ExtendedProceduresTagMut<'a> {
+        let extended_procedures_tag_start = 0usize;
+        let extended_procedures_tag_end = extended_procedures_tag_start + EXTENDED_PROCEDURES_TAG_LENGTH;
+
+        let buffer = self.buffer;
+
+        match ExtendedProceduresTagMut::new(&mut buffer[extended_procedures_tag_start..extended_procedures_tag_end]) {
+            Ok(extended_procedures_tag) => extended_procedures_tag,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -134,5 +147,18 @@ mod test {
 
         assert_eq!(extended_procedures_protocol_data_unit_header.buffer(), &[0xFF; EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
         assert_eq!(buffer, [0xFF; EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_extended_procedures_protocol_data_unit_header_mut() {
+        let mut buffer = [0u8; 3];
+
+        let mut extended_procedures_tag = match ExtendedProceduresProtocolDataUnitHeaderMut::new(&mut buffer) {
+            Ok(extended_procedures_protocol_data_unit_header) => extended_procedures_protocol_data_unit_header.into_extended_procedures_tag_mut(),
+            Err(extended_procedures_protocol_data_unit_header_error) => panic!("invalid extended procedures protocol data unit header: {:?}", extended_procedures_protocol_data_unit_header_error),
+        };
+
+        assert_eq!(extended_procedures_tag.set_procedure_identification(0b0010), Ok(()));
+        assert_eq!(buffer, [0b0000_0010, 0x00, 0x00]);
     }
 }

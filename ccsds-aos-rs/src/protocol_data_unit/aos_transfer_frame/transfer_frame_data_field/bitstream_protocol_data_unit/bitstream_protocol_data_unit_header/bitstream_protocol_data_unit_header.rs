@@ -50,6 +50,11 @@ impl<'a> BitstreamProtocolDataUnitHeader<'a> {
 
         bitstream_data_pointer
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3 Bitstream Protocol Data Unit
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -84,6 +89,18 @@ mod test {
 
         let octets = match BitstreamProtocolDataUnitHeader::new(&buffer) {
             Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header.buffer(),
+            Err(bitstream_protocol_data_unit_header_error) => panic!("invalid bitstream protocol data unit header: {:?}", bitstream_protocol_data_unit_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_bitstream_protocol_data_unit_header() {
+        let buffer = [0xFFu8; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH];
+
+        let octets = match BitstreamProtocolDataUnitHeader::new(&buffer) {
+            Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header.into_buffer(),
             Err(bitstream_protocol_data_unit_header_error) => panic!("invalid bitstream protocol data unit header: {:?}", bitstream_protocol_data_unit_header_error),
         };
 

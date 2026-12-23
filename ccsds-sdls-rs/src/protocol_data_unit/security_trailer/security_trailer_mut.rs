@@ -37,6 +37,11 @@ impl<'a> SecurityTrailerMut<'a> {
     pub fn message_authentication_code_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
+    pub fn into_message_authentication_code_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -78,5 +83,19 @@ mod test {
 
         assert_eq!(security_trailer.buffer(), &[0xFF; MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH]);
         assert_eq!(buffer, [0xFF; MESSAGE_AUTHENTICATION_CODE_MINIMUM_LENGTH]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_security_trailer_mut() {
+        let mut buffer = [0u8; 8];
+
+        let message_authentication_code = match SecurityTrailerMut::new(&mut buffer) {
+            Ok(security_trailer) => security_trailer.into_message_authentication_code_mut(),
+            Err(security_trailer_error) => panic!("invalid security trailer: {:?}", security_trailer_error),
+        };
+
+        message_authentication_code.copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+
+        assert_eq!(buffer, [1, 2, 3, 4, 5, 6, 7, 8]);
     }
 }

@@ -90,6 +90,17 @@ impl<'a> SubscriptionList<'a> {
 
         Ok(length)
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.12 Subscription List
+    pub fn into_subscription_assertion_structures(self) -> impl Iterator<Item = SubscriptionAssertionStructure<'a>> {
+        let subscription_assertion_structures_start = NUMBER_OF_ASSERTION_STRUCTURES_LENGTH;
+        let subscription_assertion_structures_end = self.buffer.len();
+
+        self.buffer[subscription_assertion_structures_start..subscription_assertion_structures_end].chunks_exact(SUBSCRIPTION_ASSERTION_STRUCTURE_LENGTH).map(|subscription_assertion_structure| match SubscriptionAssertionStructure::new(subscription_assertion_structure) {
+            Ok(subscription_assertion_structure) => subscription_assertion_structure,
+            Err(_) => unreachable!(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -129,5 +140,15 @@ mod test {
         let buffer = [0u8; 2];
 
         assert_eq!(SubscriptionList::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_subscription_list() {
+        let buffer = [0x00, 0x02, 0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        let mut subscription_assertion_structures = SubscriptionList::new(&buffer).unwrap().into_subscription_assertion_structures();
+
+        assert_eq!(subscription_assertion_structures.next().unwrap().buffer(), &[0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06][..]);
+        assert_eq!(subscription_assertion_structures.next().unwrap().buffer(), &[0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00][..]);
+        assert!(subscription_assertion_structures.next().is_none());
     }
 }

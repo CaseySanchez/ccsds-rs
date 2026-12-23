@@ -161,6 +161,11 @@ impl<'a> EnvelopeHeader<'a> {
 
         length_of_content
     }
+
+    /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -260,5 +265,13 @@ mod test {
         let buffer = [0u8; ENVELOPE_HEADER_LENGTH];
 
         assert_eq!(EnvelopeHeader::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_envelope_header() {
+        let buffer = [0b0000_0101, 0, 0, 1, 0, 2, 1, 9, 0, 5, 0, 2];
+        let envelope_header_buffer = EnvelopeHeader::new(&buffer).unwrap().into_buffer();
+
+        assert_eq!(envelope_header_buffer, &[0b0000_0101, 0, 0, 1, 0, 2, 1, 9, 0, 5, 0, 2][..]);
     }
 }

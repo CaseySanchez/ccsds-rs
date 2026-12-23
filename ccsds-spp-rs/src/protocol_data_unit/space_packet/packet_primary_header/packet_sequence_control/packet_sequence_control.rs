@@ -46,6 +46,11 @@ impl<'a> PacketSequenceControl<'a> {
 
         packet_sequence_count_or_packet_name
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -112,5 +117,14 @@ mod test {
         };
 
         assert_eq!(octets, &[0x6A, 0x5C]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_packet_sequence_control() {
+        let buffer = [0xC0, 0x01];
+
+        let octets = packet_sequence_control(&buffer).into_buffer();
+
+        assert_eq!(octets, &[0xC0, 0x01]);
     }
 }

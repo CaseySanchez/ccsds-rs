@@ -96,6 +96,32 @@ impl<'a> AgencyDefinedTimeCodeMut<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 301.0-B-4 - 3.6.2 P-Field
+    pub fn into_time_code_preamble_field_mut(self) -> TimeCodePreambleFieldMut<'a> {
+        let time_code_preamble_field_start = 0usize;
+        let time_code_preamble_field_end = time_code_preamble_field_start + TIME_CODE_PREAMBLE_FIELD_LENGTH;
+
+        let buffer = self.buffer;
+
+        match TimeCodePreambleFieldMut::new(&mut buffer[time_code_preamble_field_start..time_code_preamble_field_end]) {
+            Ok(time_code_preamble_field) => time_code_preamble_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 301.0-B-4 - 3.6.1 T-Field
+    pub fn into_time_specification_field_mut(self) -> TimeSpecificationFieldMut<'a> {
+        let time_specification_field_start = TIME_CODE_PREAMBLE_FIELD_LENGTH;
+        let buffer = self.buffer;
+
+        let time_specification_field_end = buffer.len();
+
+        match TimeSpecificationFieldMut::new(&mut buffer[time_specification_field_start..time_specification_field_end]) {
+            Ok(time_specification_field) => time_specification_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -146,5 +172,28 @@ mod test {
         assert!(agency_defined_time_code.validate().is_err());
         assert_eq!(agency_defined_time_code.time_code_preamble_field().buffer(), &[0b0000_0000]);
         assert_eq!(agency_defined_time_code.time_specification_field().buffer(), &[0xAB]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_agency_defined_time_code_mut() {
+        let mut buffer = [0b0110_0000, 0xAB];
+
+        let mut time_specification_field = match AgencyDefinedTimeCodeMut::new(&mut buffer) {
+            Ok(agency_defined_time_code) => agency_defined_time_code.into_time_specification_field_mut(),
+            Err(agency_defined_time_code_error) => panic!("invalid time code: {:?}", agency_defined_time_code_error),
+        };
+
+        time_specification_field.buffer_mut().copy_from_slice(&[0x7F]);
+
+        assert_eq!(buffer, [0b0110_0000, 0x7F]);
+
+        let mut time_code_preamble_field = match AgencyDefinedTimeCodeMut::new(&mut buffer) {
+            Ok(agency_defined_time_code) => agency_defined_time_code.into_time_code_preamble_field_mut(),
+            Err(agency_defined_time_code_error) => panic!("invalid time code: {:?}", agency_defined_time_code_error),
+        };
+
+        time_code_preamble_field.buffer_mut().copy_from_slice(&[0b0000_0000]);
+
+        assert_eq!(buffer, [0b0000_0000, 0x7F]);
     }
 }

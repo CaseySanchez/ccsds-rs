@@ -42,6 +42,11 @@ impl<'a> FrameHeaderErrorControlMut<'a> {
         self.buffer[0] = (frame_header_error_control >> 8) as u8;
         self.buffer[1] = frame_header_error_control as u8;
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -84,6 +89,20 @@ mod test {
         frame_header_error_control.buffer_mut().fill(0xFF);
 
         assert_eq!(frame_header_error_control.buffer(), &[0xFF; FRAME_HEADER_ERROR_CONTROL_LENGTH]);
+        assert_eq!(buffer, [0xFF; FRAME_HEADER_ERROR_CONTROL_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_frame_header_error_control_mut() {
+        let mut buffer = [0u8; FRAME_HEADER_ERROR_CONTROL_LENGTH];
+
+        let octets = match FrameHeaderErrorControlMut::new(&mut buffer) {
+            Ok(frame_header_error_control) => frame_header_error_control.into_buffer_mut(),
+            Err(frame_header_error_control_error) => panic!("invalid frame header error control: {:?}", frame_header_error_control_error),
+        };
+
+        octets.copy_from_slice(&[0xFF; FRAME_HEADER_ERROR_CONTROL_LENGTH]);
+
         assert_eq!(buffer, [0xFF; FRAME_HEADER_ERROR_CONTROL_LENGTH]);
     }
 }

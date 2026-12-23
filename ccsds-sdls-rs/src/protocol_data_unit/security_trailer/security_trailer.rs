@@ -27,6 +27,11 @@ impl<'a> SecurityTrailer<'a> {
     pub fn message_authentication_code(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 355.0-B-2 - 4.1.2 Security Trailer
+    pub fn into_message_authentication_code(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -57,5 +62,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_security_trailer() {
+        let buffer = [1, 2, 3, 4, 5, 6, 7, 8];
+
+        let message_authentication_code = match SecurityTrailer::new(&buffer) {
+            Ok(security_trailer) => security_trailer.into_message_authentication_code(),
+            Err(security_trailer_error) => panic!("invalid security trailer: {:?}", security_trailer_error),
+        };
+
+        assert_eq!(message_authentication_code, &[1, 2, 3, 4, 5, 6, 7, 8]);
     }
 }

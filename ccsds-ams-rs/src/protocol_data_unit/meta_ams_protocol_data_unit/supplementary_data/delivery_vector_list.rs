@@ -125,6 +125,33 @@ impl<'a> DeliveryVectorList<'a> {
 
         Ok(length)
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.8 Delivery Vector List
+    pub fn into_delivery_vectors(self) -> impl Iterator<Item = DeliveryVector<'a>> {
+        let delivery_vectors_start = NUMBER_OF_DELIVERY_VECTORS_LENGTH;
+        let delivery_vectors_end = self.buffer.len();
+
+        let mut delivery_vectors: &'a [u8] = &self.buffer[delivery_vectors_start..delivery_vectors_end];
+
+        core::iter::from_fn(move || {
+            let delivery_vector_length = match DeliveryVector::length(delivery_vectors) {
+                Ok(delivery_vector_length) => delivery_vector_length,
+                Err(_) => return None,
+            };
+
+            match delivery_vectors.split_at_checked(delivery_vector_length) {
+                Some((delivery_vector, remainder)) => {
+                    delivery_vectors = remainder;
+
+                    match DeliveryVector::new(delivery_vector) {
+                        Ok(delivery_vector) => Some(delivery_vector),
+                        Err(_) => unreachable!(),
+                    }
+                },
+                None => None,
+            }
+        })
+    }
 }
 
 #[cfg(test)]
@@ -163,5 +190,15 @@ mod test {
         let buffer = [0u8];
 
         assert_eq!(DeliveryVectorList::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_delivery_vector_list() {
+        let buffer = *b"\x02\x11a=b\0\x20";
+        let mut delivery_vectors = DeliveryVectorList::new(&buffer).unwrap().into_delivery_vectors();
+
+        assert_eq!(delivery_vectors.next().unwrap().buffer(), b"\x11a=b\0");
+        assert_eq!(delivery_vectors.next().unwrap().buffer(), &[0x20][..]);
+        assert!(delivery_vectors.next().is_none());
     }
 }

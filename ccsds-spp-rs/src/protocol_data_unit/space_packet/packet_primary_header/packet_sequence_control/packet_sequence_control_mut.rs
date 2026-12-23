@@ -73,6 +73,11 @@ impl<'a> PacketSequenceControlMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.3.4 Packet Sequence Control Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -148,5 +153,16 @@ mod test {
     fn rejects_invalid_length() {
         assert_eq!(PacketSequenceControlMut::new(&mut [0u8; 1]).err(), Some(PacketSequenceControlError::InvalidLength));
         assert_eq!(PacketSequenceControlMut::new(&mut [0u8; 3]).err(), Some(PacketSequenceControlError::InvalidLength));
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_packet_sequence_control_mut() {
+        let mut buffer = [0xC0, 0x01];
+
+        let octets = packet_sequence_control_mut(&mut buffer).into_buffer_mut();
+
+        octets.copy_from_slice(&[0x40, 0x02]);
+
+        assert_eq!(buffer, [0x40, 0x02]);
     }
 }

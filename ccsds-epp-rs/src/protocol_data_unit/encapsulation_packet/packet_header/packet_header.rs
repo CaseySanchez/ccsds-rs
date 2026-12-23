@@ -172,6 +172,11 @@ impl<'a> PacketHeader<'a> {
 
         Some(packet_length)
     }
+
+    /// CCSDS 133.1-B-3 - 4.1.2 Encapsulation Packet Header
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -265,5 +270,14 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_packet_header() {
+        let buffer = [0b1110_1001, 0x04];
+
+        let octets = packet_header(&buffer).into_buffer();
+
+        assert_eq!(octets, &[0b1110_1001, 0x04]);
     }
 }

@@ -21,6 +21,11 @@ impl<'a> OperationalControlFieldServiceDataUnit<'a> {
     pub fn buffer(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.1-B-3 - 3.2.6 Operational Control Field Service Data Unit
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -46,6 +51,18 @@ mod test {
 
         let octets = match OperationalControlFieldServiceDataUnit::new(&buffer) {
             Ok(operational_control_field_service_data_unit) => operational_control_field_service_data_unit.buffer(),
+            Err(operational_control_field_service_data_unit_error) => panic!("invalid operational control field service data unit: {:?}", operational_control_field_service_data_unit_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_operational_control_field_service_data_unit() {
+        let buffer = [0xFFu8; OPERATIONAL_CONTROL_FIELD_SERVICE_DATA_UNIT_LENGTH];
+
+        let octets = match OperationalControlFieldServiceDataUnit::new(&buffer) {
+            Ok(operational_control_field_service_data_unit) => operational_control_field_service_data_unit.into_buffer(),
             Err(operational_control_field_service_data_unit_error) => panic!("invalid operational control field service data unit: {:?}", operational_control_field_service_data_unit_error),
         };
 

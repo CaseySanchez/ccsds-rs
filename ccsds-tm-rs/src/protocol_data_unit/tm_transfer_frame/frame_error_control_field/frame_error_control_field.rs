@@ -31,6 +31,11 @@ impl<'a> FrameErrorControlField<'a> {
 
         frame_error_control_field
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.6 Frame Error Control Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -61,5 +66,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_frame_error_control_field() {
+        let buffer = [0x29, 0xB1];
+
+        let octets = match FrameErrorControlField::new(&buffer) {
+            Ok(frame_error_control_field) => frame_error_control_field.into_buffer(),
+            Err(frame_error_control_field_error) => panic!("invalid frame error control field: {:?}", frame_error_control_field_error),
+        };
+
+        assert_eq!(octets, &[0x29, 0xB1]);
     }
 }

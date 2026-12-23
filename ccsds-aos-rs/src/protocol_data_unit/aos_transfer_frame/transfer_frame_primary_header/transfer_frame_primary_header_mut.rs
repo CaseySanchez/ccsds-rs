@@ -300,6 +300,23 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
 
         codeword
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
+    pub fn into_frame_header_error_control_mut(self) -> Option<FrameHeaderErrorControlMut<'a>> {
+        let buffer = self.buffer;
+
+        if buffer.len() != TRANSFER_FRAME_PRIMARY_HEADER_LENGTH + FRAME_HEADER_ERROR_CONTROL_LENGTH {
+            return None;
+        }
+
+        let frame_header_error_control_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let frame_header_error_control_end = frame_header_error_control_start + FRAME_HEADER_ERROR_CONTROL_LENGTH;
+
+        match FrameHeaderErrorControlMut::new(&mut buffer[frame_header_error_control_start..frame_header_error_control_end]) {
+            Ok(frame_header_error_control) => Some(frame_header_error_control),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -449,5 +466,31 @@ mod test {
 
         assert_eq!(transfer_frame_primary_header.buffer(), &[0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
         assert_eq!(buffer, [0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_transfer_frame_primary_header_mut() {
+        let mut buffer = [0u8; 8];
+
+        let frame_header_error_control = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_frame_header_error_control_mut(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        match frame_header_error_control {
+            Some(mut frame_header_error_control) => frame_header_error_control.set_frame_header_error_control(0xABCD),
+            None => panic!("missing frame header error control"),
+        }
+
+        assert_eq!(buffer, [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAB, 0xCD]);
+
+        let mut buffer = [0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let frame_header_error_control = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_frame_header_error_control_mut(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert!(frame_header_error_control.is_none());
     }
 }

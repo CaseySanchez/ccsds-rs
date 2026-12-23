@@ -90,6 +90,17 @@ impl<'a> InvitationList<'a> {
 
         Ok(length)
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.13 Invitation List
+    pub fn into_invitation_assertion_structures(self) -> impl Iterator<Item = InvitationAssertionStructure<'a>> {
+        let invitation_assertion_structures_start = NUMBER_OF_ASSERTION_STRUCTURES_LENGTH;
+        let invitation_assertion_structures_end = self.buffer.len();
+
+        self.buffer[invitation_assertion_structures_start..invitation_assertion_structures_end].chunks_exact(INVITATION_ASSERTION_STRUCTURE_LENGTH).map(|invitation_assertion_structure| match InvitationAssertionStructure::new(invitation_assertion_structure) {
+            Ok(invitation_assertion_structure) => invitation_assertion_structure,
+            Err(_) => unreachable!(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -129,5 +140,15 @@ mod test {
         let buffer = [0u8; 2];
 
         assert_eq!(InvitationList::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_invitation_list() {
+        let buffer = [0x00, 0x02, 0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        let mut invitation_assertion_structures = InvitationList::new(&buffer).unwrap().into_invitation_assertion_structures();
+
+        assert_eq!(invitation_assertion_structures.next().unwrap().buffer(), &[0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06][..]);
+        assert_eq!(invitation_assertion_structures.next().unwrap().buffer(), &[0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00][..]);
+        assert!(invitation_assertion_structures.next().is_none());
     }
 }

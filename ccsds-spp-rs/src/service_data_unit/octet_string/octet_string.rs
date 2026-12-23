@@ -22,6 +22,11 @@ impl<'a> OctetString<'a> {
     pub fn buffer(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 133.0-B-2 - 3.2.3 Octet String
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -63,6 +68,18 @@ mod test {
 
         let octets = match OctetString::new(&buffer) {
             Ok(octet_string) => octet_string.buffer(),
+            Err(octet_string_error) => panic!("invalid octet string: {:?}", octet_string_error),
+        };
+
+        assert_eq!(octets, &[0xDE, 0xAD]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_octet_string() {
+        let buffer = [0xDE, 0xAD];
+
+        let octets = match OctetString::new(&buffer) {
+            Ok(octet_string) => octet_string.into_buffer(),
             Err(octet_string_error) => panic!("invalid octet string: {:?}", octet_string_error),
         };
 

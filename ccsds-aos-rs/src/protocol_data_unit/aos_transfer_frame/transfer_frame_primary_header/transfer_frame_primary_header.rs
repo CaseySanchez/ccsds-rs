@@ -135,6 +135,21 @@ impl<'a> TransferFramePrimaryHeader<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
+    pub fn into_frame_header_error_control(self) -> Option<FrameHeaderErrorControl<'a>> {
+        if self.buffer.len() != TRANSFER_FRAME_PRIMARY_HEADER_LENGTH + FRAME_HEADER_ERROR_CONTROL_LENGTH {
+            return None;
+        }
+
+        let frame_header_error_control_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let frame_header_error_control_end = frame_header_error_control_start + FRAME_HEADER_ERROR_CONTROL_LENGTH;
+
+        match FrameHeaderErrorControl::new(&self.buffer[frame_header_error_control_start..frame_header_error_control_end]) {
+            Ok(frame_header_error_control) => Some(frame_header_error_control),
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -208,5 +223,27 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_transfer_frame_primary_header() {
+        let buffer = [0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAB, 0xCD];
+
+        let frame_header_error_control = match TransferFramePrimaryHeader::new(&buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_frame_header_error_control(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        match frame_header_error_control {
+            Some(frame_header_error_control) => assert_eq!(frame_header_error_control.buffer(), &[0xAB, 0xCD]),
+            None => panic!("missing frame header error control"),
+        }
+
+        let frame_header_error_control = match TransferFramePrimaryHeader::new(&buffer[..TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_frame_header_error_control(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert!(frame_header_error_control.is_none());
     }
 }

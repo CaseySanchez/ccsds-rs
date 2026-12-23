@@ -85,6 +85,11 @@ impl<'a> TransferFrameDataFieldStatus<'a> {
 
         first_header_pointer
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -143,5 +148,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_transfer_frame_data_field_status() {
+        let buffer = [0b1011_1101, 0b0101_0101];
+
+        let octets = match TransferFrameDataFieldStatus::new(&buffer) {
+            Ok(transfer_frame_data_field_status) => transfer_frame_data_field_status.into_buffer(),
+            Err(transfer_frame_data_field_status_error) => panic!("invalid transfer frame data field status: {:?}", transfer_frame_data_field_status_error),
+        };
+
+        assert_eq!(octets, &[0b1011_1101, 0b0101_0101]);
     }
 }

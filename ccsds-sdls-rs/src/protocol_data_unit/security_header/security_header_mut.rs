@@ -160,6 +160,28 @@ impl<'a> SecurityHeaderMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 355.0-B-2 - 4.1.1.3 Initialization Vector
+    pub fn into_initialization_vector_mut(self) -> &'a mut [u8] {
+        let initialization_vector_start = SECURITY_PARAMETER_INDEX_LENGTH;
+        let initialization_vector_end = initialization_vector_start + self.security_header_lengths.initialization_vector_length;
+
+        let buffer = self.buffer;
+
+        &mut buffer[initialization_vector_start..initialization_vector_end]
+    }
+
+    /// CCSDS 355.0-B-2 - 4.1.1.4 Sequence Number
+    pub fn into_sequence_number_mut(self) -> &'a mut [u8] {
+        let initialization_vector_start = SECURITY_PARAMETER_INDEX_LENGTH;
+        let initialization_vector_end = initialization_vector_start + self.security_header_lengths.initialization_vector_length;
+        let sequence_number_start = initialization_vector_end;
+        let sequence_number_end = sequence_number_start + self.security_header_lengths.sequence_number_length;
+
+        let buffer = self.buffer;
+
+        &mut buffer[sequence_number_start..sequence_number_end]
+    }
 }
 
 #[cfg(test)]
@@ -247,5 +269,26 @@ mod test {
 
         assert_eq!(security_header.buffer(), &[0xFF; 8]);
         assert_eq!(buffer, [0xFF; 8]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_security_header_mut() {
+        let mut buffer = [0u8; 8];
+
+        let initialization_vector = match SecurityHeaderMut::new(&mut buffer, SECURITY_HEADER_LENGTHS) {
+            Ok(security_header) => security_header.into_initialization_vector_mut(),
+            Err(security_header_error) => panic!("invalid security header: {:?}", security_header_error),
+        };
+
+        initialization_vector.copy_from_slice(&[0xA1, 0xA2]);
+
+        let sequence_number = match SecurityHeaderMut::new(&mut buffer, SECURITY_HEADER_LENGTHS) {
+            Ok(security_header) => security_header.into_sequence_number_mut(),
+            Err(security_header_error) => panic!("invalid security header: {:?}", security_header_error),
+        };
+
+        sequence_number.copy_from_slice(&[0x01, 0x02, 0x03]);
+
+        assert_eq!(buffer, [0x00, 0x00, 0xA1, 0xA2, 0x01, 0x02, 0x03, 0x00]);
     }
 }

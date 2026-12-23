@@ -51,6 +51,38 @@ impl<'a> Dictionary<'a> {
 
         EndpointIdentifier::new(scheme_name, scheme_specific_part)
     }
+
+    /// RFC 5050 - 4.4 Endpoint IDs
+    pub fn into_string(self, offset: u64) -> Result<&'a [u8], EndpointIdentifierError> {
+        let string_start = match usize::try_from(offset) {
+            Ok(string_start) if string_start < self.buffer.len() => string_start,
+            _ => return Err(EndpointIdentifierError::InvalidOffset),
+        };
+
+        match self.buffer[string_start..].iter().position(|octet| *octet == DICTIONARY_STRING_TERMINATOR) {
+            Some(string_length) => {
+                let string_end = string_start + string_length;
+
+                Ok(&self.buffer[string_start..string_end])
+            },
+            None => Err(EndpointIdentifierError::InvalidOffset),
+        }
+    }
+
+    /// RFC 5050 - 4.4 Endpoint IDs
+    pub fn into_endpoint_identifier(self, endpoint_identifier_reference: &EndpointIdentifierReference) -> Result<EndpointIdentifier<'a>, EndpointIdentifierError> {
+        let scheme_name = match self.string(endpoint_identifier_reference.scheme_offset) {
+            Ok(scheme_name) => scheme_name,
+            Err(error) => return Err(error),
+        };
+
+        let scheme_specific_part = match self.string(endpoint_identifier_reference.scheme_specific_part_offset) {
+            Ok(scheme_specific_part) => scheme_specific_part,
+            Err(error) => return Err(error),
+        };
+
+        EndpointIdentifier::new(scheme_name, scheme_specific_part)
+    }
 }
 
 #[cfg(test)]
@@ -88,5 +120,23 @@ mod test {
         let octets = Dictionary::new(&buffer).buffer();
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_dictionary() {
+        let buffer = *b"ipn\x009.37\x00dtn\x00none\x00";
+        let string = Dictionary::new(&buffer).into_string(5);
+        let endpoint_identifier = Dictionary::new(&buffer).into_endpoint_identifier(&EndpointIdentifierReference::new(0, 4));
+        let null_endpoint_identifier = Dictionary::new(&buffer).into_endpoint_identifier(&EndpointIdentifierReference::new(9, 13));
+
+        assert_eq!(string, Ok(&b".37"[..]));
+        assert_eq!(endpoint_identifier, Ok(EndpointIdentifier::new(b"ipn", b"9.37").unwrap()));
+        assert_eq!(null_endpoint_identifier, Ok(EndpointIdentifier::null()));
+        assert_eq!(Dictionary::new(b"ipn\x009.37\x00").into_string(9), Err(EndpointIdentifierError::InvalidOffset));
+        assert_eq!(Dictionary::new(b"ipn\x009.37\x00").into_string(u64::MAX), Err(EndpointIdentifierError::InvalidOffset));
+        assert_eq!(Dictionary::new(b"ipn\x009.37").into_string(4), Err(EndpointIdentifierError::InvalidOffset));
+        assert_eq!(Dictionary::new(b"ipn\x009.37\x00").into_endpoint_identifier(&EndpointIdentifierReference::new(9, 4)), Err(EndpointIdentifierError::InvalidOffset));
+        assert_eq!(Dictionary::new(b"ipn\x009.37\x00").into_endpoint_identifier(&EndpointIdentifierReference::new(0, 9)), Err(EndpointIdentifierError::InvalidOffset));
+        assert_eq!(Dictionary::new(b"ipn\x009.37").into_endpoint_identifier(&EndpointIdentifierReference::new(0, 4)), Err(EndpointIdentifierError::InvalidOffset));
     }
 }

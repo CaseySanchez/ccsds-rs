@@ -299,7 +299,7 @@ mod test {
     }
 
     #[test]
-    fn into_packet_secondary_header_mut_outlives_packet_data_field() {
+    fn into_subfields_outlive_packet_data_field_mut() {
         let mut buffer = [0x00; 6];
 
         match packet_data_field_mut(&mut buffer).into_packet_secondary_header_mut(SecondaryHeaderFlag::Present, 2, 1) {
@@ -312,11 +312,6 @@ mod test {
         assert_eq!(packet_data_field_mut(&mut buffer).into_packet_secondary_header_mut(SecondaryHeaderFlag::Present, 0, 0).err(), Some(PacketDataFieldError::InvalidLength));
         assert_eq!(packet_data_field_mut(&mut buffer).into_packet_secondary_header_mut(SecondaryHeaderFlag::Present, 6, 1).err(), Some(PacketDataFieldError::InvalidLength));
         assert_eq!(buffer, [0x11, 0x22, 0x33, 0x00, 0x00, 0x00]);
-    }
-
-    #[test]
-    fn into_user_data_field_mut_outlives_packet_data_field() {
-        let mut buffer = [0x00; 6];
 
         match packet_data_field_mut(&mut buffer).into_user_data_field_mut(SecondaryHeaderFlag::Present, 2, 1) {
             Ok(Some(mut user_data_field)) => user_data_field.buffer_mut().copy_from_slice(&[0xAA, 0xBB, 0xCC]),
@@ -325,11 +320,12 @@ mod test {
         }
 
         assert!(matches!(packet_data_field_mut(&mut buffer).into_user_data_field_mut(SecondaryHeaderFlag::Present, 4, 2), Ok(None)));
+        assert_eq!(packet_data_field_mut(&mut buffer).into_user_data_field_mut(SecondaryHeaderFlag::Present, 0, 0).err(), Some(PacketDataFieldError::InvalidLength));
         assert_eq!(packet_data_field_mut(&mut buffer).into_user_data_field_mut(SecondaryHeaderFlag::Present, 6, 1).err(), Some(PacketDataFieldError::InvalidLength));
-        assert_eq!(buffer, [0x00, 0x00, 0x00, 0xAA, 0xBB, 0xCC]);
+        assert_eq!(buffer, [0x11, 0x22, 0x33, 0xAA, 0xBB, 0xCC]);
 
         match packet_data_field_mut(&mut buffer).into_user_data_field_mut(SecondaryHeaderFlag::Absent, 2, 1) {
-            Ok(Some(user_data_field)) => assert_eq!(user_data_field.buffer(), &[0x00, 0x00, 0x00, 0xAA, 0xBB, 0xCC]),
+            Ok(Some(user_data_field)) => assert_eq!(user_data_field.buffer(), &[0x11, 0x22, 0x33, 0xAA, 0xBB, 0xCC]),
             Ok(None) => panic!("missing user data field"),
             Err(packet_data_field_error) => panic!("invalid packet data field: {:?}", packet_data_field_error),
         }

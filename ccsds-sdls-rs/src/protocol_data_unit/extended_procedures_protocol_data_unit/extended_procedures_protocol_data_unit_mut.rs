@@ -85,6 +85,29 @@ impl<'a> ExtendedProceduresProtocolDataUnitMut<'a> {
 
         &mut self.buffer[extended_procedures_protocol_data_unit_data_field_start..extended_procedures_protocol_data_unit_data_field_end]
     }
+
+    /// CCSDS 355.1-B-1 - 5.3.2.2 Extended Procedures PDU Header
+    pub fn into_extended_procedures_protocol_data_unit_header_mut(self) -> ExtendedProceduresProtocolDataUnitHeaderMut<'a> {
+        let extended_procedures_protocol_data_unit_header_start = 0usize;
+        let extended_procedures_protocol_data_unit_header_end = extended_procedures_protocol_data_unit_header_start + EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match ExtendedProceduresProtocolDataUnitHeaderMut::new(&mut buffer[extended_procedures_protocol_data_unit_header_start..extended_procedures_protocol_data_unit_header_end]) {
+            Ok(extended_procedures_protocol_data_unit_header) => extended_procedures_protocol_data_unit_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 355.1-B-1 - 5.3.2.4 Extended Procedures PDU Data Field
+    pub fn into_extended_procedures_protocol_data_unit_data_field_mut(self) -> &'a mut [u8] {
+        let extended_procedures_protocol_data_unit_data_field_start = EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+        let buffer = self.buffer;
+
+        let extended_procedures_protocol_data_unit_data_field_end = buffer.len();
+
+        &mut buffer[extended_procedures_protocol_data_unit_data_field_start..extended_procedures_protocol_data_unit_data_field_end]
+    }
 }
 
 #[cfg(test)]
@@ -126,5 +149,26 @@ mod test {
 
         assert_eq!(extended_procedures_protocol_data_unit.buffer(), &[0xFF; EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
         assert_eq!(buffer, [0xFF; EXTENDED_PROCEDURES_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_extended_procedures_protocol_data_unit_mut() {
+        let mut buffer = [0u8; 5];
+
+        let mut extended_procedures_protocol_data_unit_header = match ExtendedProceduresProtocolDataUnitMut::new(&mut buffer) {
+            Ok(extended_procedures_protocol_data_unit) => extended_procedures_protocol_data_unit.into_extended_procedures_protocol_data_unit_header_mut(),
+            Err(extended_procedures_protocol_data_unit_error) => panic!("invalid extended procedures protocol data unit: {:?}", extended_procedures_protocol_data_unit_error),
+        };
+
+        assert_eq!(extended_procedures_protocol_data_unit_header.set_extended_procedures_data_field_length(16), Ok(()));
+
+        let extended_procedures_protocol_data_unit_data_field = match ExtendedProceduresProtocolDataUnitMut::new(&mut buffer) {
+            Ok(extended_procedures_protocol_data_unit) => extended_procedures_protocol_data_unit.into_extended_procedures_protocol_data_unit_data_field_mut(),
+            Err(extended_procedures_protocol_data_unit_error) => panic!("invalid extended procedures protocol data unit: {:?}", extended_procedures_protocol_data_unit_error),
+        };
+
+        extended_procedures_protocol_data_unit_data_field.copy_from_slice(&[0xAB, 0xCD]);
+
+        assert_eq!(buffer, [0x00, 0x00, 0x10, 0xAB, 0xCD]);
     }
 }

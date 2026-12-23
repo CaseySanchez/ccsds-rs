@@ -133,6 +133,33 @@ impl<'a> ModuleStatusList<'a> {
 
         Ok(length)
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.16 Module Status List
+    pub fn into_module_status_structures(self) -> impl Iterator<Item = ModuleStatusStructure<'a>> {
+        let module_status_structures_start = NUMBER_OF_MODULE_STATUS_STRUCTURES_LENGTH;
+        let module_status_structures_end = self.buffer.len();
+
+        let mut module_status_structures: &'a [u8] = &self.buffer[module_status_structures_start..module_status_structures_end];
+
+        core::iter::from_fn(move || {
+            let module_status_structure_length = match ModuleStatusStructure::length(module_status_structures) {
+                Ok(module_status_structure_length) => module_status_structure_length,
+                Err(_) => return None,
+            };
+
+            match module_status_structures.split_at_checked(module_status_structure_length) {
+                Some((module_status_structure, remainder)) => {
+                    module_status_structures = remainder;
+
+                    match ModuleStatusStructure::new(module_status_structure) {
+                        Ok(module_status_structure) => Some(module_status_structure),
+                        Err(_) => unreachable!(),
+                    }
+                },
+                None => None,
+            }
+        })
+    }
 }
 
 #[cfg(test)]
@@ -169,5 +196,15 @@ mod test {
         let buffer = [0u8; 4];
 
         assert_eq!(ModuleStatusList::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_module_status_list() {
+        let buffer = *b"\x00\x00\x00\x02\x00\x01\x02\x03m\0\x00\x00\x00\x00\x00\x00\x01\x02\x03m\0\x00\x00\x00\x00\x00";
+        let mut module_status_structures = ModuleStatusList::new(&buffer).unwrap().into_module_status_structures();
+
+        assert_eq!(module_status_structures.next().unwrap().buffer(), MODULE_STATUS_STRUCTURE);
+        assert_eq!(module_status_structures.next().unwrap().buffer(), MODULE_STATUS_STRUCTURE);
+        assert!(module_status_structures.next().is_none());
     }
 }

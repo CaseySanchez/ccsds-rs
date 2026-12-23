@@ -111,6 +111,11 @@ impl<'a> TruncatedTransferFramePrimaryHeader<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -162,6 +167,18 @@ mod test {
 
         let octets = match TruncatedTransferFramePrimaryHeader::new(&buffer) {
             Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header.buffer(),
+            Err(truncated_transfer_frame_primary_header_error) => panic!("invalid truncated transfer frame primary header: {:?}", truncated_transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_truncated_transfer_frame_primary_header() {
+        let buffer = [0xFFu8; TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let octets = match TruncatedTransferFramePrimaryHeader::new(&buffer) {
+            Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header.into_buffer(),
             Err(truncated_transfer_frame_primary_header_error) => panic!("invalid truncated transfer frame primary header: {:?}", truncated_transfer_frame_primary_header_error),
         };
 

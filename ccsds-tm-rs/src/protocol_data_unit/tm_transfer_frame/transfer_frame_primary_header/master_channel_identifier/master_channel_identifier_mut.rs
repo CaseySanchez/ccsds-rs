@@ -83,6 +83,11 @@ impl<'a> MasterChannelIdentifierMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -137,5 +142,19 @@ mod test {
 
         assert_eq!(master_channel_identifier.buffer(), &[0xFF; MASTER_CHANNEL_IDENTIFIER_LENGTH]);
         assert_eq!(buffer, [0xFF; MASTER_CHANNEL_IDENTIFIER_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_master_channel_identifier_mut() {
+        let mut buffer = [0u8; 2];
+
+        let octets = match MasterChannelIdentifierMut::new(&mut buffer) {
+            Ok(master_channel_identifier) => master_channel_identifier.into_buffer_mut(),
+            Err(master_channel_identifier_error) => panic!("invalid master channel identifier: {:?}", master_channel_identifier_error),
+        };
+
+        octets.copy_from_slice(&[0b0110_1010, 0b0101_1111]);
+
+        assert_eq!(buffer, [0b0110_1010, 0b0101_1111]);
     }
 }

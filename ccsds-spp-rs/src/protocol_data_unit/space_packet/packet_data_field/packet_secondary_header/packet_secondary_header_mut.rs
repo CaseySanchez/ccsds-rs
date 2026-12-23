@@ -270,7 +270,7 @@ mod test {
     }
 
     #[test]
-    fn into_time_code_field_mut_outlives_packet_secondary_header() {
+    fn into_subfields_outlive_packet_secondary_header_mut() {
         let mut buffer = [0x00, 0x00, 0x00];
 
         match packet_secondary_header_mut(&mut buffer, 2, 1).into_time_code_field_mut() {
@@ -280,11 +280,6 @@ mod test {
 
         assert!(packet_secondary_header_mut(&mut buffer, 0, 3).into_time_code_field_mut().is_none());
         assert_eq!(buffer, [0x11, 0x22, 0x00]);
-    }
-
-    #[test]
-    fn into_ancillary_data_field_mut_outlives_packet_secondary_header() {
-        let mut buffer = [0x00, 0x00, 0x00];
 
         match packet_secondary_header_mut(&mut buffer, 2, 1).into_ancillary_data_field_mut() {
             Some(mut ancillary_data_field) => ancillary_data_field.buffer_mut().copy_from_slice(&[0x33]),
@@ -292,6 +287,6 @@ mod test {
         }
 
         assert!(packet_secondary_header_mut(&mut buffer, 3, 0).into_ancillary_data_field_mut().is_none());
-        assert_eq!(buffer, [0x00, 0x00, 0x33]);
+        assert_eq!(buffer, [0x11, 0x22, 0x33]);
     }
 }

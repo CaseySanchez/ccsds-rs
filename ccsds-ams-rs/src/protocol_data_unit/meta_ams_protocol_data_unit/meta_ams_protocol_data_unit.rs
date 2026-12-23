@@ -166,6 +166,43 @@ impl<'a> MetaAmsProtocolDataUnit<'a> {
 
         Ok(computed_checksum)
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.1 Meta-AMS Protocol Data Unit Format
+    pub fn into_meta_ams_protocol_data_unit_header(self) -> MetaAmsProtocolDataUnitHeader<'a> {
+        let meta_ams_protocol_data_unit_header_end = match MetaAmsProtocolDataUnitHeader::length(self.buffer) {
+            Ok(meta_ams_protocol_data_unit_header_end) => meta_ams_protocol_data_unit_header_end,
+            Err(_) => unreachable!(),
+        };
+
+        let meta_ams_protocol_data_unit_header_start = 0;
+
+        match MetaAmsProtocolDataUnitHeader::new(&self.buffer[meta_ams_protocol_data_unit_header_start..meta_ams_protocol_data_unit_header_end]) {
+            Ok(meta_ams_protocol_data_unit_header) => meta_ams_protocol_data_unit_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.4 Meta-AMS Digital Signatures
+    pub fn into_digital_signature(self) -> Result<&'a [u8], MetaAmsProtocolDataUnitError> {
+        let (digital_signature_start, digital_signature_end) = self.digital_signature_bounds();
+
+        match self.buffer.get(digital_signature_start..digital_signature_end) {
+            Some(digital_signature) => Ok(digital_signature),
+            None => Err(MetaAmsProtocolDataUnitError::InvalidLength),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5 Meta-AMS Supplementary Data Values
+    pub fn into_supplementary_data(self) -> Result<&'a [u8], MetaAmsProtocolDataUnitError> {
+        let (_, supplementary_data_start) = self.digital_signature_bounds();
+
+        let supplementary_data_end = self.supplementary_data_end();
+
+        match self.buffer.get(supplementary_data_start..supplementary_data_end) {
+            Some(supplementary_data) => Ok(supplementary_data),
+            None => Err(MetaAmsProtocolDataUnitError::InvalidLength),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -247,5 +284,19 @@ mod test {
         let buffer = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0b0001_1101, 0, 0, 0, 0, 0];
 
         assert_eq!(MetaAmsProtocolDataUnit::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_meta_ams_protocol_data_unit() {
+        let buffer = PROTOCOL_DATA_UNIT;
+        let meta_ams_protocol_data_unit_header = MetaAmsProtocolDataUnit::new(&buffer).unwrap().into_meta_ams_protocol_data_unit_header();
+        let digital_signature = MetaAmsProtocolDataUnit::new(&buffer).unwrap().into_digital_signature();
+        let supplementary_data = MetaAmsProtocolDataUnit::new(&buffer).unwrap().into_supplementary_data();
+
+        assert_eq!(meta_ams_protocol_data_unit_header.buffer(), &PROTOCOL_DATA_UNIT[..14]);
+        assert_eq!(digital_signature, Ok(&[0xD1, 0xD2][..]));
+        assert_eq!(supplementary_data, Ok(&[b'a', b'b', 0][..]));
+        assert_eq!(MetaAmsProtocolDataUnit::new(&buffer[..15]).unwrap().into_digital_signature(), Err(MetaAmsProtocolDataUnitError::InvalidLength));
+        assert_eq!(MetaAmsProtocolDataUnit::new(&buffer[..18]).unwrap().into_supplementary_data(), Err(MetaAmsProtocolDataUnitError::InvalidLength));
     }
 }

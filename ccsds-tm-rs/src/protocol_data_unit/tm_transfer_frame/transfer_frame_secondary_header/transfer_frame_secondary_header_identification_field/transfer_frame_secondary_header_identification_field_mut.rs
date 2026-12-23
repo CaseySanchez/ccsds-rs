@@ -80,6 +80,11 @@ impl<'a> TransferFrameSecondaryHeaderIdentificationFieldMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.3.2 Transfer Frame Secondary Header Identification Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -122,5 +127,19 @@ mod test {
 
         assert_eq!(transfer_frame_secondary_header_identification_field.buffer(), &[0xFF; TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH]);
         assert_eq!(buffer, [0xFF; TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_transfer_frame_secondary_header_identification_field_mut() {
+        let mut buffer = [0u8; 1];
+
+        let octets = match TransferFrameSecondaryHeaderIdentificationFieldMut::new(&mut buffer) {
+            Ok(transfer_frame_secondary_header_identification_field) => transfer_frame_secondary_header_identification_field.into_buffer_mut(),
+            Err(transfer_frame_secondary_header_identification_field_error) => panic!("invalid transfer frame secondary header identification field: {:?}", transfer_frame_secondary_header_identification_field_error),
+        };
+
+        octets.copy_from_slice(&[0b0110_1010]);
+
+        assert_eq!(buffer, [0b0110_1010]);
     }
 }

@@ -78,6 +78,11 @@ impl<'a> OperationalControlFieldMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.5 Operational Control Field
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -125,5 +130,19 @@ mod test {
 
         assert_eq!(operational_control_field.buffer(), &[0xFF; OPERATIONAL_CONTROL_FIELD_LENGTH]);
         assert_eq!(buffer, [0xFF; OPERATIONAL_CONTROL_FIELD_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_operational_control_field_mut() {
+        let mut buffer = [0u8; 4];
+
+        let octets = match OperationalControlFieldMut::new(&mut buffer) {
+            Ok(operational_control_field) => operational_control_field.into_buffer_mut(),
+            Err(operational_control_field_error) => panic!("invalid operational control field: {:?}", operational_control_field_error),
+        };
+
+        octets.copy_from_slice(&[0xC0, 0x01, 0x02, 0x03]);
+
+        assert_eq!(buffer, [0xC0, 0x01, 0x02, 0x03]);
     }
 }

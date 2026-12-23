@@ -78,6 +78,17 @@ impl<'a> CellDescriptor<'a> {
             Err(supplementary_data_error) => Err(supplementary_data_error),
         }
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.3 Cell Descriptor
+    pub fn into_meta_ams_endpoint_name(self) -> MetaAmsEndpointName<'a> {
+        let meta_ams_endpoint_name_start = UNIT_NUMBER_LENGTH;
+        let meta_ams_endpoint_name_end = self.buffer.len();
+
+        match MetaAmsEndpointName::new(&self.buffer[meta_ams_endpoint_name_start..meta_ams_endpoint_name_end]) {
+            Ok(meta_ams_endpoint_name) => meta_ams_endpoint_name,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -109,5 +120,13 @@ mod test {
         let buffer = *b"\x00\x01m\0";
 
         assert_eq!(CellDescriptor::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_cell_descriptor() {
+        let buffer = *b"\x01\x02reg\0";
+        let meta_ams_endpoint_name = CellDescriptor::new(&buffer).unwrap().into_meta_ams_endpoint_name();
+
+        assert_eq!(meta_ams_endpoint_name.buffer(), b"reg\0");
     }
 }

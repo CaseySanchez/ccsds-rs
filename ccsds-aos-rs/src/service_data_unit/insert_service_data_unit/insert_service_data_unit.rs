@@ -21,6 +21,11 @@ impl<'a> InsertServiceDataUnit<'a> {
     pub fn buffer(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.0-B-5 - 3.2.7 Insert Service Data Unit
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -50,6 +55,18 @@ mod test {
 
         let octets = match InsertServiceDataUnit::new(&buffer) {
             Ok(insert_service_data_unit) => insert_service_data_unit.buffer(),
+            Err(insert_service_data_unit_error) => panic!("invalid insert service data unit: {:?}", insert_service_data_unit_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_insert_service_data_unit() {
+        let buffer = [0xFFu8; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM];
+
+        let octets = match InsertServiceDataUnit::new(&buffer) {
+            Ok(insert_service_data_unit) => insert_service_data_unit.into_buffer(),
             Err(insert_service_data_unit_error) => panic!("invalid insert service data unit: {:?}", insert_service_data_unit_error),
         };
 

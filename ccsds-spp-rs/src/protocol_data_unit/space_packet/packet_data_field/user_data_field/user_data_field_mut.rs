@@ -68,7 +68,7 @@ mod test {
     }
 
     #[test]
-    fn into_buffer_mut_outlives_user_data_field() {
+    fn into_buffer_mut_outlives_user_data_field_mut() {
         let mut buffer = [0xDE, 0xAD];
 
         let user_data_field = match UserDataFieldMut::new(&mut buffer) {

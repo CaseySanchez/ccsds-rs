@@ -76,6 +76,29 @@ impl<'a> BitstreamProtocolDataUnitMut<'a> {
 
         &mut self.buffer[bitstream_data_zone_start..bitstream_data_zone_end]
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3.1 Overview
+    pub fn into_bitstream_protocol_data_unit_header_mut(self) -> BitstreamProtocolDataUnitHeaderMut<'a> {
+        let bitstream_protocol_data_unit_header_start = 0usize;
+        let bitstream_protocol_data_unit_header_end = bitstream_protocol_data_unit_header_start + BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match BitstreamProtocolDataUnitHeaderMut::new(&mut buffer[bitstream_protocol_data_unit_header_start..bitstream_protocol_data_unit_header_end]) {
+            Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3.4 B_PDU Bitstream Data Zone
+    pub fn into_bitstream_data_zone_mut(self) -> &'a mut [u8] {
+        let bitstream_data_zone_start = BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+        let buffer = self.buffer;
+
+        let bitstream_data_zone_end = buffer.len();
+
+        &mut buffer[bitstream_data_zone_start..bitstream_data_zone_end]
+    }
 }
 
 #[cfg(test)]
@@ -123,5 +146,26 @@ mod test {
 
         assert_eq!(bitstream_protocol_data_unit.buffer(), &[0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
         assert_eq!(buffer, [0xFF; BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_bitstream_protocol_data_unit_mut() {
+        let mut buffer = [0u8; 4];
+
+        let mut bitstream_protocol_data_unit_header = match BitstreamProtocolDataUnitMut::new(&mut buffer) {
+            Ok(bitstream_protocol_data_unit) => bitstream_protocol_data_unit.into_bitstream_protocol_data_unit_header_mut(),
+            Err(bitstream_protocol_data_unit_error) => panic!("invalid bitstream protocol data unit: {:?}", bitstream_protocol_data_unit_error),
+        };
+
+        assert_eq!(bitstream_protocol_data_unit_header.set_bitstream_data_pointer(11), Ok(()));
+
+        let bitstream_data_zone = match BitstreamProtocolDataUnitMut::new(&mut buffer) {
+            Ok(bitstream_protocol_data_unit) => bitstream_protocol_data_unit.into_bitstream_data_zone_mut(),
+            Err(bitstream_protocol_data_unit_error) => panic!("invalid bitstream protocol data unit: {:?}", bitstream_protocol_data_unit_error),
+        };
+
+        bitstream_data_zone.copy_from_slice(&[0xAB, 0xC0]);
+
+        assert_eq!(buffer, [0x00, 0x0B, 0xAB, 0xC0]);
     }
 }

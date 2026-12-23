@@ -58,6 +58,25 @@ impl<'a> TransferFrameSecondaryHeader<'a> {
 
         &self.buffer[transfer_frame_secondary_header_data_field_start..transfer_frame_secondary_header_data_field_end]
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.3.2 Transfer Frame Secondary Header Identification Field
+    pub fn into_transfer_frame_secondary_header_identification_field(self) -> TransferFrameSecondaryHeaderIdentificationField<'a> {
+        let transfer_frame_secondary_header_identification_field_start = 0usize;
+        let transfer_frame_secondary_header_identification_field_end = transfer_frame_secondary_header_identification_field_start + TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH;
+
+        match TransferFrameSecondaryHeaderIdentificationField::new(&self.buffer[transfer_frame_secondary_header_identification_field_start..transfer_frame_secondary_header_identification_field_end]) {
+            Ok(transfer_frame_secondary_header_identification_field) => transfer_frame_secondary_header_identification_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.3.3 Transfer Frame Secondary Header Data Field
+    pub fn into_transfer_frame_secondary_header_data_field(self) -> &'a [u8] {
+        let transfer_frame_secondary_header_data_field_start = TRANSFER_FRAME_SECONDARY_HEADER_IDENTIFICATION_FIELD_LENGTH;
+        let transfer_frame_secondary_header_data_field_end = self.buffer.len();
+
+        &self.buffer[transfer_frame_secondary_header_data_field_start..transfer_frame_secondary_header_data_field_end]
+    }
 }
 
 #[cfg(test)]
@@ -112,5 +131,23 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_transfer_frame_secondary_header() {
+        let buffer = [0b0000_0010, 0xAB, 0xCD];
+
+        let transfer_frame_secondary_header_identification_field = match TransferFrameSecondaryHeader::new(&buffer) {
+            Ok(transfer_frame_secondary_header) => transfer_frame_secondary_header.into_transfer_frame_secondary_header_identification_field(),
+            Err(transfer_frame_secondary_header_error) => panic!("invalid transfer frame secondary header: {:?}", transfer_frame_secondary_header_error),
+        };
+
+        let transfer_frame_secondary_header_data_field = match TransferFrameSecondaryHeader::new(&buffer) {
+            Ok(transfer_frame_secondary_header) => transfer_frame_secondary_header.into_transfer_frame_secondary_header_data_field(),
+            Err(transfer_frame_secondary_header_error) => panic!("invalid transfer frame secondary header: {:?}", transfer_frame_secondary_header_error),
+        };
+
+        assert_eq!(transfer_frame_secondary_header_identification_field.buffer(), &[0b0000_0010]);
+        assert_eq!(transfer_frame_secondary_header_data_field, &[0xAB, 0xCD]);
     }
 }

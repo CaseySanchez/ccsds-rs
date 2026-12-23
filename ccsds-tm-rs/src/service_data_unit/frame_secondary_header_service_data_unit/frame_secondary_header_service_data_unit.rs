@@ -37,6 +37,11 @@ impl<'a> FrameSecondaryHeaderServiceDataUnit<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 132.0-B-3 - 3.2.4 Frame Secondary Header Service Data Unit (FSH_SDU)
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -82,5 +87,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_frame_secondary_header_service_data_unit() {
+        let buffer = [0b0000_0010, 0xAB, 0xCD];
+
+        let octets = match FrameSecondaryHeaderServiceDataUnit::new(&buffer) {
+            Ok(frame_secondary_header_service_data_unit) => frame_secondary_header_service_data_unit.into_buffer(),
+            Err(frame_secondary_header_service_data_unit_error) => panic!("invalid frame secondary header service data unit: {:?}", frame_secondary_header_service_data_unit_error),
+        };
+
+        assert_eq!(octets, &[0b0000_0010, 0xAB, 0xCD]);
     }
 }

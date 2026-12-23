@@ -26,6 +26,11 @@ impl<'a> InsertServiceDataUnitMut<'a> {
     pub fn buffer_mut(&mut self) -> &mut [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.0-B-5 - 3.2.7 Insert Service Data Unit
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -63,6 +68,20 @@ mod test {
         insert_service_data_unit.buffer_mut().fill(0xFF);
 
         assert_eq!(insert_service_data_unit.buffer(), &[0xFF; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM]);
+        assert_eq!(buffer, [0xFF; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_insert_service_data_unit_mut() {
+        let mut buffer = [0u8; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM];
+
+        let octets = match InsertServiceDataUnitMut::new(&mut buffer) {
+            Ok(insert_service_data_unit) => insert_service_data_unit.into_buffer_mut(),
+            Err(insert_service_data_unit_error) => panic!("invalid insert service data unit: {:?}", insert_service_data_unit_error),
+        };
+
+        octets.copy_from_slice(&[0xFF; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM]);
+
         assert_eq!(buffer, [0xFF; INSERT_SERVICE_DATA_UNIT_LENGTH_MINIMUM]);
     }
 }

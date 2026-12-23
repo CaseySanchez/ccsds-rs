@@ -13,6 +13,11 @@ impl<'a> TransferFrameDataField<'a> {
     pub fn buffer(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.4 Transfer Frame Data Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -31,6 +36,15 @@ mod test {
         let buffer = [0xFFu8; 2];
 
         let octets = TransferFrameDataField::new(&buffer).buffer();
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_transfer_frame_data_field() {
+        let buffer = [0xFFu8; 2];
+
+        let octets = TransferFrameDataField::new(&buffer).into_buffer();
 
         assert_eq!(octets, &buffer);
     }

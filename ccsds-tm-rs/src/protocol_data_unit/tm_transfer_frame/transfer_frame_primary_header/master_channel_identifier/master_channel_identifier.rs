@@ -50,6 +50,11 @@ impl<'a> MasterChannelIdentifier<'a> {
 
         spacecraft_identifier
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -99,5 +104,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_master_channel_identifier() {
+        let buffer = [0b0011_1111, 0b1111_0101];
+
+        let octets = match MasterChannelIdentifier::new(&buffer) {
+            Ok(master_channel_identifier) => master_channel_identifier.into_buffer(),
+            Err(master_channel_identifier_error) => panic!("invalid master channel identifier: {:?}", master_channel_identifier_error),
+        };
+
+        assert_eq!(octets, &[0b0011_1111, 0b1111_0101]);
     }
 }

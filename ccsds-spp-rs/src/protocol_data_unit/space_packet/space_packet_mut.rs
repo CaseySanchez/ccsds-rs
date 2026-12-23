@@ -105,6 +105,19 @@ impl<'a> SpacePacketMut<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.3 Packet Primary Header
+    pub fn into_packet_primary_header_mut(self) -> PacketPrimaryHeaderMut<'a> {
+        let packet_primary_header_start = 0usize;
+        let packet_primary_header_end = packet_primary_header_start + PACKET_PRIMARY_HEADER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match PacketPrimaryHeaderMut::new(&mut buffer[packet_primary_header_start..packet_primary_header_end]) {
+            Ok(packet_primary_header) => packet_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -192,8 +205,19 @@ mod test {
     }
 
     #[test]
-    fn into_packet_data_field_mut_outlives_space_packet() {
+    fn into_subfields_outlive_space_packet_mut() {
         let mut buffer = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xDE, 0xAD];
+
+        let space_packet = match SpacePacketMut::new(&mut buffer) {
+            Ok(space_packet) => space_packet,
+            Err(space_packet_error) => panic!("invalid space packet: {:?}", space_packet_error),
+        };
+
+        let mut packet_primary_header = space_packet.into_packet_primary_header_mut();
+
+        packet_primary_header.packet_sequence_control_mut().set_sequence_flags(SequenceFlags::First);
+
+        assert_eq!(buffer, [0x01, 0x23, 0x40, 0x00, 0x00, 0x01, 0xDE, 0xAD]);
 
         let space_packet = match SpacePacketMut::new(&mut buffer) {
             Ok(space_packet) => space_packet,
@@ -205,6 +229,6 @@ mod test {
         packet_data_field.buffer_mut().copy_from_slice(&[0xBE, 0xEF]);
 
         assert_eq!(packet_data_field.buffer(), &[0xBE, 0xEF]);
-        assert_eq!(buffer, [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xBE, 0xEF]);
+        assert_eq!(buffer, [0x01, 0x23, 0x40, 0x00, 0x00, 0x01, 0xBE, 0xEF]);
     }
 }

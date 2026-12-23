@@ -68,7 +68,7 @@ mod test {
     }
 
     #[test]
-    fn into_buffer_mut_outlives_time_code_field() {
+    fn into_buffer_mut_outlives_time_code_field_mut() {
         let mut buffer = [0xDE, 0xAD];
 
         let time_code_field = match TimeCodeFieldMut::new(&mut buffer) {

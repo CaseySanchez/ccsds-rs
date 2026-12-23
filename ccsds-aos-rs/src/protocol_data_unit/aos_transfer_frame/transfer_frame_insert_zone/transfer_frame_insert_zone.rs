@@ -21,6 +21,11 @@ impl<'a> TransferFrameInsertZone<'a> {
     pub fn buffer(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.3 Transfer Frame Insert Zone
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -50,6 +55,18 @@ mod test {
 
         let octets = match TransferFrameInsertZone::new(&buffer) {
             Ok(transfer_frame_insert_zone) => transfer_frame_insert_zone.buffer(),
+            Err(transfer_frame_insert_zone_error) => panic!("invalid transfer frame insert zone: {:?}", transfer_frame_insert_zone_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_transfer_frame_insert_zone() {
+        let buffer = [0xFFu8; TRANSFER_FRAME_INSERT_ZONE_LENGTH_MINIMUM];
+
+        let octets = match TransferFrameInsertZone::new(&buffer) {
+            Ok(transfer_frame_insert_zone) => transfer_frame_insert_zone.into_buffer(),
             Err(transfer_frame_insert_zone_error) => panic!("invalid transfer frame insert zone: {:?}", transfer_frame_insert_zone_error),
         };
 

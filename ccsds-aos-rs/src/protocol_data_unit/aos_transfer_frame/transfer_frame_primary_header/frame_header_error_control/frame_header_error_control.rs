@@ -31,6 +31,11 @@ impl<'a> FrameHeaderErrorControl<'a> {
 
         frame_header_error_control
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.2.6 Frame Header Error Control
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -59,6 +64,18 @@ mod test {
 
         let octets = match FrameHeaderErrorControl::new(&buffer) {
             Ok(frame_header_error_control) => frame_header_error_control.buffer(),
+            Err(frame_header_error_control_error) => panic!("invalid frame header error control: {:?}", frame_header_error_control_error),
+        };
+
+        assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_frame_header_error_control() {
+        let buffer = [0xFFu8; FRAME_HEADER_ERROR_CONTROL_LENGTH];
+
+        let octets = match FrameHeaderErrorControl::new(&buffer) {
+            Ok(frame_header_error_control) => frame_header_error_control.into_buffer(),
             Err(frame_header_error_control_error) => panic!("invalid frame header error control: {:?}", frame_header_error_control_error),
         };
 

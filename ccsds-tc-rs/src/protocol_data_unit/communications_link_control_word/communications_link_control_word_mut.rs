@@ -260,6 +260,11 @@ impl<'a> CommunicationsLinkControlWordMut<'a> {
             self.buffer[2] &= !mask;
         }
     }
+
+    /// CCSDS 232.0-B-4 - 4.2.1 Communications Link Control Word
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -338,5 +343,19 @@ mod test {
 
         assert_eq!(communications_link_control_word.buffer(), &[0xFF; COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH]);
         assert_eq!(buffer, [0xFF; COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_communications_link_control_word_mut() {
+        let mut buffer = [0u8; COMMUNICATIONS_LINK_CONTROL_WORD_LENGTH];
+
+        let octets = match CommunicationsLinkControlWordMut::new(&mut buffer) {
+            Ok(communications_link_control_word) => communications_link_control_word.into_buffer_mut(),
+            Err(communications_link_control_word_error) => panic!("invalid communications link control word: {:?}", communications_link_control_word_error),
+        };
+
+        octets.copy_from_slice(&[0b0001_0101, 0b1010_1000, 0b1010_1100, 0x5A]);
+
+        assert_eq!(buffer, [0b0001_0101, 0b1010_1000, 0b1010_1100, 0x5A]);
     }
 }

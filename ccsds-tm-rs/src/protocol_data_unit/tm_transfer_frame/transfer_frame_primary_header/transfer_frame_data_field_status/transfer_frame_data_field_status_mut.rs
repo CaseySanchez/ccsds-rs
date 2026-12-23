@@ -146,6 +146,11 @@ impl<'a> TransferFrameDataFieldStatusMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -209,5 +214,19 @@ mod test {
 
         assert_eq!(transfer_frame_data_field_status.buffer(), &[0xFF; TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH]);
         assert_eq!(buffer, [0xFF; TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_transfer_frame_data_field_status_mut() {
+        let mut buffer = [0u8; 2];
+
+        let octets = match TransferFrameDataFieldStatusMut::new(&mut buffer) {
+            Ok(transfer_frame_data_field_status) => transfer_frame_data_field_status.into_buffer_mut(),
+            Err(transfer_frame_data_field_status_error) => panic!("invalid transfer frame data field status: {:?}", transfer_frame_data_field_status_error),
+        };
+
+        octets.copy_from_slice(&[0b1111_0111, 0xFE]);
+
+        assert_eq!(buffer, [0b1111_0111, 0xFE]);
     }
 }

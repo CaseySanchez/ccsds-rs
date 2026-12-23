@@ -41,6 +41,25 @@ impl<'a> MultiplexingProtocolDataUnit<'a> {
 
         &self.buffer[multiplexing_protocol_data_unit_packet_zone_start..multiplexing_protocol_data_unit_packet_zone_end]
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.2.1 Overview
+    pub fn into_multiplexing_protocol_data_unit_header(self) -> MultiplexingProtocolDataUnitHeader<'a> {
+        let multiplexing_protocol_data_unit_header_start = 0usize;
+        let multiplexing_protocol_data_unit_header_end = multiplexing_protocol_data_unit_header_start + MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+
+        match MultiplexingProtocolDataUnitHeader::new(&self.buffer[multiplexing_protocol_data_unit_header_start..multiplexing_protocol_data_unit_header_end]) {
+            Ok(multiplexing_protocol_data_unit_header) => multiplexing_protocol_data_unit_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.2.3 M_PDU Packet Zone
+    pub fn into_multiplexing_protocol_data_unit_packet_zone(self) -> &'a [u8] {
+        let multiplexing_protocol_data_unit_packet_zone_start = MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+        let multiplexing_protocol_data_unit_packet_zone_end = self.buffer.len();
+
+        &self.buffer[multiplexing_protocol_data_unit_packet_zone_start..multiplexing_protocol_data_unit_packet_zone_end]
+    }
 }
 
 #[cfg(test)]
@@ -77,5 +96,23 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_multiplexing_protocol_data_unit() {
+        let buffer = [0x00, 0x01, 0xAA, 0xBB];
+
+        let multiplexing_protocol_data_unit_header = match MultiplexingProtocolDataUnit::new(&buffer) {
+            Ok(multiplexing_protocol_data_unit) => multiplexing_protocol_data_unit.into_multiplexing_protocol_data_unit_header(),
+            Err(multiplexing_protocol_data_unit_error) => panic!("invalid multiplexing protocol data unit: {:?}", multiplexing_protocol_data_unit_error),
+        };
+
+        let multiplexing_protocol_data_unit_packet_zone = match MultiplexingProtocolDataUnit::new(&buffer) {
+            Ok(multiplexing_protocol_data_unit) => multiplexing_protocol_data_unit.into_multiplexing_protocol_data_unit_packet_zone(),
+            Err(multiplexing_protocol_data_unit_error) => panic!("invalid multiplexing protocol data unit: {:?}", multiplexing_protocol_data_unit_error),
+        };
+
+        assert_eq!(multiplexing_protocol_data_unit_header.buffer(), &[0x00, 0x01]);
+        assert_eq!(multiplexing_protocol_data_unit_packet_zone, &[0xAA, 0xBB]);
     }
 }

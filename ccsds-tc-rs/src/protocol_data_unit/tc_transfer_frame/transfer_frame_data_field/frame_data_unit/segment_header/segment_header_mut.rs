@@ -69,6 +69,11 @@ impl<'a> SegmentHeaderMut<'a> {
 
         Ok(())
     }
+
+    /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -111,5 +116,19 @@ mod test {
 
         assert_eq!(segment_header.buffer(), &[0xFF; SEGMENT_HEADER_LENGTH]);
         assert_eq!(buffer, [0xFF; SEGMENT_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_segment_header_mut() {
+        let mut buffer = [0u8; SEGMENT_HEADER_LENGTH];
+
+        let octets = match SegmentHeaderMut::new(&mut buffer) {
+            Ok(segment_header) => segment_header.into_buffer_mut(),
+            Err(segment_header_error) => panic!("invalid segment header: {:?}", segment_header_error),
+        };
+
+        octets.copy_from_slice(&[0b1010_1010]);
+
+        assert_eq!(buffer, [0b1010_1010]);
     }
 }

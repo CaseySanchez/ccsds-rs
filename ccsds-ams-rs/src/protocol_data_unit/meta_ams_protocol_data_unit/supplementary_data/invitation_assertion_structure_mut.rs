@@ -177,6 +177,11 @@ impl<'a> InvitationAssertionStructureMut<'a> {
     pub fn set_flow_label(&mut self, flow_label: u8) {
         self.buffer[8] = flow_label;
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.11 Invitation Assertion Structure
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -238,5 +243,15 @@ mod test {
         invitation_assertion_structure_mut.buffer_mut()[0] = 0xFF;
 
         assert_eq!(invitation_assertion_structure_mut.buffer()[0], 0xFF);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_invitation_assertion_structure_mut() {
+        let mut buffer = [0u8; INVITATION_ASSERTION_STRUCTURE_LENGTH];
+        let invitation_assertion_structure_buffer = InvitationAssertionStructureMut::new(&mut buffer).unwrap().into_buffer_mut();
+
+        invitation_assertion_structure_buffer.copy_from_slice(&[0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06]);
+
+        assert_eq!(buffer, [0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06]);
     }
 }

@@ -89,6 +89,34 @@ impl<'a> TruncatedTransferFrameMut<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
+    pub fn into_truncated_transfer_frame_primary_header_mut(self) -> TruncatedTransferFramePrimaryHeaderMut<'a> {
+        let truncated_transfer_frame_primary_header_start = 0usize;
+        let truncated_transfer_frame_primary_header_end = truncated_transfer_frame_primary_header_start + TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match TruncatedTransferFramePrimaryHeaderMut::new(&mut buffer[truncated_transfer_frame_primary_header_start..truncated_transfer_frame_primary_header_end]) {
+            Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.4 Transfer Frame Data Field
+    pub fn into_transfer_frame_data_field_mut(self) -> TransferFrameDataFieldMut<'a> {
+        let truncated_transfer_frame_primary_header_start = 0usize;
+        let truncated_transfer_frame_primary_header_end = truncated_transfer_frame_primary_header_start + TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_data_field_start = truncated_transfer_frame_primary_header_end;
+        let buffer = self.buffer;
+
+        let transfer_frame_data_field_end = buffer.len();
+
+        match TransferFrameDataFieldMut::new(&mut buffer[transfer_frame_data_field_start..transfer_frame_data_field_end]) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -170,5 +198,28 @@ mod test {
             Ok(truncated_transfer_frame) => assert!(truncated_transfer_frame.validate().is_err()),
             Err(truncated_transfer_frame_error) => panic!("{truncated_transfer_frame_error:?}"),
         }
+    }
+
+    #[test]
+    fn into_subfields_outlive_truncated_transfer_frame_mut() {
+        let mut buffer = [0u8; 7];
+
+        let mut truncated_transfer_frame_primary_header = match TruncatedTransferFrameMut::new(&mut buffer) {
+            Ok(truncated_transfer_frame) => truncated_transfer_frame.into_truncated_transfer_frame_primary_header_mut(),
+            Err(error) => panic!("{error:?}"),
+        };
+
+        truncated_transfer_frame_primary_header.buffer_mut().copy_from_slice(&[0xC1, 0x23, 0x4D, 0x75]);
+
+        assert_eq!(buffer, [0xC1, 0x23, 0x4D, 0x75, 0x00, 0x00, 0x00]);
+
+        let mut transfer_frame_data_field = match TruncatedTransferFrameMut::new(&mut buffer) {
+            Ok(truncated_transfer_frame) => truncated_transfer_frame.into_transfer_frame_data_field_mut(),
+            Err(error) => panic!("{error:?}"),
+        };
+
+        transfer_frame_data_field.buffer_mut().copy_from_slice(&[0xE5, 0xAA, 0xBB]);
+
+        assert_eq!(buffer, [0xC1, 0x23, 0x4D, 0x75, 0xE5, 0xAA, 0xBB]);
     }
 }

@@ -66,6 +66,29 @@ impl<'a> MultiplexingProtocolDataUnitMut<'a> {
 
         &mut self.buffer[multiplexing_protocol_data_unit_packet_zone_start..multiplexing_protocol_data_unit_packet_zone_end]
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.2.1 Overview
+    pub fn into_multiplexing_protocol_data_unit_header_mut(self) -> MultiplexingProtocolDataUnitHeaderMut<'a> {
+        let multiplexing_protocol_data_unit_header_start = 0usize;
+        let multiplexing_protocol_data_unit_header_end = multiplexing_protocol_data_unit_header_start + MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match MultiplexingProtocolDataUnitHeaderMut::new(&mut buffer[multiplexing_protocol_data_unit_header_start..multiplexing_protocol_data_unit_header_end]) {
+            Ok(multiplexing_protocol_data_unit_header) => multiplexing_protocol_data_unit_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.2.3 M_PDU Packet Zone
+    pub fn into_multiplexing_protocol_data_unit_packet_zone_mut(self) -> &'a mut [u8] {
+        let multiplexing_protocol_data_unit_packet_zone_start = MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+        let buffer = self.buffer;
+
+        let multiplexing_protocol_data_unit_packet_zone_end = buffer.len();
+
+        &mut buffer[multiplexing_protocol_data_unit_packet_zone_start..multiplexing_protocol_data_unit_packet_zone_end]
+    }
 }
 
 #[cfg(test)]
@@ -111,5 +134,26 @@ mod test {
 
         assert_eq!(multiplexing_protocol_data_unit.buffer(), &[0xFF; MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
         assert_eq!(buffer, [0xFF; MULTIPLEXING_PROTOCOL_DATA_UNIT_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_multiplexing_protocol_data_unit_mut() {
+        let mut buffer = [0u8; 5];
+
+        let mut multiplexing_protocol_data_unit_header = match MultiplexingProtocolDataUnitMut::new(&mut buffer) {
+            Ok(multiplexing_protocol_data_unit) => multiplexing_protocol_data_unit.into_multiplexing_protocol_data_unit_header_mut(),
+            Err(multiplexing_protocol_data_unit_error) => panic!("invalid multiplexing protocol data unit: {:?}", multiplexing_protocol_data_unit_error),
+        };
+
+        multiplexing_protocol_data_unit_header.set_first_header_pointer(1);
+
+        let multiplexing_protocol_data_unit_packet_zone = match MultiplexingProtocolDataUnitMut::new(&mut buffer) {
+            Ok(multiplexing_protocol_data_unit) => multiplexing_protocol_data_unit.into_multiplexing_protocol_data_unit_packet_zone_mut(),
+            Err(multiplexing_protocol_data_unit_error) => panic!("invalid multiplexing protocol data unit: {:?}", multiplexing_protocol_data_unit_error),
+        };
+
+        multiplexing_protocol_data_unit_packet_zone.copy_from_slice(&[0xAA, 0xBB, 0xCC]);
+
+        assert_eq!(buffer, [0x00, 0x01, 0xAA, 0xBB, 0xCC]);
     }
 }

@@ -58,6 +58,30 @@ impl<'a> TruncatedTransferFrame<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 732.1-B-3 - D1.3 Truncated Transfer Frame Primary Header
+    pub fn into_truncated_transfer_frame_primary_header(self) -> TruncatedTransferFramePrimaryHeader<'a> {
+        let truncated_transfer_frame_primary_header_start = 0usize;
+        let truncated_transfer_frame_primary_header_end = truncated_transfer_frame_primary_header_start + TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+
+        match TruncatedTransferFramePrimaryHeader::new(&self.buffer[truncated_transfer_frame_primary_header_start..truncated_transfer_frame_primary_header_end]) {
+            Ok(truncated_transfer_frame_primary_header) => truncated_transfer_frame_primary_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.1-B-3 - 4.1.4 Transfer Frame Data Field
+    pub fn into_transfer_frame_data_field(self) -> TransferFrameDataField<'a> {
+        let truncated_transfer_frame_primary_header_start = 0usize;
+        let truncated_transfer_frame_primary_header_end = truncated_transfer_frame_primary_header_start + TRUNCATED_TRANSFER_FRAME_PRIMARY_HEADER_LENGTH;
+        let transfer_frame_data_field_start = truncated_transfer_frame_primary_header_end;
+        let transfer_frame_data_field_end = self.buffer.len();
+
+        match TransferFrameDataField::new(&self.buffer[transfer_frame_data_field_start..transfer_frame_data_field_end]) {
+            Ok(transfer_frame_data_field) => transfer_frame_data_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -112,5 +136,24 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_truncated_transfer_frame() {
+        let buffer = [0xC1, 0x23, 0x4D, 0x75, 0xE5, 0xAA, 0xBB];
+
+        let truncated_transfer_frame_primary_header = match TruncatedTransferFrame::new(&buffer) {
+            Ok(truncated_transfer_frame) => truncated_transfer_frame.into_truncated_transfer_frame_primary_header(),
+            Err(error) => panic!("{error:?}"),
+        };
+
+        assert_eq!(truncated_transfer_frame_primary_header.buffer(), &buffer[..4]);
+
+        let transfer_frame_data_field = match TruncatedTransferFrame::new(&buffer) {
+            Ok(truncated_transfer_frame) => truncated_transfer_frame.into_transfer_frame_data_field(),
+            Err(error) => panic!("{error:?}"),
+        };
+
+        assert_eq!(transfer_frame_data_field.buffer(), &buffer[4..]);
     }
 }

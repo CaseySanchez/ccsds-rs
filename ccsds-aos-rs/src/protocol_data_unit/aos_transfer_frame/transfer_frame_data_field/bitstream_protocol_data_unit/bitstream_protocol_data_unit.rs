@@ -51,6 +51,25 @@ impl<'a> BitstreamProtocolDataUnit<'a> {
 
         &self.buffer[bitstream_data_zone_start..bitstream_data_zone_end]
     }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3.1 Overview
+    pub fn into_bitstream_protocol_data_unit_header(self) -> BitstreamProtocolDataUnitHeader<'a> {
+        let bitstream_protocol_data_unit_header_start = 0usize;
+        let bitstream_protocol_data_unit_header_end = bitstream_protocol_data_unit_header_start + BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+
+        match BitstreamProtocolDataUnitHeader::new(&self.buffer[bitstream_protocol_data_unit_header_start..bitstream_protocol_data_unit_header_end]) {
+            Ok(bitstream_protocol_data_unit_header) => bitstream_protocol_data_unit_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 732.0-B-5 - 4.1.4.3.4 B_PDU Bitstream Data Zone
+    pub fn into_bitstream_data_zone(self) -> &'a [u8] {
+        let bitstream_data_zone_start = BITSTREAM_PROTOCOL_DATA_UNIT_HEADER_LENGTH;
+        let bitstream_data_zone_end = self.buffer.len();
+
+        &self.buffer[bitstream_data_zone_start..bitstream_data_zone_end]
+    }
 }
 
 #[cfg(test)]
@@ -99,5 +118,23 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_bitstream_protocol_data_unit() {
+        let buffer = [0x00, 0x03, 0xF0];
+
+        let bitstream_protocol_data_unit_header = match BitstreamProtocolDataUnit::new(&buffer) {
+            Ok(bitstream_protocol_data_unit) => bitstream_protocol_data_unit.into_bitstream_protocol_data_unit_header(),
+            Err(bitstream_protocol_data_unit_error) => panic!("invalid bitstream protocol data unit: {:?}", bitstream_protocol_data_unit_error),
+        };
+
+        let bitstream_data_zone = match BitstreamProtocolDataUnit::new(&buffer) {
+            Ok(bitstream_protocol_data_unit) => bitstream_protocol_data_unit.into_bitstream_data_zone(),
+            Err(bitstream_protocol_data_unit_error) => panic!("invalid bitstream protocol data unit: {:?}", bitstream_protocol_data_unit_error),
+        };
+
+        assert_eq!(bitstream_protocol_data_unit_header.buffer(), &[0x00, 0x03]);
+        assert_eq!(bitstream_data_zone, &[0xF0]);
     }
 }

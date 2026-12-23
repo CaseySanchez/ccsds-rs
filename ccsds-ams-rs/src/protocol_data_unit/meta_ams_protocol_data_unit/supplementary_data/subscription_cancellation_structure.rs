@@ -69,6 +69,11 @@ impl<'a> SubscriptionCancellationStructure<'a> {
 
         role_number
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.17 Subscription Cancellation Structure
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -108,5 +113,13 @@ mod test {
         let buffer = [0u8; SUBSCRIPTION_CANCELLATION_STRUCTURE_LENGTH];
 
         assert_eq!(SubscriptionCancellationStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_subscription_cancellation_structure() {
+        let buffer = [0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03];
+        let subscription_cancellation_structure_buffer = SubscriptionCancellationStructure::new(&buffer).unwrap().into_buffer();
+
+        assert_eq!(subscription_cancellation_structure_buffer, &[0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03][..]);
     }
 }

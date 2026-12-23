@@ -19,6 +19,11 @@ impl<'a> AncillaryDataField<'a> {
     pub fn buffer(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 133.0-B-2 - 4.1.4.2.3 Ancillary Data Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -46,6 +51,18 @@ mod test {
 
         let octets = match AncillaryDataField::new(&buffer) {
             Ok(ancillary_data_field) => ancillary_data_field.buffer(),
+            Err(ancillary_data_field_error) => panic!("invalid ancillary data field: {:?}", ancillary_data_field_error),
+        };
+
+        assert_eq!(octets, &[0x11, 0x22]);
+    }
+
+    #[test]
+    fn into_buffer_outlives_ancillary_data_field() {
+        let buffer = [0x11, 0x22];
+
+        let octets = match AncillaryDataField::new(&buffer) {
+            Ok(ancillary_data_field) => ancillary_data_field.into_buffer(),
             Err(ancillary_data_field_error) => panic!("invalid ancillary data field: {:?}", ancillary_data_field_error),
         };
 

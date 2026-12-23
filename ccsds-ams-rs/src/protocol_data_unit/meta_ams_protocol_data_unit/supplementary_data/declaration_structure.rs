@@ -82,6 +82,28 @@ impl<'a> DeclarationStructure<'a> {
             Err(_) => self.buffer.len(),
         }
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.14 Declaration Structure
+    pub fn into_subscription_list(self) -> SubscriptionList<'a> {
+        let subscription_list_end = self.subscription_list_end();
+        let subscription_list_start = 0;
+
+        match SubscriptionList::new(&self.buffer[subscription_list_start..subscription_list_end]) {
+            Ok(subscription_list) => subscription_list,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.14 Declaration Structure
+    pub fn into_invitation_list(self) -> InvitationList<'a> {
+        let invitation_list_start = self.subscription_list_end();
+        let invitation_list_end = self.buffer.len();
+
+        match InvitationList::new(&self.buffer[invitation_list_start..invitation_list_end]) {
+            Ok(invitation_list) => invitation_list,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -117,5 +139,15 @@ mod test {
         let buffer = [0u8; 4];
 
         assert_eq!(DeclarationStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_declaration_structure() {
+        let buffer = [0x00, 0x01, 0x00, 0x05, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06, 0x00, 0x00];
+        let subscription_list = DeclarationStructure::new(&buffer).unwrap().into_subscription_list();
+        let invitation_list = DeclarationStructure::new(&buffer).unwrap().into_invitation_list();
+
+        assert_eq!(subscription_list.buffer(), &[0x00, 0x01, 0x00, 0x05, 0x00, 0x01, 0x00, 0x02, 0x03, 0x45, 0x06][..]);
+        assert_eq!(invitation_list.buffer(), &[0x00, 0x00][..]);
     }
 }

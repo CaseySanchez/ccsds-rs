@@ -69,6 +69,22 @@ impl<'a> DigitalSignature<'a> {
 
         Ok(encrypted_string_end)
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.4.1 General
+    pub fn into_nonce(self) -> &'a [u8] {
+        let nonce_start = 0;
+        let nonce_end = NONCE_LENGTH;
+
+        &self.buffer[nonce_start..nonce_end]
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.4.1 General
+    pub fn into_encrypted_string(self) -> &'a [u8] {
+        let encrypted_string_start = NONCE_LENGTH;
+        let encrypted_string_end = self.buffer.len();
+
+        &self.buffer[encrypted_string_start..encrypted_string_end]
+    }
 }
 
 #[cfg(test)]
@@ -101,5 +117,15 @@ mod test {
         let buffer = [b'a'; NONCE_LENGTH];
 
         assert_eq!(DigitalSignature::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_digital_signature() {
+        let buffer = *b"abcd\x01\x02\x03";
+        let nonce = DigitalSignature::new(&buffer).unwrap().into_nonce();
+        let encrypted_string = DigitalSignature::new(&buffer).unwrap().into_encrypted_string();
+
+        assert_eq!(nonce, b"abcd");
+        assert_eq!(encrypted_string, &[1, 2, 3]);
     }
 }

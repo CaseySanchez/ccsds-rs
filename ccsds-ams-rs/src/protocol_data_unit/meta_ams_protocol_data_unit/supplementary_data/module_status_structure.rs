@@ -136,6 +136,28 @@ impl<'a> ModuleStatusStructure<'a> {
             Err(_) => self.buffer.len(),
         }
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.15 Module Status Structure
+    pub fn into_contact_summary(self) -> ContactSummary<'a> {
+        let contact_summary_start = CONTACT_SUMMARY_START;
+        let contact_summary_end = self.contact_summary_end();
+
+        match ContactSummary::new(&self.buffer[contact_summary_start..contact_summary_end]) {
+            Ok(contact_summary) => contact_summary,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.15 Module Status Structure
+    pub fn into_declaration_structure(self) -> DeclarationStructure<'a> {
+        let declaration_structure_start = self.contact_summary_end();
+        let declaration_structure_end = self.buffer.len();
+
+        match DeclarationStructure::new(&self.buffer[declaration_structure_start..declaration_structure_end]) {
+            Ok(declaration_structure) => declaration_structure,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -175,5 +197,15 @@ mod test {
         let buffer = *b"\x00\x01\x02\x03m\0\x00\x00\x00\x00\x00";
 
         assert_eq!(ModuleStatusStructure::new(&buffer).unwrap().buffer(), &buffer[..]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_module_status_structure() {
+        let buffer = *b"\x01\x02\x03\x04m\0\x00\x00\x00\x00\x00";
+        let contact_summary = ModuleStatusStructure::new(&buffer).unwrap().into_contact_summary();
+        let declaration_structure = ModuleStatusStructure::new(&buffer).unwrap().into_declaration_structure();
+
+        assert_eq!(contact_summary.buffer(), b"m\0\x00");
+        assert_eq!(declaration_structure.buffer(), &[0x00, 0x00, 0x00, 0x00][..]);
     }
 }

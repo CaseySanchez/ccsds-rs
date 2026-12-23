@@ -22,6 +22,11 @@ impl<'a> EncapsulatedDataField<'a> {
     pub fn buffer(&self) -> &'a [u8] {
         self.buffer
     }
+
+    /// CCSDS 133.1-B-3 - 4.1.3 Encapsulated Data Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -54,5 +59,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_encapsulated_data_field() {
+        let buffer = [0xDE, 0xAD];
+
+        let octets = match EncapsulatedDataField::new(&buffer) {
+            Ok(encapsulated_data_field) => encapsulated_data_field.into_buffer(),
+            Err(encapsulated_data_field_error) => panic!("invalid encapsulated data field: {:?}", encapsulated_data_field_error),
+        };
+
+        assert_eq!(octets, &[0xDE, 0xAD]);
     }
 }

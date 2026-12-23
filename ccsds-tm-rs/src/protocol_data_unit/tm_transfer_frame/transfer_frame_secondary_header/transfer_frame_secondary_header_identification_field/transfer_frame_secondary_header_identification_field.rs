@@ -50,6 +50,11 @@ impl<'a> TransferFrameSecondaryHeaderIdentificationField<'a> {
         transfer_frame_secondary_header_length
     }
 
+
+    /// CCSDS 132.0-B-3 - 4.1.3.2 Transfer Frame Secondary Header Identification Field
+    pub fn into_buffer(self) -> &'a [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -99,5 +104,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_buffer_outlives_transfer_frame_secondary_header_identification_field() {
+        let buffer = [0b0011_1111];
+
+        let octets = match TransferFrameSecondaryHeaderIdentificationField::new(&buffer) {
+            Ok(transfer_frame_secondary_header_identification_field) => transfer_frame_secondary_header_identification_field.into_buffer(),
+            Err(transfer_frame_secondary_header_identification_field_error) => panic!("invalid transfer frame secondary header identification field: {:?}", transfer_frame_secondary_header_identification_field_error),
+        };
+
+        assert_eq!(octets, &[0b0011_1111]);
     }
 }

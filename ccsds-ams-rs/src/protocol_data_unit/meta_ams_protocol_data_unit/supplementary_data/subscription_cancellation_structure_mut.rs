@@ -119,6 +119,11 @@ impl<'a> SubscriptionCancellationStructureMut<'a> {
     pub fn set_role_number(&mut self, role_number: u8) {
         self.buffer[6] = role_number;
     }
+
+    /// CCSDS 735.1-B-1 - 5.1.5.17 Subscription Cancellation Structure
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -172,5 +177,15 @@ mod test {
         subscription_cancellation_structure_mut.buffer_mut()[0] = 0xFF;
 
         assert_eq!(subscription_cancellation_structure_mut.buffer()[0], 0xFF);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_subscription_cancellation_structure_mut() {
+        let mut buffer = [0u8; SUBSCRIPTION_CANCELLATION_STRUCTURE_LENGTH];
+        let subscription_cancellation_structure_buffer = SubscriptionCancellationStructureMut::new(&mut buffer).unwrap().into_buffer_mut();
+
+        subscription_cancellation_structure_buffer.copy_from_slice(&[0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03]);
+
+        assert_eq!(buffer, [0xFF, 0xFB, 0x00, 0x01, 0x00, 0x02, 0x03]);
     }
 }

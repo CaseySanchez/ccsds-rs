@@ -169,6 +169,11 @@ impl<'a> FrameSecurityReportMut<'a> {
     pub fn set_sequence_number_value(&mut self, sequence_number_value: u8) {
         self.buffer[3] = sequence_number_value;
     }
+
+    /// CCSDS 355.1-B-1 - 4.2.2 Frame Security Report
+    pub fn into_buffer_mut(self) -> &'a mut [u8] {
+        self.buffer
+    }
 }
 
 #[cfg(test)]
@@ -238,5 +243,19 @@ mod test {
 
         assert_eq!(frame_security_report.buffer(), &[0xFF; FRAME_SECURITY_REPORT_LENGTH]);
         assert_eq!(buffer, [0xFF; FRAME_SECURITY_REPORT_LENGTH]);
+    }
+
+    #[test]
+    fn into_buffer_mut_outlives_frame_security_report_mut() {
+        let mut buffer = [0u8; FRAME_SECURITY_REPORT_LENGTH];
+
+        let octets = match FrameSecurityReportMut::new(&mut buffer) {
+            Ok(frame_security_report) => frame_security_report.into_buffer_mut(),
+            Err(frame_security_report_error) => panic!("invalid frame security report: {:?}", frame_security_report_error),
+        };
+
+        octets.copy_from_slice(&[0b1100_1101, 0xAB, 0xCD, 0xEF]);
+
+        assert_eq!(buffer, [0b1100_1101, 0xAB, 0xCD, 0xEF]);
     }
 }

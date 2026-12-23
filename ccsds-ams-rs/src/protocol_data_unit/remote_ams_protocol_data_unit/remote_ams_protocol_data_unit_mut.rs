@@ -92,6 +92,32 @@ impl<'a> RemoteAmsProtocolDataUnitMut<'a> {
             None => Err(RemoteAmsProtocolDataUnitError::InvalidLength),
         }
     }
+
+    /// CCSDS 735.1-B-1 - 5.3.3 Envelopes
+    pub fn into_envelope_header_mut(self) -> EnvelopeHeaderMut<'a> {
+        let envelope_header_start = 0;
+        let envelope_header_end = ENVELOPE_HEADER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match EnvelopeHeaderMut::new(&mut buffer[envelope_header_start..envelope_header_end]) {
+            Ok(envelope_header) => envelope_header,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 5.3.4 Encapsulated AAMS Messages
+    pub fn into_content_mut(self) -> Result<&'a mut [u8], RemoteAmsProtocolDataUnitError> {
+        let content_start = ENVELOPE_HEADER_LENGTH;
+        let content_end = content_start + usize::from(self.envelope_header().length_of_content());
+
+        let buffer = self.buffer;
+
+        match buffer.get_mut(content_start..content_end) {
+            Some(content) => Ok(content),
+            None => Err(RemoteAmsProtocolDataUnitError::InvalidLength),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -142,5 +168,25 @@ mod test {
         remote_ams_protocol_data_unit_mut.buffer_mut()[0] = 0xFF;
 
         assert_eq!(remote_ams_protocol_data_unit_mut.buffer()[0], 0xFF);
+    }
+
+    #[test]
+    fn into_subfields_outlive_remote_ams_protocol_data_unit_mut() {
+        let mut buffer = [0u8; 14];
+        let mut envelope_header_mut = RemoteAmsProtocolDataUnitMut::new(&mut buffer).unwrap().into_envelope_header_mut();
+
+        envelope_header_mut.set_length_of_content(2);
+
+        let content = RemoteAmsProtocolDataUnitMut::new(&mut buffer).unwrap().into_content_mut().unwrap();
+
+        content.copy_from_slice(&[1, 2]);
+
+        assert_eq!(buffer, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 2]);
+
+        let mut header_only_buffer = [0u8; ENVELOPE_HEADER_LENGTH];
+
+        RemoteAmsProtocolDataUnitMut::new(&mut header_only_buffer).unwrap().into_envelope_header_mut().set_length_of_content(1);
+
+        assert_eq!(RemoteAmsProtocolDataUnitMut::new(&mut header_only_buffer).unwrap().into_content_mut().err(), Some(RemoteAmsProtocolDataUnitError::InvalidLength));
     }
 }

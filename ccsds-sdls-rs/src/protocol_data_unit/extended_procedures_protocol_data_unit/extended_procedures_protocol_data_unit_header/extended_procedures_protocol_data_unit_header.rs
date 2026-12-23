@@ -54,6 +54,17 @@ impl<'a> ExtendedProceduresProtocolDataUnitHeader<'a> {
 
         extended_procedures_data_field_length
     }
+
+    /// CCSDS 355.1-B-1 - 5.3.2.2.1.2 Extended Procedures Tag
+    pub fn into_extended_procedures_tag(self) -> ExtendedProceduresTag<'a> {
+        let extended_procedures_tag_start = 0usize;
+        let extended_procedures_tag_end = extended_procedures_tag_start + EXTENDED_PROCEDURES_TAG_LENGTH;
+
+        match ExtendedProceduresTag::new(&self.buffer[extended_procedures_tag_start..extended_procedures_tag_end]) {
+            Ok(extended_procedures_tag) => extended_procedures_tag,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -99,5 +110,17 @@ mod test {
         };
 
         assert_eq!(octets, &buffer);
+    }
+
+    #[test]
+    fn into_subfields_outlive_extended_procedures_protocol_data_unit_header() {
+        let buffer = [0b1000_0100, 0x01, 0x10];
+
+        let extended_procedures_tag = match ExtendedProceduresProtocolDataUnitHeader::new(&buffer) {
+            Ok(extended_procedures_protocol_data_unit_header) => extended_procedures_protocol_data_unit_header.into_extended_procedures_tag(),
+            Err(extended_procedures_protocol_data_unit_header_error) => panic!("invalid extended procedures protocol data unit header: {:?}", extended_procedures_protocol_data_unit_header_error),
+        };
+
+        assert_eq!(extended_procedures_tag.buffer(), &[0b1000_0100]);
     }
 }

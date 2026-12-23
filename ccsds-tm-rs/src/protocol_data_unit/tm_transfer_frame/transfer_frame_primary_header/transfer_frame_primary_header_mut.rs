@@ -160,6 +160,32 @@ impl<'a> TransferFramePrimaryHeaderMut<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.2 Master Channel Identifier
+    pub fn into_master_channel_identifier_mut(self) -> MasterChannelIdentifierMut<'a> {
+        let master_channel_identifier_start = 0usize;
+        let master_channel_identifier_end = master_channel_identifier_start + MASTER_CHANNEL_IDENTIFIER_LENGTH;
+
+        let buffer = self.buffer;
+
+        match MasterChannelIdentifierMut::new(&mut buffer[master_channel_identifier_start..master_channel_identifier_end]) {
+            Ok(master_channel_identifier) => master_channel_identifier,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 132.0-B-3 - 4.1.2.7 Transfer Frame Data Field Status
+    pub fn into_transfer_frame_data_field_status_mut(self) -> TransferFrameDataFieldStatusMut<'a> {
+        let transfer_frame_data_field_status_start = TRANSFER_FRAME_PRIMARY_HEADER_LENGTH - TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
+        let transfer_frame_data_field_status_end = transfer_frame_data_field_status_start + TRANSFER_FRAME_DATA_FIELD_STATUS_LENGTH;
+
+        let buffer = self.buffer;
+
+        match TransferFrameDataFieldStatusMut::new(&mut buffer[transfer_frame_data_field_status_start..transfer_frame_data_field_status_end]) {
+            Ok(transfer_frame_data_field_status) => transfer_frame_data_field_status,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -223,5 +249,27 @@ mod test {
 
         assert_eq!(transfer_frame_primary_header.buffer(), &[0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
         assert_eq!(buffer, [0xFF; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_transfer_frame_primary_header_mut() {
+        let mut buffer = [0u8; TRANSFER_FRAME_PRIMARY_HEADER_LENGTH];
+
+        let mut master_channel_identifier = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_master_channel_identifier_mut(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        assert_eq!(master_channel_identifier.set_spacecraft_identifier(0x2A), Ok(()));
+        assert_eq!(buffer, [0x02, 0xA0, 0x00, 0x00, 0x00, 0x00]);
+
+        let mut transfer_frame_data_field_status = match TransferFramePrimaryHeaderMut::new(&mut buffer) {
+            Ok(transfer_frame_primary_header) => transfer_frame_primary_header.into_transfer_frame_data_field_status_mut(),
+            Err(transfer_frame_primary_header_error) => panic!("invalid transfer frame primary header: {:?}", transfer_frame_primary_header_error),
+        };
+
+        transfer_frame_data_field_status.set_synchronization_flag(SynchronizationFlag::VirtualChannelAccessServiceDataUnit);
+
+        assert_eq!(buffer, [0x02, 0xA0, 0x00, 0x00, 0b0100_0000, 0x00]);
     }
 }

@@ -120,6 +120,32 @@ impl<'a> CcsdsDaySegmentedTimeCodeMut<'a> {
             Err(_) => unreachable!(),
         }
     }
+
+    /// CCSDS 301.0-B-4 - 3.3.2 P-Field
+    pub fn into_time_code_preamble_field_mut(self) -> TimeCodePreambleFieldMut<'a> {
+        let time_code_preamble_field_start = 0usize;
+        let time_code_preamble_field_end = time_code_preamble_field_start + TIME_CODE_PREAMBLE_FIELD_LENGTH;
+
+        let buffer = self.buffer;
+
+        match TimeCodePreambleFieldMut::new(&mut buffer[time_code_preamble_field_start..time_code_preamble_field_end]) {
+            Ok(time_code_preamble_field) => time_code_preamble_field,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// CCSDS 301.0-B-4 - 3.3.1 T-Field
+    pub fn into_time_specification_field_mut(self) -> TimeSpecificationFieldMut<'a> {
+        let time_specification_field_start = TIME_CODE_PREAMBLE_FIELD_LENGTH;
+        let buffer = self.buffer;
+
+        let time_specification_field_end = buffer.len();
+
+        match TimeSpecificationFieldMut::new(&mut buffer[time_specification_field_start..time_specification_field_end], self.length_of_day_segment, self.length_of_submillisecond_segment) {
+            Ok(time_specification_field) => time_specification_field,
+            Err(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -173,5 +199,28 @@ mod test {
         assert!(ccsds_day_segmented_time_code.validate().is_err());
         assert_eq!(ccsds_day_segmented_time_code.time_code_preamble_field().buffer(), &[0b0000_0000]);
         assert_eq!(ccsds_day_segmented_time_code.time_specification_field().buffer(), &[0, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn into_subfields_outlive_ccsds_day_segmented_time_code_mut() {
+        let mut buffer = [0b0100_0000, 0, 0, 0, 0, 0, 0];
+
+        let mut time_specification_field = match CcsdsDaySegmentedTimeCodeMut::new(&mut buffer) {
+            Ok(ccsds_day_segmented_time_code) => ccsds_day_segmented_time_code.into_time_specification_field_mut(),
+            Err(ccsds_day_segmented_time_code_error) => panic!("invalid time code: {:?}", ccsds_day_segmented_time_code_error),
+        };
+
+        time_specification_field.buffer_mut().copy_from_slice(&[0x00, 0x01, 0x05, 0x26, 0x5F, 0xE7]);
+
+        assert_eq!(buffer, [0b0100_0000, 0x00, 0x01, 0x05, 0x26, 0x5F, 0xE7]);
+
+        let mut time_code_preamble_field = match CcsdsDaySegmentedTimeCodeMut::new(&mut buffer) {
+            Ok(ccsds_day_segmented_time_code) => ccsds_day_segmented_time_code.into_time_code_preamble_field_mut(),
+            Err(ccsds_day_segmented_time_code_error) => panic!("invalid time code: {:?}", ccsds_day_segmented_time_code_error),
+        };
+
+        time_code_preamble_field.buffer_mut().copy_from_slice(&[0b0000_0000]);
+
+        assert_eq!(buffer, [0b0000_0000, 0x00, 0x01, 0x05, 0x26, 0x5F, 0xE7]);
     }
 }
