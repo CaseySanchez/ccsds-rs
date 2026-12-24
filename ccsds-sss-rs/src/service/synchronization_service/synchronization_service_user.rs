@@ -1,6 +1,6 @@
 use crate::service::synchronization_service::SynchronizationServiceParameters;
-use crate::service::synchronization_service::primitive::event_indication::EventIndication;
-use crate::service::synchronization_service::primitive::time_indication::TimeIndication;
+use crate::service::synchronization_service::event_indication::EventIndication;
+use crate::service::synchronization_service::time_indication::TimeIndication;
 
 /// CCSDS 853.0-M-1 - 3 Subnetwork Synchronisation Service
 pub trait SynchronizationServiceUser<Parameters: SynchronizationServiceParameters> {
@@ -15,8 +15,8 @@ pub trait SynchronizationServiceUser<Parameters: SynchronizationServiceParameter
 
 #[cfg(test)]
 mod test {
-    use crate::service::synchronization_service::primitive::event_indication::EventIndication;
-    use crate::service::synchronization_service::primitive::time_indication::TimeIndication;
+    use crate::service::synchronization_service::event_indication::EventIndication;
+    use crate::service::synchronization_service::time_indication::TimeIndication;
     use crate::service::synchronization_service::synchronization_service_user::SynchronizationServiceUser;
     use crate::service::synchronization_service::test::TestParameters;
 

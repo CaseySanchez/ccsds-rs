@@ -1,5 +1,5 @@
 use crate::service::device_discovery_service::DeviceDiscoveryServiceParameters;
-use crate::service::device_discovery_service::primitive::device_discovery_request::DeviceDiscoveryRequest;
+use crate::service::device_discovery_service::device_discovery_request::DeviceDiscoveryRequest;
 
 /// CCSDS 854.0-M-1 - 3 Subnetwork Device Discovery Service
 pub trait DeviceDiscoveryServiceProvider<Parameters: DeviceDiscoveryServiceParameters> {
@@ -12,7 +12,7 @@ pub trait DeviceDiscoveryServiceProvider<Parameters: DeviceDiscoveryServiceParam
 #[cfg(test)]
 mod test {
     use crate::service::device_discovery_service::device_discovery_service_provider::DeviceDiscoveryServiceProvider;
-    use crate::service::device_discovery_service::primitive::device_discovery_request::DeviceDiscoveryRequest;
+    use crate::service::device_discovery_service::device_discovery_request::DeviceDiscoveryRequest;
     use crate::service::device_discovery_service::test::TestParameters;
 
     struct RecordingProvider {

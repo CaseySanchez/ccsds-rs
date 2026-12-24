@@ -2,14 +2,14 @@ pub mod memory_access_service;
 
 #[cfg(test)]
 pub(crate) mod test {
-    use crate::service::memory_access_service::primitive::memory_access_result_indication::MemoryAccessResultIndication;
+    use crate::service::memory_access_service::memory_access_result_indication::MemoryAccessResultIndication;
     use crate::service::memory_access_service::memory_access_service_provider::MemoryAccessServiceProvider;
     use crate::service::memory_access_service::memory_access_service_user::MemoryAccessServiceUser;
-    use crate::service::memory_access_service::primitive::read_indication::ReadIndication;
-    use crate::service::memory_access_service::primitive::read_modify_write_request::ReadModifyWriteRequest;
-    use crate::service::memory_access_service::primitive::read_request::ReadRequest;
+    use crate::service::memory_access_service::read_indication::ReadIndication;
+    use crate::service::memory_access_service::read_modify_write_request::ReadModifyWriteRequest;
+    use crate::service::memory_access_service::read_request::ReadRequest;
     use crate::service::memory_access_service::test::TestParameters;
-    use crate::service::memory_access_service::primitive::write_request::WriteRequest;
+    use crate::service::memory_access_service::write_request::WriteRequest;
 
     pub(crate) fn read_request(memory_access_service_access_point_address: u8) -> ReadRequest<TestParameters> {
         ReadRequest {

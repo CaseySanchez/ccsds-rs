@@ -5,10 +5,10 @@ mod test {
     use crate::service::synchronization_service::EventSubscription;
     use crate::service::synchronization_service::StartStop;
     use crate::service::synchronization_service::event_subscriptions::EventSubscriptions;
-    use crate::service::synchronization_service::primitive::event_indication::EventIndication;
-    use crate::service::synchronization_service::primitive::event_request::EventRequest;
-    use crate::service::synchronization_service::primitive::time_indication::TimeIndication;
-    use crate::service::synchronization_service::primitive::time_request::TimeRequest;
+    use crate::service::synchronization_service::event_indication::EventIndication;
+    use crate::service::synchronization_service::event_request::EventRequest;
+    use crate::service::synchronization_service::time_indication::TimeIndication;
+    use crate::service::synchronization_service::time_request::TimeRequest;
     use crate::service::synchronization_service::synchronization_service_provider::SynchronizationServiceProvider;
     use crate::service::synchronization_service::synchronization_service_user::SynchronizationServiceUser;
     use crate::service::synchronization_service::test::TestParameters;

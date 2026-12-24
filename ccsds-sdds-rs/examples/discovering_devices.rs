@@ -3,9 +3,9 @@
 use ccsds_sdds_rs::service::device_discovery_service::DeviceDiscoveryServiceParameters;
 use ccsds_sdds_rs::service::device_discovery_service::device_discovery_service_provider::DeviceDiscoveryServiceProvider;
 use ccsds_sdds_rs::service::device_discovery_service::device_discovery_service_user::DeviceDiscoveryServiceUser;
-use ccsds_sdds_rs::service::device_discovery_service::primitive::device_discovery_indication::DeviceDiscoveryIndication;
-use ccsds_sdds_rs::service::device_discovery_service::primitive::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
-use ccsds_sdds_rs::service::device_discovery_service::primitive::device_discovery_request::DeviceDiscoveryRequest;
+use ccsds_sdds_rs::service::device_discovery_service::device_discovery_indication::DeviceDiscoveryIndication;
+use ccsds_sdds_rs::service::device_discovery_service::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
+use ccsds_sdds_rs::service::device_discovery_service::device_discovery_request::DeviceDiscoveryRequest;
 
 const DEVICE_DISCOVERY_SERVICE_ACCESS_POINT_ADDRESS: u8 = 0x01;
 const DEVICE_ADDRESSES: [u16; 2] = [0x0010, 0x0020];

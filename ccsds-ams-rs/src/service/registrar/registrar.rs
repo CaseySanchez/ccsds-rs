@@ -28,8 +28,8 @@ use crate::protocol_data_unit::meta_ams_protocol_data_unit::meta_ams_protocol_da
 use crate::service::asynchronous_message_service::FLOW_LABEL_DEFAULT;
 use crate::service::asynchronous_message_service::FaultExpression;
 use crate::service::asynchronous_message_service::fault_indication::FaultIndication;
-use crate::service::transport_service::TransportIndication;
-use crate::service::transport_service::TransportRequest;
+use crate::service::transport_service::transport_indication::TransportIndication;
+use crate::service::transport_service::transport_request::TransportRequest;
 
 /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
 pub struct Registrar<'s, ManagementInformationBase, RegistrarClock, Address> {
@@ -303,7 +303,7 @@ mod test {
     use crate::service::test::MetaAmsRecorder;
     use crate::service::test::REGISTRAR_ADDRESS;
     use crate::service::test::RegistrarPools;
-    use crate::service::transport_service::TransportIndication;
+    use crate::service::transport_service::transport_indication::TransportIndication;
 
     #[test]
     fn announces_to_configuration_server() {

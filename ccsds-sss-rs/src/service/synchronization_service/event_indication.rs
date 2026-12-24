@@ -10,7 +10,7 @@ pub struct EventIndication<Parameters: SynchronizationServiceParameters> {
 
 #[cfg(test)]
 mod test {
-    use crate::service::synchronization_service::primitive::event_indication::EventIndication;
+    use crate::service::synchronization_service::event_indication::EventIndication;
     use crate::service::synchronization_service::test::TestParameters;
 
     #[test]

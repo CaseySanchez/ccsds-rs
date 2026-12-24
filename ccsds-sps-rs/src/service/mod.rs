@@ -6,9 +6,9 @@ mod test {
     use crate::service::packet_service::ServiceClass;
     use crate::service::packet_service::packet_service_provider::PacketServiceProvider;
     use crate::service::packet_service::packet_service_user::PacketServiceUser;
-    use crate::service::packet_service::primitive::packet_failure_indication::PacketFailureIndication;
-    use crate::service::packet_service::primitive::packet_receive_indication::PacketReceiveIndication;
-    use crate::service::packet_service::primitive::packet_send_request::PacketSendRequest;
+    use crate::service::packet_service::packet_failure_indication::PacketFailureIndication;
+    use crate::service::packet_service::packet_receive_indication::PacketReceiveIndication;
+    use crate::service::packet_service::packet_send_request::PacketSendRequest;
 
     struct TestUser {
         data: [u8; 4],

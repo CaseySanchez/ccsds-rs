@@ -87,8 +87,8 @@ pub(crate) mod test {
     use crate::service::remote_ams_gateway::remote_ams_gateway::RemoteAmsGateway;
     use crate::service::remote_ams_gateway::remote_ams_gateway::RemoteAmsGatewayOutput;
     use crate::service::remote_ams_gateway::remote_ams_gateway::RemoteAmsGatewayOutputs;
-    use crate::service::transport_service::TransportIndication;
-    use crate::service::transport_service::TransportRequest;
+    use crate::service::transport_service::transport_indication::TransportIndication;
+    use crate::service::transport_service::transport_request::TransportRequest;
 
     pub(crate) const TRANSPORT_SERVICE_DATA_UNIT_LENGTH_MAXIMUM: usize = 128;
     pub(crate) const META_AMS_PROTOCOL_DATA_UNIT_LENGTH_MAXIMUM: usize = 256;

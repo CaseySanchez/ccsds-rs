@@ -28,7 +28,7 @@ use ccsds_ltp_rs::service::engine::engine::Engine;
 use ccsds_ltp_rs::service::licklider_transmission_protocol_service::Indication;
 use ccsds_ltp_rs::service::licklider_transmission_protocol_service::transmission_request::TransmissionRequest;
 use ccsds_ltp_rs::service::service_data_aggregation_service::service_data_aggregation_indication::ServiceDataAggregationIndication;
-use ccsds_ltp_rs::service::underlying_communication_protocol_service::SegmentRequest;
+use ccsds_ltp_rs::service::underlying_communication_protocol_service::segment_request::SegmentRequest;
 use core::convert::Infallible;
 use core::future::pending;
 use core::time::Duration;

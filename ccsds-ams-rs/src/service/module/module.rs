@@ -62,8 +62,8 @@ use crate::service::asynchronous_message_service::register_request::RegisterRequ
 use crate::service::asynchronous_message_service::reply_request::ReplyRequest;
 use crate::service::asynchronous_message_service::send_request::SendRequest;
 use crate::service::asynchronous_message_service::unregister_request::UnregisterRequest;
-use crate::service::transport_service::TransportIndication;
-use crate::service::transport_service::TransportRequest;
+use crate::service::transport_service::transport_indication::TransportIndication;
+use crate::service::transport_service::transport_request::TransportRequest;
 
 /// CCSDS 735.1-B-1 - 4.3 Application AMS Communication Procedures
 pub struct Module<'s, ManagementInformationBase, ModuleClock, Address> {
@@ -858,7 +858,7 @@ mod test {
     use crate::service::test::ModuleRecorder;
     use crate::service::test::Pools;
     use crate::service::test::REGISTRAR_ADDRESS;
-    use crate::service::transport_service::TransportIndication;
+    use crate::service::transport_service::transport_indication::TransportIndication;
 
     #[test]
     fn publishes_to_each_subscriber() {

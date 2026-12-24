@@ -1,6 +1,6 @@
 use crate::service::synchronization_service::SynchronizationServiceParameters;
-use crate::service::synchronization_service::primitive::event_request::EventRequest;
-use crate::service::synchronization_service::primitive::time_request::TimeRequest;
+use crate::service::synchronization_service::event_request::EventRequest;
+use crate::service::synchronization_service::time_request::TimeRequest;
 
 /// CCSDS 853.0-M-1 - 3 Subnetwork Synchronisation Service
 pub trait SynchronizationServiceProvider<Parameters: SynchronizationServiceParameters> {
@@ -16,8 +16,8 @@ pub trait SynchronizationServiceProvider<Parameters: SynchronizationServiceParam
 #[cfg(test)]
 mod test {
     use crate::service::synchronization_service::StartStop;
-    use crate::service::synchronization_service::primitive::event_request::EventRequest;
-    use crate::service::synchronization_service::primitive::time_request::TimeRequest;
+    use crate::service::synchronization_service::event_request::EventRequest;
+    use crate::service::synchronization_service::time_request::TimeRequest;
     use crate::service::synchronization_service::synchronization_service_provider::SynchronizationServiceProvider;
     use crate::service::synchronization_service::test::TestParameters;
 

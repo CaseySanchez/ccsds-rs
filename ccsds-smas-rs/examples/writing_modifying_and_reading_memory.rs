@@ -4,11 +4,11 @@ use ccsds_smas_rs::service::memory_access_service::MemoryAccessServiceParameters
 use ccsds_smas_rs::service::memory_access_service::ReadModifyWriteError;
 use ccsds_smas_rs::service::memory_access_service::memory_access_service_provider::MemoryAccessServiceProvider;
 use ccsds_smas_rs::service::memory_access_service::memory_access_service_user::MemoryAccessServiceUser;
-use ccsds_smas_rs::service::memory_access_service::primitive::memory_access_result_indication::MemoryAccessResultIndication;
-use ccsds_smas_rs::service::memory_access_service::primitive::read_indication::ReadIndication;
-use ccsds_smas_rs::service::memory_access_service::primitive::read_modify_write_request::ReadModifyWriteRequest;
-use ccsds_smas_rs::service::memory_access_service::primitive::read_request::ReadRequest;
-use ccsds_smas_rs::service::memory_access_service::primitive::write_request::WriteRequest;
+use ccsds_smas_rs::service::memory_access_service::memory_access_result_indication::MemoryAccessResultIndication;
+use ccsds_smas_rs::service::memory_access_service::read_indication::ReadIndication;
+use ccsds_smas_rs::service::memory_access_service::read_modify_write_request::ReadModifyWriteRequest;
+use ccsds_smas_rs::service::memory_access_service::read_request::ReadRequest;
+use ccsds_smas_rs::service::memory_access_service::write_request::WriteRequest;
 
 const MEMORY_LENGTH: usize = 8;
 const MEMORY_ACCESS_SERVICE_ACCESS_POINT_ADDRESS: u8 = 0x01;

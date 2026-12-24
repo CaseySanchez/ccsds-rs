@@ -11,7 +11,7 @@ pub struct EventRequest<Parameters: SynchronizationServiceParameters> {
 #[cfg(test)]
 mod test {
     use crate::service::synchronization_service::StartStop;
-    use crate::service::synchronization_service::primitive::event_request::EventRequest;
+    use crate::service::synchronization_service::event_request::EventRequest;
     use crate::service::synchronization_service::test::TestParameters;
 
     #[test]

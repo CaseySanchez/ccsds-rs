@@ -1,4 +1,6 @@
-pub mod primitive;
+pub mod device_discovery_request;
+pub mod device_discovery_indication;
+pub mod device_discovery_loss_indication;
 pub mod device_discovery_service_provider;
 pub mod device_discovery_service_user;
 

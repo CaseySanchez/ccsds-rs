@@ -1,5 +1,5 @@
 use crate::service::test_service::TestServiceParameters;
-use crate::service::test_service::primitive::test_indication::TestIndication;
+use crate::service::test_service::test_indication::TestIndication;
 
 /// CCSDS 855.0-M-1 - 3 Subnetwork Test Service
 pub trait TestServiceUser<Parameters: TestServiceParameters> {
@@ -13,7 +13,7 @@ pub trait TestServiceUser<Parameters: TestServiceParameters> {
 mod test {
     use crate::service::test_service::GoNoGo;
     use crate::service::test_service::TestStatus;
-    use crate::service::test_service::primitive::test_indication::TestIndication;
+    use crate::service::test_service::test_indication::TestIndication;
     use crate::service::test_service::test::TestParameters;
     use crate::service::test_service::test_service_user::TestServiceUser;
 

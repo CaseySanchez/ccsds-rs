@@ -19,7 +19,7 @@ pub struct WriteRequest<Parameters: MemoryAccessServiceParameters, Data> {
 #[cfg(test)]
 mod test {
     use crate::service::memory_access_service::test::TestParameters;
-    use crate::service::memory_access_service::primitive::write_request::WriteRequest;
+    use crate::service::memory_access_service::write_request::WriteRequest;
 
     #[test]
     fn carries_parameters() {

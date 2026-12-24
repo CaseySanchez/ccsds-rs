@@ -14,7 +14,7 @@ mod test {
     use crate::service::test_service::GoNoGo;
     use crate::service::test_service::TestStatus;
     use crate::service::test_service::test::TestParameters;
-    use crate::service::test_service::primitive::test_indication::TestIndication;
+    use crate::service::test_service::test_indication::TestIndication;
 
     #[test]
     fn carries_parameters() {

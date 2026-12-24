@@ -16,7 +16,7 @@ pub struct ReadIndication<Parameters: MemoryAccessServiceParameters, Data> {
 
 #[cfg(test)]
 mod test {
-    use crate::service::memory_access_service::primitive::read_indication::ReadIndication;
+    use crate::service::memory_access_service::read_indication::ReadIndication;
     use crate::service::memory_access_service::test::TestParameters;
 
     #[test]

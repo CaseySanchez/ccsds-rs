@@ -1,5 +1,5 @@
 use crate::service::test_service::TestServiceParameters;
-use crate::service::test_service::primitive::test_request::TestRequest;
+use crate::service::test_service::test_request::TestRequest;
 
 /// CCSDS 855.0-M-1 - 3 Subnetwork Test Service
 pub trait TestServiceProvider<Parameters: TestServiceParameters> {
@@ -11,7 +11,7 @@ pub trait TestServiceProvider<Parameters: TestServiceParameters> {
 
 #[cfg(test)]
 mod test {
-    use crate::service::test_service::primitive::test_request::TestRequest;
+    use crate::service::test_service::test_request::TestRequest;
     use crate::service::test_service::test::TestParameters;
     use crate::service::test_service::test_service_provider::TestServiceProvider;
 

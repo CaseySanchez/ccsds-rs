@@ -16,8 +16,8 @@ use crate::function::management_information_base::ConfigurationServerManagementI
 use crate::service::configuration_server::configuration_server::ConfigurationServerOutput;
 use crate::service::configuration_server::configuration_server::ConfigurationServerOutputs;
 use crate::service::module::Clock;
-use crate::service::transport_service::TransportIndication;
-use crate::service::transport_service::TransportRequest;
+use crate::service::transport_service::transport_indication::TransportIndication;
+use crate::service::transport_service::transport_request::TransportRequest;
 
 /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
 enum Event<'b, Address> {

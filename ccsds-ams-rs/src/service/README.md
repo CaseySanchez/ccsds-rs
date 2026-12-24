@@ -11,4 +11,4 @@ Implements the Asynchronous Message Service primitives, the module, registrar, c
 | [registrar](./registrar/) | Implements the service provider at an AMS registrar (4.2). |
 | [configuration_server](./configuration_server/) | Implements the service provider at an AMS configuration server (4.2). |
 | [remote_ams_gateway](./remote_ams_gateway/) | Implements the service provider at an AMS RAMS gateway (4.4). |
-| [transport_service](./transport_service.rs) | Implements the TRANSPORT.request and TRANSPORT.indication primitives (3.2). |
+| [transport_service](./transport_service/) | Implements the TRANSPORT.request and TRANSPORT.indication primitives (3.2). |

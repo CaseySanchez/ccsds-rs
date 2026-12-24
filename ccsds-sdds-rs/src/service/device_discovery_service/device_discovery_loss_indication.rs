@@ -9,7 +9,7 @@ pub struct DeviceDiscoveryLossIndication<Parameters: DeviceDiscoveryServiceParam
 
 #[cfg(test)]
 mod test {
-    use crate::service::device_discovery_service::primitive::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
+    use crate::service::device_discovery_service::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
     use crate::service::device_discovery_service::test::TestParameters;
 
     #[test]

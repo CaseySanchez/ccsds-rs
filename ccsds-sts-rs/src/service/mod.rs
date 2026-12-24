@@ -4,8 +4,8 @@ pub mod test_service;
 mod test {
     use crate::service::test_service::GoNoGo;
     use crate::service::test_service::TestStatus;
-    use crate::service::test_service::primitive::test_indication::TestIndication;
-    use crate::service::test_service::primitive::test_request::TestRequest;
+    use crate::service::test_service::test_indication::TestIndication;
+    use crate::service::test_service::test_request::TestRequest;
     use crate::service::test_service::test::TestParameters;
     use crate::service::test_service::test_service_provider::TestServiceProvider;
     use crate::service::test_service::test_service_user::TestServiceUser;

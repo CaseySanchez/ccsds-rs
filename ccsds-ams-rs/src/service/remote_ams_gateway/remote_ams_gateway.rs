@@ -32,8 +32,8 @@ use crate::service::asynchronous_message_service::message_indication::MessageInd
 use crate::service::asynchronous_message_service::register_indication::RegisterIndication;
 use crate::service::asynchronous_message_service::send_request::SendRequest;
 use crate::service::asynchronous_message_service::unregister_indication::UnregisterIndication;
-use crate::service::transport_service::TransportIndication;
-use crate::service::transport_service::TransportRequest;
+use crate::service::transport_service::transport_indication::TransportIndication;
+use crate::service::transport_service::transport_request::TransportRequest;
 
 /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
 pub struct RemoteAmsGateway<'s, ManagementInformationBase: RemoteAmsGatewayManagementInformationBase> {
@@ -324,7 +324,7 @@ mod test {
     use crate::service::remote_ams_gateway::remote_ams_gateway::RemoteAmsGatewayOutput;
     use crate::service::test::RemoteAmsRecorder;
     use crate::service::test::remote_ams_gateway;
-    use crate::service::transport_service::TransportIndication;
+    use crate::service::transport_service::transport_indication::TransportIndication;
 
     #[test]
     fn declares_and_establishes_petitions_with_neighbors() {

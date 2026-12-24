@@ -1,6 +1,6 @@
 use crate::service::memory_access_service::MemoryAccessServiceParameters;
-use crate::service::memory_access_service::primitive::memory_access_result_indication::MemoryAccessResultIndication;
-use crate::service::memory_access_service::primitive::read_indication::ReadIndication;
+use crate::service::memory_access_service::memory_access_result_indication::MemoryAccessResultIndication;
+use crate::service::memory_access_service::read_indication::ReadIndication;
 
 /// CCSDS 852.0-M-1 - 3 Subnetwork Memory Access Service
 pub trait MemoryAccessServiceUser<Parameters: MemoryAccessServiceParameters> {
@@ -16,8 +16,8 @@ pub trait MemoryAccessServiceUser<Parameters: MemoryAccessServiceParameters> {
 #[cfg(test)]
 mod test {
     use crate::service::memory_access_service::memory_access_service_user::MemoryAccessServiceUser;
-    use crate::service::memory_access_service::primitive::memory_access_result_indication::MemoryAccessResultIndication;
-    use crate::service::memory_access_service::primitive::read_indication::ReadIndication;
+    use crate::service::memory_access_service::memory_access_result_indication::MemoryAccessResultIndication;
+    use crate::service::memory_access_service::read_indication::ReadIndication;
     use crate::service::memory_access_service::test::TestParameters;
     use crate::service::test::memory_access_result_indication;
     use crate::service::test::read_indication;

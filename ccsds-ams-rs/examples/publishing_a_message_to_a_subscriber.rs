@@ -39,8 +39,8 @@ use ccsds_ams_rs::service::module::module::ModuleOutputs;
 use ccsds_ams_rs::service::registrar::registrar::Registrar;
 use ccsds_ams_rs::service::registrar::registrar::RegistrarOutput;
 use ccsds_ams_rs::service::registrar::registrar::RegistrarOutputs;
-use ccsds_ams_rs::service::transport_service::TransportIndication;
-use ccsds_ams_rs::service::transport_service::TransportRequest;
+use ccsds_ams_rs::service::transport_service::transport_indication::TransportIndication;
+use ccsds_ams_rs::service::transport_service::transport_request::TransportRequest;
 
 // Each transport service address is one ASCII digit, which is also its endpoint name.
 const CONFIGURATION_SERVER_ADDRESS: u8 = b'1';

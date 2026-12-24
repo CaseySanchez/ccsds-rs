@@ -4,9 +4,9 @@ pub mod device_discovery_service;
 mod test {
     use crate::service::device_discovery_service::device_discovery_service_provider::DeviceDiscoveryServiceProvider;
     use crate::service::device_discovery_service::device_discovery_service_user::DeviceDiscoveryServiceUser;
-    use crate::service::device_discovery_service::primitive::device_discovery_indication::DeviceDiscoveryIndication;
-    use crate::service::device_discovery_service::primitive::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
-    use crate::service::device_discovery_service::primitive::device_discovery_request::DeviceDiscoveryRequest;
+    use crate::service::device_discovery_service::device_discovery_indication::DeviceDiscoveryIndication;
+    use crate::service::device_discovery_service::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
+    use crate::service::device_discovery_service::device_discovery_request::DeviceDiscoveryRequest;
     use crate::service::device_discovery_service::test::TestParameters;
 
     struct TestUser {

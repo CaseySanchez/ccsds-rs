@@ -1,7 +1,7 @@
 pub use crate::function::Destination;
 pub use crate::function::MessageParameters;
 pub use crate::function::message_transmission_procedure::MessageTransmissionProcedureError;
-pub use crate::service::transport_service::TransportRequest;
+pub use crate::service::transport_service::transport_request::TransportRequest;
 
 use crate::function::construct_application_ams_message;
 use crate::function::management_information_base::ModuleManagementInformationBase;

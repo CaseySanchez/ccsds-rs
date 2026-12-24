@@ -44,7 +44,7 @@ impl<ServiceAccessPointAddress, Priority, Channel, Data: AsRef<[u8]>> PacketSend
 mod test {
     use crate::service::packet_service::PacketServiceError;
     use crate::service::packet_service::ServiceClass;
-    use crate::service::packet_service::primitive::packet_send_request::PacketSendRequest;
+    use crate::service::packet_service::packet_send_request::PacketSendRequest;
 
     #[test]
     fn accepts_parameters_supplied_by_management() {

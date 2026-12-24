@@ -15,7 +15,7 @@ pub struct ReadRequest<Parameters: MemoryAccessServiceParameters> {
 
 #[cfg(test)]
 mod test {
-    use crate::service::memory_access_service::primitive::read_request::ReadRequest;
+    use crate::service::memory_access_service::read_request::ReadRequest;
     use crate::service::memory_access_service::test::TestParameters;
 
     #[test]

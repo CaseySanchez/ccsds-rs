@@ -9,7 +9,7 @@ pub struct TimeIndication<Parameters: SynchronizationServiceParameters> {
 #[cfg(test)]
 mod test {
     use crate::service::synchronization_service::test::TestParameters;
-    use crate::service::synchronization_service::primitive::time_indication::TimeIndication;
+    use crate::service::synchronization_service::time_indication::TimeIndication;
 
     #[test]
     fn carries_parameters() {

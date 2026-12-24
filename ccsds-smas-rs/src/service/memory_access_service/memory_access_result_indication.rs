@@ -13,7 +13,7 @@ pub struct MemoryAccessResultIndication<Parameters: MemoryAccessServiceParameter
 
 #[cfg(test)]
 mod test {
-    use crate::service::memory_access_service::primitive::memory_access_result_indication::MemoryAccessResultIndication;
+    use crate::service::memory_access_service::memory_access_result_indication::MemoryAccessResultIndication;
     use crate::service::memory_access_service::test::TestParameters;
 
     #[test]

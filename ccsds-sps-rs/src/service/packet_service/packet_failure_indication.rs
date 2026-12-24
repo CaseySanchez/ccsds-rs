@@ -18,7 +18,7 @@ impl<ServiceAccessPointAddress, FailureMetadata> PacketFailureIndication<Service
 
 #[cfg(test)]
 mod test {
-    use crate::service::packet_service::primitive::packet_failure_indication::PacketFailureIndication;
+    use crate::service::packet_service::packet_failure_indication::PacketFailureIndication;
 
     #[test]
     fn carries_parameters() {
