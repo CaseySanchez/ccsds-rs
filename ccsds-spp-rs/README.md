@@ -23,7 +23,19 @@ The `async` feature also depends on [ccsds-io-rs](../ccsds-io-rs/), which no doc
 | --- | --- |
 | `async` | Adds `AsyncSendingEnd` and `AsyncReceivingEnd`, which call the sync providers and await the underlying subnetwork through the `ccsds-io-rs` traits. |
 
-With `async`, the underlying subnetwork implements `Deliver<&[u8]>` and `Receive` with `Item<'b> = &'b [u8]` from `ccsds-io-rs`. Spawning a wrapper as a task requires `'static` pools (e.g., `static_cell::StaticCell` or `Box::leak`).
+With `async`, the underlying subnetwork implements `Deliver<&[u8]>` and `Receive` with `Item<'b> = &'b [u8]` from `ccsds-io-rs`. Spawning a wrapper as a task requires `'static` pools (e.g., `static_cell::StaticCell` or `Box::leak`). Over a byte stream, `SpacePacketFraming` delimits Space Packets for the `ccsds-io-rs` `StreamReceive`.
+
+## Async Examples
+
+| Name | Description |
+| --- | --- |
+| [space_packet_channel_embassy](./examples/space_packet_channel_embassy.rs) | The async sending and receiving ends over a `ccsds-io-rs` `embassy-channel` channel of `heapless::Vec` on `embassy-executor` (`platform-std`). |
+| [space_packet_stream_tokio](./examples/space_packet_stream_tokio.rs) | The async sending and receiving ends over a tokio duplex stream, framed by `SpacePacketFraming`, through the `ccsds-io-rs` `stream` feature and `embedded-io-adapters`. |
+
+```sh
+cargo run -p ccsds-spp-rs --features async --example space_packet_channel_embassy
+cargo run -p ccsds-spp-rs --features async --example space_packet_stream_tokio
+```
 
 ## Examples
 

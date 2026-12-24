@@ -10,7 +10,7 @@ async = ["dep:ccsds-io-rs"]
 ccsds-io-rs = { path = "../ccsds-io-rs", optional = true }
 
 [dev-dependencies]
-ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support"] }
+ccsds-io-rs = { path = "../ccsds-io-rs", features = ["stream", "test-support"] }
 
 [lints]
 workspace = true

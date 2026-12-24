@@ -137,11 +137,14 @@ pub(crate) mod test {
 
     #[cfg(feature = "async")]
     mod async_end_to_end {
+        use ccsds_io_rs::stream::deliver::StreamDeliver;
+        use ccsds_io_rs::stream::receive::StreamReceive;
         use ccsds_io_rs::test_support::RecordingDeliver;
         use ccsds_io_rs::test_support::ReplayReceive;
         use ccsds_io_rs::test_support::block_on;
 
         use crate::function::packet_reception_function::packet_reception_function::PacketReceptionFunction;
+        use crate::protocol_data_unit::space_packet::space_packet_framing::SpacePacketFraming;
         use crate::service::octet_string_service::DataLossIndicator;
         use crate::service::receiving_end::Indication;
         use crate::service::receiving_end::async_receiving_end::AsyncReceivingEnd;
@@ -198,6 +201,55 @@ pub(crate) mod test {
                     assert_eq!(packet_indication.space_packet, &space_packet);
                     assert_eq!(packet_indication.application_process_identifier, 0x123);
                 },
+                Ok(Indication::OctetStringIndication(_)) => panic!("unexpected octet string indication"),
+                Err(async_receiving_end_error) => panic!("packet reception failed: {:?}", async_receiving_end_error),
+            }
+        }
+
+        #[test]
+        fn transfers_space_packets_through_stream_end_to_end() {
+            let mut packet_assembly_functions = packet_assembly_functions();
+            let mut packet_extraction_functions = packet_extraction_functions();
+            let mut stream = [0u8; SPACE_PACKET_BUFFER_LENGTH];
+            let octet_string = [0xDE, 0xAD, 0xBE, 0xEF];
+            let space_packet = [0x01, 0x23, 0xC0, 0x00, 0x00, 0x01, 0xCA, 0xFE];
+            let mut buffer = [0u8; SPACE_PACKET_BUFFER_LENGTH];
+
+            let stream_length = {
+                let sending_end = SendingEnd::new(&mut packet_assembly_functions, packet_transfer_function(SPACE_PACKET_BUFFER_LENGTH));
+                let mut async_sending_end = AsyncSendingEnd::new(sending_end, StreamDeliver::new(&mut stream[..]));
+
+                if let Err(async_sending_end_error) = block_on(async_sending_end.octet_string_request(&octet_string_request(&octet_string, 0x124), &mut buffer)) {
+                    panic!("octet string request failed: {:?}", async_sending_end_error);
+                }
+
+                if let Err(async_sending_end_error) = block_on(async_sending_end.packet_request(packet_request(&space_packet, None))) {
+                    panic!("packet request failed: {:?}", async_sending_end_error);
+                }
+
+                SPACE_PACKET_BUFFER_LENGTH - async_sending_end.lower().writer().len()
+            };
+
+            let stream_receive = match StreamReceive::<_, _, SPACE_PACKET_BUFFER_LENGTH>::new(&stream[..stream_length], SpacePacketFraming) {
+                Ok(stream_receive) => stream_receive,
+                Err(stream_receive_error) => panic!("invalid length: {:?}", stream_receive_error),
+            };
+
+            let receiving_end = ReceivingEnd::new(PacketReceptionFunction::new(&SERVICE_ACCESS_POINTS), &mut packet_extraction_functions);
+            let mut async_receiving_end = AsyncReceivingEnd::new(receiving_end, stream_receive);
+            let mut receive_buffer = [0u8; SPACE_PACKET_BUFFER_LENGTH];
+
+            match block_on(async_receiving_end.receive(&mut receive_buffer)) {
+                Ok(Indication::OctetStringIndication(octet_string_indication)) => {
+                    assert_eq!(octet_string_indication.octet_string, &octet_string);
+                    assert_eq!(octet_string_indication.data_loss_indicator, Some(DataLossIndicator::NoDataLost));
+                },
+                Ok(Indication::PacketIndication(_)) => panic!("unexpected packet indication"),
+                Err(async_receiving_end_error) => panic!("packet reception failed: {:?}", async_receiving_end_error),
+            }
+
+            match block_on(async_receiving_end.receive(&mut receive_buffer)) {
+                Ok(Indication::PacketIndication(packet_indication)) => assert_eq!(packet_indication.space_packet, &space_packet),
                 Ok(Indication::OctetStringIndication(_)) => panic!("unexpected octet string indication"),
                 Err(async_receiving_end_error) => panic!("packet reception failed: {:?}", async_receiving_end_error),
             }

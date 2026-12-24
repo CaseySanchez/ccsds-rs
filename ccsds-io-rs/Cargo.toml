@@ -5,8 +5,25 @@ edition.workspace = true
 
 [features]
 test-support = []
+embassy-channel = ["dep:embassy-sync"]
+stream = ["dep:embedded-io-async"]
+embassy-udp = ["dep:embassy-net", "embassy-net/medium-ethernet", "embassy-net/proto-ipv4", "embassy-net/udp"]
+tokio-channel = ["dep:tokio", "tokio/sync"]
+tokio-udp = ["dep:tokio", "tokio/net"]
 
 [dependencies]
+embassy-net = { version = "0.9", optional = true }
+embassy-sync = { version = "0.9", optional = true }
+embedded-io-async = { version = "0.7", optional = true }
+tokio = { version = "1", optional = true, default-features = false }
+
+[dev-dependencies]
+critical-section = { version = "1", features = ["std"] }
+embassy-net = { version = "0.9", features = ["medium-ip", "proto-ipv4", "udp"] }
+embassy-net-driver = "0.2"
+embassy-time = { version = "0.5", features = ["generic-queue-8", "std"] }
+heapless = "0.9"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync"] }
 
 [lints]
 workspace = true

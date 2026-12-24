@@ -4,6 +4,9 @@ pub mod encapsulated_data_field;
 pub mod encapsulation_packet;
 pub mod encapsulation_packet_mut;
 
+#[cfg(feature = "async")]
+pub mod encapsulation_packet_framing;
+
 pub use crate::protocol_data_unit::encapsulation_packet::packet_header::PacketHeaderError;
 
 /// CCSDS 133.1-B-3 - 4.1.1 General
