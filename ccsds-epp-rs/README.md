@@ -31,66 +31,20 @@ The service providers are sans-I/O. Each method takes a primitive, or octets rec
 
 Data units are read-only and mutable views over caller-supplied buffers. `new` checks only the buffer length, and `validate` checks the field values that the document constrains. Subfield accessors return views.
 
-### Sending End
+| Name | Description |
+| --- | --- |
+| [sending_end](./examples/sending_end.rs) | Encapsulates an ENCAPSULATION.request into an Encapsulation Packet with the sending end. |
+| [receiving_end](./examples/receiving_end.rs) | De-encapsulates a received Encapsulation Packet into an ENCAPSULATION.indication and discards an Encapsulation Idle Packet with the receiving end. |
+| [encapsulation_packet_udp_tokio](./examples/encapsulation_packet_udp_tokio.rs) | The async sending and receiving ends over two `ccsds-io-rs` `tokio-udp` `UdpLink`s on loopback, one Encapsulation Packet per datagram, on a tokio current-thread runtime (`async` feature). |
+| [encapsulation_packet_stream_tokio](./examples/encapsulation_packet_stream_tokio.rs) | The async sending and receiving ends over a tokio duplex stream, framed by `EncapsulationPacketFraming`, through the `ccsds-io-rs` `stream` feature and `embedded-io-adapters` (`async` feature). |
 
-```rust
-use ccsds_epp_rs::function::encapsulation_function::encapsulation_function::EncapsulationFunction;
-use ccsds_epp_rs::protocol_data_unit::encapsulation_packet::packet_header::LengthOfLength;
-use ccsds_epp_rs::service::encapsulation_service::encapsulation_request::EncapsulationRequest;
-use ccsds_epp_rs::service::sending_end::sending_end::SendingEnd;
+The async examples carry one space data link protocol channel over each lower layer, which carries octets alone, through an adapter that pairs each Encapsulation Packet with that channel.
 
-// Encapsulation Packets of 1 to 32 octets with a one-octet Packet Length field, for Encapsulation Protocol ID 2.
-let encapsulation_function = match EncapsulationFunction::new(LengthOfLength::OneOctet, 1, 32, &[0b010], &[]) {
-    Ok(encapsulation_function) => encapsulation_function,
-    Err(encapsulation_function_error) => panic!("invalid encapsulation function: {:?}", encapsulation_function_error),
-};
-
-let sending_end = SendingEnd::new(encapsulation_function);
-
-// ENCAPSULATION.request for space data link protocol channel 0x2A.
-let data_unit = [0xDE, 0xAD, 0xBE, 0xEF];
-
-let encapsulation_request = match EncapsulationRequest::new(data_unit.as_slice(), 0x2Au16, 0b010, None, None) {
-    Ok(encapsulation_request) => encapsulation_request,
-    Err(encapsulation_service_error) => panic!("invalid encapsulation request: {:?}", encapsulation_service_error),
-};
-
-let mut buffer = [0u8; 32];
-
-let encapsulation_packet = match sending_end.encapsulation_request(&encapsulation_request, &mut buffer) {
-    Ok(encapsulation_packet) => encapsulation_packet,
-    Err(sending_end_error) => panic!("encapsulation request failed: {:?}", sending_end_error),
-};
-
-// Pass `encapsulation_packet.buffer()` to the space data link protocol.
-assert_eq!(encapsulation_packet.buffer(), &[0xE9, 0x06, 0xDE, 0xAD, 0xBE, 0xEF]);
+```sh
+cargo run -p ccsds-epp-rs --example sending_end
+cargo run -p ccsds-epp-rs --example receiving_end
+cargo run -p ccsds-epp-rs --features async --example encapsulation_packet_udp_tokio
+cargo run -p ccsds-epp-rs --features async --example encapsulation_packet_stream_tokio
 ```
 
-### Receiving End
-
-```rust
-use ccsds_epp_rs::function::ServiceAccessPoint;
-use ccsds_epp_rs::function::de_encapsulation_function::de_encapsulation_function::DeEncapsulationFunction;
-use ccsds_epp_rs::service::receiving_end::receiving_end::ReceivingEnd;
-
-let service_access_points = [ServiceAccessPoint {
-    space_data_link_protocol_channel: 0x2Au16,
-    encapsulation_protocol_identifier: 0b010,
-    encapsulation_protocol_identifier_extension: None,
-}];
-
-let receiving_end = ReceivingEnd::new(DeEncapsulationFunction::new(&service_access_points));
-
-// ENCAPSULATION.indication
-match receiving_end.receive(&[0xE9, 0x06, 0xDE, 0xAD, 0xBE, 0xEF], 0x2A) {
-    Ok(Some(encapsulation_indication)) => {
-        assert_eq!(encapsulation_indication.data_unit, &[0xDE, 0xAD, 0xBE, 0xEF]);
-        assert_eq!(encapsulation_indication.encapsulation_protocol_identifier, 0b010);
-    },
-    Ok(None) => panic!("idle packet"),
-    Err(receiving_end_error) => panic!("encapsulation packet reception failed: {:?}", receiving_end_error),
-}
-
-// Encapsulation Idle Packets are discarded.
-assert!(matches!(receiving_end.receive(&[0xE0], 0x2A), Ok(None)));
-```
+Each example prints the primitives it produces and exits with `PASSED`, or with `FAILED` and a nonzero status.

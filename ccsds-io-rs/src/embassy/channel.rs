@@ -81,7 +81,7 @@ impl<Mutex: RawMutex, Element: AsRef<[u8]>, const DEPTH: usize> ErrorType for Ch
 }
 
 impl<Mutex: RawMutex, Element: AsRef<[u8]>, const DEPTH: usize> Receive for ChannelReceive<'_, Mutex, Element, DEPTH> {
-    type Item<'b> = &'b [u8];
+    type Item<'b> = &'b mut [u8];
 
     async fn receive<'b>(&mut self, buffer: &'b mut [u8]) -> Result<Self::Item<'b>, Self::Error> {
         let element = self.receiver.receive().await;
@@ -109,6 +109,7 @@ mod test {
     use crate::embassy::channel::ChannelReceive;
     use crate::embassy::channel::ChannelReceiveError;
     use crate::receive::Receive;
+    use crate::receive::ReceivedOctets;
     use crate::test_support::block_on;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,8 +159,8 @@ mod test {
         assert_eq!(block_on(channel_deliver.deliver(&[1, 2][..])), Ok(()));
         assert_eq!(block_on(channel_deliver.deliver(&[3, 4, 5, 6])), Ok(()));
         assert_eq!(channel_deliver.sender().len(), 2);
-        assert_eq!(block_on(channel_receive.receive(&mut buffer)), Ok(&[1, 2][..]));
-        assert_eq!(block_on(channel_receive.receive(&mut buffer)), Ok(&[3, 4, 5, 6][..]));
+        assert_eq!(block_on(channel_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&[1, 2][..]));
+        assert_eq!(block_on(channel_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&[3, 4, 5, 6][..]));
         assert!(channel_receive.receiver().is_empty());
     }
 

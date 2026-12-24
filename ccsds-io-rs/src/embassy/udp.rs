@@ -53,7 +53,7 @@ impl<'r, DataUnit: AsRef<[u8]> + ?Sized> Deliver<&'r DataUnit> for UdpLink<'_> {
 }
 
 impl Receive for UdpLink<'_> {
-    type Item<'b> = &'b [u8];
+    type Item<'b> = &'b mut [u8];
 
     async fn receive<'b>(&mut self, buffer: &'b mut [u8]) -> Result<Self::Item<'b>, Self::Error> {
         let length = match self.socket.recv_from(buffer).await {
@@ -61,7 +61,7 @@ impl Receive for UdpLink<'_> {
             Err(recv_error) => return Err(UdpLinkError::RecvError(recv_error)),
         };
 
-        match buffer.get(..length) {
+        match buffer.get_mut(..length) {
             Some(data_unit) => Ok(data_unit),
             None => unreachable!(),
         }
@@ -98,6 +98,7 @@ mod test {
     use crate::embassy::udp::UdpLink;
     use crate::embassy::udp::UdpLinkError;
     use crate::receive::Receive;
+    use crate::receive::ReceivedOctets;
     use crate::select::Selected2;
     use crate::select::select2;
     use crate::test_support::block_on;
@@ -226,9 +227,9 @@ mod test {
             let mut short_buffer = [0u8; 2];
 
             assert_eq!(first.deliver(&[0x18, 0x06, 0xC0, 0x00][..]).await, Ok(()));
-            assert_eq!(second.receive(&mut buffer).await, Ok(&[0x18, 0x06, 0xC0, 0x00][..]));
+            assert_eq!(second.receive(&mut buffer).await.map(ReceivedOctets::into_octets), Ok(&[0x18, 0x06, 0xC0, 0x00][..]));
             assert_eq!(second.deliver(&[0x08, 0x00]).await, Ok(()));
-            assert_eq!(first.receive(&mut buffer).await, Ok(&[0x08, 0x00][..]));
+            assert_eq!(first.receive(&mut buffer).await.map(ReceivedOctets::into_octets), Ok(&[0x08, 0x00][..]));
             assert_eq!(first.deliver(&[0x01, 0x02, 0x03]).await, Ok(()));
             assert_eq!(second.receive(&mut short_buffer).await, Err(UdpLinkError::RecvError(RecvError::Truncated)));
         };

@@ -38,3 +38,9 @@ pub enum AsyncSendingEndError<ApplySecurityError = Infallible, LowerError = Infa
 pub struct ChannelCodingRequest<'a> {
     pub transfer_frame: &'a [u8],
 }
+
+impl AsRef<[u8]> for ChannelCodingRequest<'_> {
+    fn as_ref(&self) -> &[u8] {
+        self.transfer_frame
+    }
+}

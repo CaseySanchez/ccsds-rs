@@ -40,7 +40,7 @@ where
     Parameters: TcSpaceDataLinkProtocolParameters,
     TimerImplementation: Timer,
     Security: ApplySecurity,
-    Lower: for<'a> Deliver<ChannelCodingRequest<'a>>,
+    Lower: for<'a> Deliver<&'a ChannelCodingRequest<'a>>,
     User: Deliver<CommunicationsOperationProcedureNotification<Parameters>>,
 {
     /// CCSDS 232.0-B-4 - 4.3 Protocol Procedures at the Sending End
@@ -111,7 +111,7 @@ where
             Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
         };
 
-        match self.lower.deliver(channel_coding_request).await {
+        match self.lower.deliver(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
         }
@@ -124,7 +124,7 @@ where
             Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
         };
 
-        match self.lower.deliver(channel_coding_request).await {
+        match self.lower.deliver(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
         }
@@ -195,7 +195,7 @@ where
     async fn deliver(mut sending_end_outputs: SendingEndOutputs<'_, '_, 'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security>, lower: &mut Lower, user: &mut User) -> Result<(), WrapperError<Security, Lower, User>> {
         loop {
             let accepted = match sending_end_outputs.poll() {
-                Ok(Some(SendingEndOutput::ChannelCodingRequest(channel_coding_request))) => lower.deliver(channel_coding_request).await.is_ok(),
+                Ok(Some(SendingEndOutput::ChannelCodingRequest(channel_coding_request))) => lower.deliver(&channel_coding_request).await.is_ok(),
                 Ok(Some(SendingEndOutput::CommunicationsOperationProcedureNotification(communications_operation_procedure_notification))) => {
                     if let Err(user_error) = user.deliver(communications_operation_procedure_notification).await {
                         return Err(AsyncSendingEndError::UserError(user_error));

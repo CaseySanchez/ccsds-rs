@@ -10,7 +10,17 @@ async = ["dep:ccsds-io-rs"]
 ccsds-io-rs = { path = "../ccsds-io-rs", optional = true }
 
 [dev-dependencies]
-ccsds-io-rs = { path = "../ccsds-io-rs", features = ["stream", "test-support"] }
+ccsds-io-rs = { path = "../ccsds-io-rs", features = ["stream", "test-support", "tokio-udp"] }
+embedded-io-adapters = { version = "0.7", features = ["tokio-1"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt"] }
+
+[[example]]
+name = "encapsulation_packet_udp_tokio"
+required-features = ["async"]
+
+[[example]]
+name = "encapsulation_packet_stream_tokio"
+required-features = ["async"]
 
 [lints]
 workspace = true

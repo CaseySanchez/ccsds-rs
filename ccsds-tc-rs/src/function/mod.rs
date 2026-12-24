@@ -115,6 +115,12 @@ pub struct ChannelCodingRequest<'a> {
     pub repetitions: Option<u32>,
 }
 
+impl AsRef<[u8]> for ChannelCodingRequest<'_> {
+    fn as_ref(&self) -> &[u8] {
+        self.data_unit
+    }
+}
+
 /// CCSDS 232.0-B-4 - 4.1.3.2.2 Segment Header
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SegmentHeaderParameters {

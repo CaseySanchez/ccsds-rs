@@ -11,7 +11,12 @@ ccsds-io-rs = { path = "../ccsds-io-rs", optional = true }
 ccsds-time-code-rs = { path = "../ccsds-time-code-rs" }
 
 [dev-dependencies]
-ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support"] }
+ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support", "tokio-udp"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "time"] }
+
+[[example]]
+name = "message_udp_tokio"
+required-features = ["async"]
 
 [lints]
 workspace = true

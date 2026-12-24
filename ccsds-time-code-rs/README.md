@@ -22,118 +22,20 @@ None. CCSDS 301.0-B-4 contains no normative references.
 
 Binary time codes are read-only and mutable views over caller-supplied buffers. `new` checks only the buffer length, and `validate` checks the field values that the document constrains. Subfield accessors return views. ASCII time codes are values with `decode` and `encode`.
 
-### Writing a CCSDS Unsegmented Time Code
-
 The length of the time specification field (T-field) follows from the time code preamble field (P-field), so write the P-field before the view of the whole time code is constructed.
 
-```rust
-use ccsds_time_code_rs::ccsds_unsegmented_time_code::ccsds_unsegmented_time_code_mut::CcsdsUnsegmentedTimeCodeMut;
+| Name | Description |
+| --- | --- |
+| [writing_a_ccsds_unsegmented_time_code](./examples/writing_a_ccsds_unsegmented_time_code.rs) | Writes the P-field through `TimeCodePreambleFieldMut`, then the basic and fractional time units through `CcsdsUnsegmentedTimeCodeMut`. |
+| [reading_a_ccsds_unsegmented_time_code](./examples/reading_a_ccsds_unsegmented_time_code.rs) | Reads the P-field and the basic and fractional time units through `CcsdsUnsegmentedTimeCode`. |
+| [writing_a_ccsds_day_segmented_time_code](./examples/writing_a_ccsds_day_segmented_time_code.rs) | Writes the P-field through `TimeCodePreambleFieldMut`, then the day and millisecond of day through `CcsdsDaySegmentedTimeCodeMut`, and validates the result. |
+| [encoding_and_decoding_an_ascii_time_code](./examples/encoding_and_decoding_an_ascii_time_code.rs) | Encodes an `AsciiTimeCodeA` into a caller-supplied buffer and decodes it back. |
 
-// P-field: 1958 January 1 epoch, 4 octets of the basic time unit, 2 octets of the fractional time unit.
-let mut buffer = [0u8; 7];
-
-buffer[0] = 0b0001_1110;
-
-let mut ccsds_unsegmented_time_code = match CcsdsUnsegmentedTimeCodeMut::new(&mut buffer) {
-    Ok(ccsds_unsegmented_time_code) => ccsds_unsegmented_time_code,
-    Err(ccsds_unsegmented_time_code_error) => panic!("invalid CCSDS unsegmented time code: {:?}", ccsds_unsegmented_time_code_error),
-};
-
-if let Err(ccsds_unsegmented_time_code_error) = ccsds_unsegmented_time_code.validate() {
-    panic!("invalid CCSDS unsegmented time code: {:?}", ccsds_unsegmented_time_code_error);
-}
-
-let mut time_specification_field = ccsds_unsegmented_time_code.time_specification_field_mut();
-
-if let Err(time_specification_field_error) = time_specification_field.set_basic_time_unit(0x0102_0304) {
-    panic!("invalid basic time unit: {:?}", time_specification_field_error);
-}
-
-if let Err(time_specification_field_error) = time_specification_field.set_fractional_time_unit(0x8000) {
-    panic!("invalid fractional time unit: {:?}", time_specification_field_error);
-}
-
-assert_eq!(buffer, [0x1E, 0x01, 0x02, 0x03, 0x04, 0x80, 0x00]);
+```sh
+cargo run -p ccsds-time-code-rs --example writing_a_ccsds_unsegmented_time_code
+cargo run -p ccsds-time-code-rs --example reading_a_ccsds_unsegmented_time_code
+cargo run -p ccsds-time-code-rs --example writing_a_ccsds_day_segmented_time_code
+cargo run -p ccsds-time-code-rs --example encoding_and_decoding_an_ascii_time_code
 ```
 
-### Reading a CCSDS Unsegmented Time Code
-
-```rust
-use ccsds_time_code_rs::ccsds_unsegmented_time_code::ccsds_unsegmented_time_code::CcsdsUnsegmentedTimeCode;
-
-let ccsds_unsegmented_time_code = match CcsdsUnsegmentedTimeCode::new(&[0x1E, 0x01, 0x02, 0x03, 0x04, 0x80, 0x00]) {
-    Ok(ccsds_unsegmented_time_code) => ccsds_unsegmented_time_code,
-    Err(ccsds_unsegmented_time_code_error) => panic!("invalid CCSDS unsegmented time code: {:?}", ccsds_unsegmented_time_code_error),
-};
-
-if let Err(ccsds_unsegmented_time_code_error) = ccsds_unsegmented_time_code.validate() {
-    panic!("invalid CCSDS unsegmented time code: {:?}", ccsds_unsegmented_time_code_error);
-}
-
-let time_specification_field = ccsds_unsegmented_time_code.time_specification_field();
-
-assert_eq!(ccsds_unsegmented_time_code.time_code_preamble_field().basic_time_unit_length(), 4);
-assert_eq!(time_specification_field.basic_time_unit(), 0x0102_0304);
-assert_eq!(time_specification_field.fractional_time_unit(), 0x8000);
-```
-
-### Writing a CCSDS Day Segmented Time Code
-
-```rust
-use ccsds_time_code_rs::ccsds_day_segmented_time_code::ccsds_day_segmented_time_code_mut::CcsdsDaySegmentedTimeCodeMut;
-
-// P-field: 1958 January 1 epoch, 16-bit day segment, no submillisecond segment.
-let mut buffer = [0u8; 7];
-
-buffer[0] = 0b0100_0000;
-
-let mut ccsds_day_segmented_time_code = match CcsdsDaySegmentedTimeCodeMut::new(&mut buffer) {
-    Ok(ccsds_day_segmented_time_code) => ccsds_day_segmented_time_code,
-    Err(ccsds_day_segmented_time_code_error) => panic!("invalid CCSDS day segmented time code: {:?}", ccsds_day_segmented_time_code_error),
-};
-
-let mut time_specification_field = ccsds_day_segmented_time_code.time_specification_field_mut();
-
-if let Err(time_specification_field_error) = time_specification_field.set_day(24_000) {
-    panic!("invalid day: {:?}", time_specification_field_error);
-}
-
-if let Err(time_specification_field_error) = time_specification_field.set_millisecond_of_day(43_200_000) {
-    panic!("invalid millisecond of day: {:?}", time_specification_field_error);
-}
-
-if let Err(ccsds_day_segmented_time_code_error) = ccsds_day_segmented_time_code.validate() {
-    panic!("invalid CCSDS day segmented time code: {:?}", ccsds_day_segmented_time_code_error);
-}
-
-assert_eq!(buffer, [0x40, 0x5D, 0xC0, 0x02, 0x93, 0x2E, 0x00]);
-```
-
-### Encoding and Decoding an ASCII Time Code
-
-```rust
-use ccsds_time_code_rs::ccsds_ascii_calendar_segmented_time_code::TimeSubset;
-use ccsds_time_code_rs::ccsds_ascii_calendar_segmented_time_code::ascii_time_code_a::AsciiTimeCodeA;
-
-let time_subset = TimeSubset {
-    hour_of_day: Some(11),
-    minute_of_hour: Some(20),
-    second_of_minute: Some(54),
-    decimal_fraction_of_second: Some(b"321"),
-};
-
-let ascii_time_code_a = match AsciiTimeCodeA::new(Some(1988), Some(1), Some(18), time_subset, true) {
-    Ok(ascii_time_code_a) => ascii_time_code_a,
-    Err(ascii_time_code_error) => panic!("invalid ASCII time code A: {:?}", ascii_time_code_error),
-};
-
-let mut buffer = [0u8; 32];
-
-let length = match ascii_time_code_a.encode(&mut buffer) {
-    Ok(length) => length,
-    Err(ascii_time_code_error) => panic!("encoding failed: {:?}", ascii_time_code_error),
-};
-
-assert_eq!(&buffer[..length], b"1988-01-18T11:20:54.321Z");
-assert_eq!(AsciiTimeCodeA::decode(&buffer[..length]), Ok(ascii_time_code_a));
-```
+Each example prints the time code it produces and exits with `PASSED`, or with `FAILED` and a nonzero status.

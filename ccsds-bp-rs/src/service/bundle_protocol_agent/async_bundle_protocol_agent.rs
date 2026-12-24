@@ -4,6 +4,7 @@ use core::pin::pin;
 use ccsds_io_rs::alarm::Alarm;
 use ccsds_io_rs::deliver::Deliver;
 use ccsds_io_rs::receive::Receive;
+use ccsds_io_rs::receive::ReceivedOctets;
 use ccsds_io_rs::select::Selected3;
 use ccsds_io_rs::select::select3;
 
@@ -45,7 +46,8 @@ where
     Mib: ManagementInformationBase,
     AgentClock: Clock + Alarm<Instant = DelayTolerantNetworkingTime>,
     Route: Routing,
-    Lower: for<'a> Deliver<ConvergenceLayerRequest<'a, Route::Neighbor>> + for<'b> Receive<Item<'b> = &'b [u8]>,
+    Lower: for<'a> Deliver<ConvergenceLayerRequest<'a, Route::Neighbor>> + Receive,
+    for<'b> Lower::Item<'b>: ReceivedOctets<'b>,
     User: for<'a> Deliver<BundleDeliveryIndication<'a, &'a [u8]>> + Deliver<LocalBundleIdentifierIndication>,
 {
     /// RFC 5050 - 5 Bundle Processing
@@ -142,7 +144,7 @@ where
     /// RFC 5050 - 7.2 Summary of Convergence Layer Services
     pub async fn receive(&mut self, buffer: &mut [u8]) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
         let bundle = match self.lower.receive(buffer).await {
-            Ok(bundle) => bundle,
+            Ok(bundle) => bundle.into_octets(),
             Err(lower_error) => return Err(AsyncBundleProtocolAgentError::LowerError(lower_error)),
         };
 
@@ -196,7 +198,7 @@ where
                 match select3(bundle_protocol_agent_input, bundle, expiration).await {
                     Selected3::First(Ok(bundle_protocol_agent_input)) => Event::BundleProtocolAgentInput(bundle_protocol_agent_input),
                     Selected3::First(Err(input_error)) => return AsyncBundleProtocolAgentError::InputError(input_error),
-                    Selected3::Second(Ok(bundle)) => Event::Bundle(bundle),
+                    Selected3::Second(Ok(bundle)) => Event::Bundle(bundle.into_octets()),
                     Selected3::Second(Err(lower_error)) => return AsyncBundleProtocolAgentError::LowerError(lower_error),
                     Selected3::Third(()) => Event::Expiration,
                 }

@@ -17,7 +17,7 @@ None without features. This crate has no source document. The runtime features d
 | --- | --- |
 | [error_type](./src/error_type.rs) | Defines the error type shared by the I/O traits of an implementation. |
 | [deliver](./src/deliver.rs) | Defines `Deliver`, which accepts one primitive. |
-| [receive](./src/receive.rs) | Defines `Receive`, which produces one received data unit in a caller-supplied buffer. |
+| [receive](./src/receive.rs) | Defines `Receive`, which produces one received data unit in a caller-supplied buffer, and `ReceivedOctets`, which reads its octets whether shared or mutable. |
 | [alarm](./src/alarm.rs) | Defines `Alarm`, which waits until an instant of the clock it is implemented for. |
 | [framing](./src/framing.rs) | Defines `Framing`, which determines where each data unit in an octet stream ends, and `FixedLengthFraming` for data units of one length. |
 | [select](./src/select.rs) | Defines `select2`, `select3`, and `select4` and their futures, which complete with the output of the first of two, three, or four futures to complete. |
@@ -37,7 +37,7 @@ None without features. This crate has no source document. The runtime features d
 | `tokio-channel` | Enables the `tokio::channel` module. Requires `std`. |
 | `tokio-udp` | Enables the `tokio::udp` module. Requires `std`. |
 
-A channel element converts from a data unit through `TryFrom<&[u8]>` and back through `AsRef<[u8]>` (e.g., `heapless::Vec<u8, N>` on embassy, `Vec<u8>` on tokio). Each `receive` copies the element's octets into the caller-supplied buffer and loses no data unit when its future is dropped before it completes.
+A channel element converts from a data unit through `TryFrom<&[u8]>` and back through `AsRef<[u8]>` (e.g., `heapless::Vec<u8, N>` on embassy, `Vec<u8>` on tokio). Each `receive` copies the element's octets into the caller-supplied buffer, returns them as `&mut [u8]` so that a receiving end may process them in place, and loses no data unit when its future is dropped before it completes.
 
 A stream carries no data unit boundaries, so `StreamReceive` asks a `Framing` for the length of each data unit from its first octets and never reads past its end. Each CCSDS crate whose data unit carries its own length implements `Framing` behind its `async` feature (e.g., `SpacePacketFraming` in `ccsds-spp-rs`, `EncapsulationPacketFraming` in `ccsds-epp-rs`); `FixedLengthFraming` frames fixed-length transfer frames. A tokio stream becomes an `embedded-io-async` stream through `embedded_io_adapters::tokio_1::FromTokio`.
 

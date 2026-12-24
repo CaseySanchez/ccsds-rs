@@ -148,7 +148,7 @@ impl ErrorType for ReplayReceive<'_> {
 }
 
 impl Receive for ReplayReceive<'_> {
-    type Item<'b> = &'b [u8];
+    type Item<'b> = &'b mut [u8];
 
     async fn receive<'b>(&mut self, buffer: &'b mut [u8]) -> Result<Self::Item<'b>, Self::Error> {
         if self.rejected {
@@ -177,6 +177,7 @@ impl Receive for ReplayReceive<'_> {
 mod test {
     use crate::deliver::Deliver;
     use crate::receive::Receive;
+    use crate::receive::ReceivedOctets;
     use crate::test_support::RecordingDeliver;
     use crate::test_support::RecordingDeliverError;
     use crate::test_support::ReplayReceive;
@@ -246,8 +247,8 @@ mod test {
         let mut buffer = [0u8; 4];
 
         assert_eq!(replay_receive.remaining(), 2);
-        assert_eq!(block_on(replay_receive.receive(&mut buffer)), Ok(&[1, 2, 3][..]));
-        assert_eq!(block_on(replay_receive.receive(&mut buffer)), Ok(&[4][..]));
+        assert_eq!(block_on(replay_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&[1, 2, 3][..]));
+        assert_eq!(block_on(replay_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&[4][..]));
         assert_eq!(replay_receive.remaining(), 0);
         assert_eq!(block_on(replay_receive.receive(&mut buffer)), Err(ReplayReceiveError::Exhausted));
     }
@@ -274,6 +275,6 @@ mod test {
 
         replay_receive.set_rejected(false);
 
-        assert_eq!(block_on(replay_receive.receive(&mut buffer)), Ok(&[1][..]));
+        assert_eq!(block_on(replay_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&[1][..]));
     }
 }

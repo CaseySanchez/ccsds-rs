@@ -1,4 +1,5 @@
 use ccsds_io_rs::receive::Receive;
+use ccsds_io_rs::receive::ReceivedOctets;
 
 pub use crate::service::receiving_end::AsyncReceivingEndError;
 pub use crate::service::receiving_end::Indication;
@@ -12,7 +13,8 @@ pub struct AsyncReceivingEnd<'c, Lower> {
 
 impl<'c, Lower> AsyncReceivingEnd<'c, Lower>
 where
-    Lower: for<'r> Receive<Item<'r> = &'r [u8]>,
+    Lower: Receive,
+    for<'r> Lower::Item<'r>: ReceivedOctets<'r>,
 {
     /// CCSDS 133.0-B-2 - 4.3 Protocol Procedures at the Receiving End
     pub fn new(receiving_end: ReceivingEnd<'c>, lower: Lower) -> Self {
@@ -41,7 +43,7 @@ where
     /// CCSDS 133.0-B-2 - 4.3 Protocol Procedures at the Receiving End
     pub async fn receive<'b>(&mut self, buffer: &'b mut [u8]) -> Result<Indication<&'b [u8]>, AsyncReceivingEndError<Lower::Error>> {
         let space_packet = match self.lower.receive(buffer).await {
-            Ok(space_packet) => space_packet,
+            Ok(space_packet) => space_packet.into_octets(),
             Err(receive_error) => return Err(AsyncReceivingEndError::ReceiveError(receive_error)),
         };
 

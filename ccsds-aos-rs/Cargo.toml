@@ -13,7 +13,21 @@ ccsds-sdls-rs = { path = "../ccsds-sdls-rs" }
 ccsds-spp-rs = { path = "../ccsds-spp-rs" }
 
 [dev-dependencies]
-ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support"] }
+ccsds-io-rs = { path = "../ccsds-io-rs", features = ["embassy-channel", "test-support", "tokio-udp"] }
+critical-section = { version = "1", features = ["std"] }
+embassy-executor = { version = "0.10", features = ["executor-thread", "platform-std"] }
+embassy-futures = "0.1"
+embassy-sync = "0.9"
+heapless = "0.9"
+tokio = { version = "1", features = ["macros", "net", "rt"] }
+
+[[example]]
+name = "transfer_frame_channel_embassy"
+required-features = ["async"]
+
+[[example]]
+name = "transfer_frame_udp_tokio"
+required-features = ["async"]
 
 [lints]
 workspace = true

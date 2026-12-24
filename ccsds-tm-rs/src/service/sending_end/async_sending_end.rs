@@ -23,7 +23,7 @@ pub struct AsyncSendingEnd<'p, 'c, 'b, Security, Lower> {
 impl<'p, 'c, 'b, Security, Lower> AsyncSendingEnd<'p, 'c, 'b, Security, Lower>
 where
     Security: ApplySecurity,
-    Lower: for<'a> Deliver<ChannelCodingRequest<'a>>,
+    Lower: for<'a> Deliver<&'a ChannelCodingRequest<'a>>,
 {
     /// CCSDS 132.0-B-3 - 4.2 Protocol Procedures at the Sending End
     pub fn new(sending_end: SendingEnd<'p, 'c, 'b, Security>, lower: Lower) -> Self {
@@ -69,7 +69,7 @@ where
             Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
         };
 
-        match self.lower.deliver(channel_coding_request).await {
+        match self.lower.deliver(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
         }
@@ -82,7 +82,7 @@ where
             Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
         };
 
-        match self.lower.deliver(channel_coding_request).await {
+        match self.lower.deliver(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
         }
@@ -95,7 +95,7 @@ where
             Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
         };
 
-        match self.lower.deliver(channel_coding_request).await {
+        match self.lower.deliver(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
         }
@@ -106,7 +106,7 @@ where
         loop {
             match channel_coding_requests.poll() {
                 Ok(Some(channel_coding_request)) => {
-                    if let Err(lower_error) = lower.deliver(channel_coding_request).await {
+                    if let Err(lower_error) = lower.deliver(&channel_coding_request).await {
                         return Err(AsyncSendingEndError::LowerError(lower_error));
                     }
                 },

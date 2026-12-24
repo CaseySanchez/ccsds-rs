@@ -45,6 +45,7 @@ version = "0.1.0"
 dependencies = [
  "ccsds-io-rs",
  "ccsds-time-code-rs",
+ "tokio",
 ]
 
 [[package]]
@@ -55,6 +56,12 @@ dependencies = [
  "ccsds-io-rs",
  "ccsds-sdls-rs",
  "ccsds-spp-rs",
+ "critical-section",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync 0.9.0",
+ "heapless",
+ "tokio",
 ]
 
 [[package]]
@@ -64,6 +71,8 @@ dependencies = [
  "ccsds-epp-rs",
  "ccsds-io-rs",
  "ccsds-ltp-rs",
+ "heapless",
+ "tokio",
 ]
 
 [[package]]
@@ -75,6 +84,8 @@ name = "ccsds-epp-rs"
 version = "0.1.0"
 dependencies = [
  "ccsds-io-rs",
+ "embedded-io-adapters",
+ "tokio",
 ]
 
 [[package]]
@@ -96,6 +107,7 @@ name = "ccsds-ltp-rs"
 version = "0.1.0"
 dependencies = [
  "ccsds-io-rs",
+ "tokio",
 ]
 
 [[package]]
@@ -157,6 +169,11 @@ dependencies = [
  "ccsds-cop1-rs",
  "ccsds-io-rs",
  "ccsds-sdls-rs",
+ "critical-section",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync 0.9.0",
+ "heapless",
 ]
 
 [[package]]
@@ -171,6 +188,13 @@ dependencies = [
  "ccsds-io-rs",
  "ccsds-sdls-rs",
  "ccsds-spp-rs",
+ "critical-section",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync 0.9.0",
+ "embedded-io-adapters",
+ "heapless",
+ "tokio",
 ]
 
 [[package]]
@@ -182,6 +206,7 @@ dependencies = [
  "ccsds-io-rs",
  "ccsds-sdls-rs",
  "ccsds-spp-rs",
+ "tokio",
 ]
 
 [[package]]

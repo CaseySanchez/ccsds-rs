@@ -12,7 +12,16 @@ ccsds-io-rs = { path = "../ccsds-io-rs", optional = true }
 ccsds-sdls-rs = { path = "../ccsds-sdls-rs" }
 
 [dev-dependencies]
-ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support"] }
+ccsds-io-rs = { path = "../ccsds-io-rs", features = ["embassy-channel", "test-support"] }
+critical-section = { version = "1", features = ["std"] }
+embassy-executor = { version = "0.10", features = ["executor-thread", "platform-std"] }
+embassy-futures = "0.1"
+embassy-sync = "0.9"
+heapless = "0.9"
+
+[[example]]
+name = "transfer_frame_channel_embassy"
+required-features = ["async"]
 
 [lints]
 workspace = true

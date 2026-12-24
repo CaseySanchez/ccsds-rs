@@ -485,13 +485,13 @@ pub(crate) mod async_test {
         type Error = TestIoError;
     }
 
-    impl<'a> Deliver<ChannelCodingRequest<'a>> for TestChannelCoding {
-        fn deliver(&mut self, channel_coding_request: ChannelCodingRequest<'a>) -> impl Future<Output = Result<(), TestIoError>> {
+    impl<'a> Deliver<&'a ChannelCodingRequest<'a>> for TestChannelCoding {
+        fn deliver(&mut self, channel_coding_request: &'a ChannelCodingRequest<'a>) -> impl Future<Output = Result<(), TestIoError>> {
             if self.count >= self.capacity {
                 return ready(Err(TestIoError::Rejected));
             }
 
-            self.sent.store(channel_coding_request);
+            self.sent.store(*channel_coding_request);
             self.count += 1;
 
             ready(Ok(()))

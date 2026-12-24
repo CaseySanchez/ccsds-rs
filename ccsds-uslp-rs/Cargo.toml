@@ -14,7 +14,12 @@ ccsds-sdls-rs = { path = "../ccsds-sdls-rs" }
 ccsds-spp-rs = { path = "../ccsds-spp-rs" }
 
 [dev-dependencies]
-ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support"] }
+ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support", "tokio-channel"] }
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
+
+[[example]]
+name = "transfer_frame_channel_tokio"
+required-features = ["async"]
 
 [lints]
 workspace = true

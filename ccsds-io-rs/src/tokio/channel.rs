@@ -87,7 +87,7 @@ impl<Element: AsRef<[u8]>> ErrorType for ChannelReceive<Element> {
 }
 
 impl<Element: AsRef<[u8]>> Receive for ChannelReceive<Element> {
-    type Item<'b> = &'b [u8];
+    type Item<'b> = &'b mut [u8];
 
     async fn receive<'b>(&mut self, buffer: &'b mut [u8]) -> Result<Self::Item<'b>, Self::Error> {
         let element = match self.receiver.recv().await {
@@ -116,6 +116,7 @@ mod test {
 
     use crate::deliver::Deliver;
     use crate::receive::Receive;
+    use crate::receive::ReceivedOctets;
     use crate::tokio::channel::ChannelDeliver;
     use crate::tokio::channel::ChannelDeliverError;
     use crate::tokio::channel::ChannelReceive;
@@ -167,8 +168,8 @@ mod test {
         assert_eq!(channel_deliver.deliver(&[3, 4, 5, 6]).await, Ok(()));
         assert_eq!(channel_deliver.sender().capacity(), 0);
         assert_eq!(channel_receive.receiver().len(), 2);
-        assert_eq!(channel_receive.receive(&mut buffer).await, Ok(&[1, 2][..]));
-        assert_eq!(channel_receive.receive(&mut buffer).await, Ok(&[3, 4, 5, 6][..]));
+        assert_eq!(channel_receive.receive(&mut buffer).await.map(ReceivedOctets::into_octets), Ok(&[1, 2][..]));
+        assert_eq!(channel_receive.receive(&mut buffer).await.map(ReceivedOctets::into_octets), Ok(&[3, 4, 5, 6][..]));
         assert!(channel_receive.receiver().is_empty());
     }
 
@@ -205,7 +206,7 @@ mod test {
 
         drop(channel_deliver);
 
-        assert_eq!(channel_receive.receive(&mut buffer).await, Ok(&[1][..]));
+        assert_eq!(channel_receive.receive(&mut buffer).await.map(ReceivedOctets::into_octets), Ok(&[1][..]));
         assert_eq!(channel_receive.receive(&mut buffer).await, Err(ChannelReceiveError::Closed));
 
         let (sender, receiver) = channel::<Vec<u8>>(2);

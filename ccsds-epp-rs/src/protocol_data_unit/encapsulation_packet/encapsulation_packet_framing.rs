@@ -72,6 +72,7 @@ mod test {
     use ccsds_io_rs::framing::DataUnitLength;
     use ccsds_io_rs::framing::Framing;
     use ccsds_io_rs::receive::Receive;
+    use ccsds_io_rs::receive::ReceivedOctets;
     use ccsds_io_rs::test_support::block_on;
 
     use crate::protocol_data_unit::encapsulation_packet::encapsulation_packet_framing::EncapsulationPacketFraming;
@@ -120,8 +121,8 @@ mod test {
 
         let mut buffer = [0u8; 16];
 
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&idle_packet[..]));
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&one_octet_packet[..]));
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&four_octet_packet[..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&idle_packet[..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&one_octet_packet[..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&four_octet_packet[..]));
     }
 }

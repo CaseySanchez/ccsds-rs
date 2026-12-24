@@ -215,6 +215,12 @@ pub struct ChannelCodingRequest<'a> {
     pub repetitions: Option<u32>,
 }
 
+impl AsRef<[u8]> for ChannelCodingRequest<'_> {
+    fn as_ref(&self) -> &[u8] {
+        self.data_unit
+    }
+}
+
 /// CCSDS 732.1-B-3 - 4.2.7.2 Frame Initialization Procedure
 pub struct TransferFrameDataFieldRequest<'a, Parameters: UslpSpaceDataLinkProtocolParameters> {
     pub global_multiplexer_access_point_identifier: GlobalMultiplexerAccessPointIdentifier,

@@ -25,7 +25,7 @@ pub struct AsyncSendingEnd<'p, 'c, 'b, Security, Lower> {
 impl<'p, 'c, 'b, Security, Lower> AsyncSendingEnd<'p, 'c, 'b, Security, Lower>
 where
     Security: ApplySecurity,
-    Lower: for<'a> Deliver<ChannelCodingRequest<'a>>,
+    Lower: for<'a> Deliver<&'a ChannelCodingRequest<'a>>,
 {
     /// CCSDS 732.0-B-5 - 4.2 Protocol Procedures at the Sending End
     pub fn new(sending_end: SendingEnd<'p, 'c, 'b, Security>, lower: Lower) -> Self {
@@ -63,7 +63,7 @@ where
             Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
         };
 
-        match self.lower.deliver(channel_coding_request).await {
+        match self.lower.deliver(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
         }
@@ -93,7 +93,7 @@ where
             Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
         };
 
-        match self.lower.deliver(channel_coding_request).await {
+        match self.lower.deliver(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
         }
@@ -107,7 +107,7 @@ where
             Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
         };
 
-        match self.lower.deliver(channel_coding_request).await {
+        match self.lower.deliver(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
         }
@@ -121,7 +121,7 @@ where
             Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
         };
 
-        match self.lower.deliver(channel_coding_request).await {
+        match self.lower.deliver(&channel_coding_request).await {
             Ok(()) => Ok(()),
             Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
         }
@@ -132,7 +132,7 @@ where
         loop {
             match channel_coding_requests.poll() {
                 Ok(Some(channel_coding_request)) => {
-                    if let Err(lower_error) = lower.deliver(channel_coding_request).await {
+                    if let Err(lower_error) = lower.deliver(&channel_coding_request).await {
                         return Err(AsyncSendingEndError::LowerError(lower_error));
                     }
                 },
@@ -175,7 +175,7 @@ mod test {
         VirtualChannelPacketRequest { packet: &LONG_SPACE_PACKET, global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0), packet_version_number: 0 }
     }
 
-    fn insert_and_operational_control_field_requests<Lower: for<'a> Deliver<ChannelCodingRequest<'a>>>(async_sending_end: &mut AsyncSendingEnd<'_, '_, '_, NoSpaceDataLinkSecurity, Lower>) {
+    fn insert_and_operational_control_field_requests<Lower: for<'a> Deliver<&'a ChannelCodingRequest<'a>>>(async_sending_end: &mut AsyncSendingEnd<'_, '_, '_, NoSpaceDataLinkSecurity, Lower>) {
         expect(async_sending_end.sending_end_mut().insert_request(&InsertRequest { insert_service_data_unit: &[0x11, 0x22], physical_channel_name: "test" }));
         expect(async_sending_end.sending_end_mut().virtual_channel_operational_control_field_request(&VirtualChannelOperationalControlFieldRequest { operational_control_field_service_data_unit: &[0x01, 0x02, 0x03, 0x04], global_virtual_channel_identifier: global_virtual_channel_identifier(1, 0) }));
     }

@@ -12,7 +12,13 @@ ccsds-io-rs = { path = "../ccsds-io-rs", optional = true }
 ccsds-ltp-rs = { path = "../ccsds-ltp-rs" }
 
 [dev-dependencies]
-ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support"] }
+ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support", "tokio-channel", "tokio-udp"] }
+heapless = "0.9"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+
+[[example]]
+name = "bundle_udp_tokio"
+required-features = ["async"]
 
 [lints]
 workspace = true

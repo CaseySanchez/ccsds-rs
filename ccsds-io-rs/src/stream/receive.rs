@@ -76,7 +76,7 @@ impl<Reader: Read, DataUnitFraming: Framing, const LENGTH: usize> ErrorType for 
 }
 
 impl<Reader: Read, DataUnitFraming: Framing, const LENGTH: usize> Receive for StreamReceive<Reader, DataUnitFraming, LENGTH> {
-    type Item<'b> = &'b [u8];
+    type Item<'b> = &'b mut [u8];
 
     async fn receive<'b>(&mut self, buffer: &'b mut [u8]) -> Result<Self::Item<'b>, Self::Error> {
         loop {
@@ -172,6 +172,7 @@ mod test {
     use crate::framing::FixedLengthFraming;
     use crate::framing::Framing;
     use crate::receive::Receive;
+    use crate::receive::ReceivedOctets;
     use crate::stream::receive::StreamReceive;
     use crate::stream::receive::StreamReceiveError;
     use crate::test_support::block_on;
@@ -265,8 +266,8 @@ mod test {
             let mut stream_receive = stream_receive::<8>(ChunkedReader { stream: &stream[..length], chunk, fail_at: None, read: 0 });
             let mut buffer = [0u8; 8];
 
-            assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&FIRST_DATA_UNIT[..]));
-            assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&SECOND_DATA_UNIT[..]));
+            assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&FIRST_DATA_UNIT[..]));
+            assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&SECOND_DATA_UNIT[..]));
             assert_eq!(block_on(stream_receive.receive(&mut buffer)), Err(StreamReceiveError::EndOfStream));
             assert_eq!(stream_receive.reader().read, length);
             assert_eq!(stream_receive.reader_mut().stream.len(), 0);
@@ -281,7 +282,7 @@ mod test {
         let mut buffer = [0u8; 8];
 
         assert_eq!(block_on(stream_receive.receive(&mut buffer)), Err(StreamReceiveError::DataUnitTooLong));
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&SECOND_DATA_UNIT[..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&SECOND_DATA_UNIT[..]));
     }
 
     #[test]
@@ -291,7 +292,7 @@ mod test {
         let mut buffer = [0u8; 3];
 
         assert_eq!(block_on(stream_receive.receive(&mut short_buffer)), Err(StreamReceiveError::BufferTooShort));
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&FIRST_DATA_UNIT[..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&FIRST_DATA_UNIT[..]));
     }
 
     #[test]
@@ -303,7 +304,7 @@ mod test {
 
         stream_receive.reader_mut().fail_at = None;
 
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&FIRST_DATA_UNIT[..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&FIRST_DATA_UNIT[..]));
     }
 
     #[test]
@@ -322,7 +323,7 @@ mod test {
         let mut buffer = [0u8; 8];
 
         assert_eq!(block_on(stream_receive.receive(&mut buffer)), Err(StreamReceiveError::FramingError(TestFramingError)));
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&SECOND_DATA_UNIT[..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&SECOND_DATA_UNIT[..]));
     }
 
     #[test]
@@ -333,7 +334,7 @@ mod test {
         let mut buffer = [0u8; 8];
 
         assert_eq!(block_on(stream_receive.receive(&mut buffer)), Err(StreamReceiveError::InvalidDataUnitLength));
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&SECOND_DATA_UNIT[..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&SECOND_DATA_UNIT[..]));
     }
 
     #[test]
@@ -351,8 +352,8 @@ mod test {
         let mut buffer = [0u8; 2];
 
         assert_eq!(stream_receive.framing(), &fixed_length_framing);
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&[1, 2][..]));
-        assert_eq!(block_on(stream_receive.receive(&mut buffer)), Ok(&[3, 4][..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&[1, 2][..]));
+        assert_eq!(block_on(stream_receive.receive(&mut buffer)).map(ReceivedOctets::into_octets), Ok(&[3, 4][..]));
         assert_eq!(block_on(stream_receive.receive(&mut buffer)), Err(StreamReceiveError::EndOfStream));
     }
 }
