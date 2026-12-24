@@ -4,9 +4,9 @@ use ccsds_sps_rs::service::packet_service::PacketServiceError;
 use ccsds_sps_rs::service::packet_service::ServiceClass;
 use ccsds_sps_rs::service::packet_service::packet_service_provider::PacketServiceProvider;
 use ccsds_sps_rs::service::packet_service::packet_service_user::PacketServiceUser;
-use ccsds_sps_rs::service::packet_service::primitive::packet_failure_indication::PacketFailureIndication;
-use ccsds_sps_rs::service::packet_service::primitive::packet_receive_indication::PacketReceiveIndication;
-use ccsds_sps_rs::service::packet_service::primitive::packet_send_request::PacketSendRequest;
+use ccsds_sps_rs::service::packet_service::packet_failure_indication::PacketFailureIndication;
+use ccsds_sps_rs::service::packet_service::packet_receive_indication::PacketReceiveIndication;
+use ccsds_sps_rs::service::packet_service::packet_send_request::PacketSendRequest;
 
 const MAXIMUM_TRANSMISSION_UNIT: usize = 8;
 const PACKET_SOURCE_SERVICE_ACCESS_POINT_ADDRESS: u8 = 0x01;

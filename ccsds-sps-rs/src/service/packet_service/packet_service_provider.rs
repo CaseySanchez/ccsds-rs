@@ -1,4 +1,4 @@
-use crate::service::packet_service::primitive::packet_send_request::PacketSendRequest;
+use crate::service::packet_service::packet_send_request::PacketSendRequest;
 
 /// CCSDS 851.0-M-1 - 3 Subnetwork Packet Service
 pub trait PacketServiceProvider<ServiceAccessPointAddress> {
@@ -11,7 +11,7 @@ pub trait PacketServiceProvider<ServiceAccessPointAddress> {
 #[cfg(test)]
 mod test {
     use crate::service::packet_service::packet_service_provider::PacketServiceProvider;
-    use crate::service::packet_service::primitive::packet_send_request::PacketSendRequest;
+    use crate::service::packet_service::packet_send_request::PacketSendRequest;
 
     struct RecordingProvider {
         packet_destination_service_access_point_address: Option<u8>,

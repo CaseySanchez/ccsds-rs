@@ -1,7 +1,7 @@
 use crate::service::memory_access_service::MemoryAccessServiceParameters;
-use crate::service::memory_access_service::primitive::read_modify_write_request::ReadModifyWriteRequest;
-use crate::service::memory_access_service::primitive::read_request::ReadRequest;
-use crate::service::memory_access_service::primitive::write_request::WriteRequest;
+use crate::service::memory_access_service::read_modify_write_request::ReadModifyWriteRequest;
+use crate::service::memory_access_service::read_request::ReadRequest;
+use crate::service::memory_access_service::write_request::WriteRequest;
 
 /// CCSDS 852.0-M-1 - 3 Subnetwork Memory Access Service
 pub trait MemoryAccessServiceProvider<Parameters: MemoryAccessServiceParameters> {
@@ -20,9 +20,9 @@ pub trait MemoryAccessServiceProvider<Parameters: MemoryAccessServiceParameters>
 #[cfg(test)]
 mod test {
     use crate::service::memory_access_service::memory_access_service_provider::MemoryAccessServiceProvider;
-    use crate::service::memory_access_service::primitive::read_modify_write_request::ReadModifyWriteRequest;
-    use crate::service::memory_access_service::primitive::read_request::ReadRequest;
-    use crate::service::memory_access_service::primitive::write_request::WriteRequest;
+    use crate::service::memory_access_service::read_modify_write_request::ReadModifyWriteRequest;
+    use crate::service::memory_access_service::read_request::ReadRequest;
+    use crate::service::memory_access_service::write_request::WriteRequest;
     use crate::service::memory_access_service::test::TestParameters;
     use crate::service::test::read_modify_write_request;
     use crate::service::test::read_request;

@@ -9,7 +9,7 @@ pub struct DeviceDiscoveryIndication<Parameters: DeviceDiscoveryServiceParameter
 
 #[cfg(test)]
 mod test {
-    use crate::service::device_discovery_service::primitive::device_discovery_indication::DeviceDiscoveryIndication;
+    use crate::service::device_discovery_service::device_discovery_indication::DeviceDiscoveryIndication;
     use crate::service::device_discovery_service::test::TestParameters;
 
     #[test]

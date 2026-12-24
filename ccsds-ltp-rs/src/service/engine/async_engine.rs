@@ -25,7 +25,7 @@ use crate::service::licklider_transmission_protocol_service::cancel_transmission
 use crate::service::licklider_transmission_protocol_service::transmission_request::TransmissionRequest;
 use crate::service::service_data_aggregation_service::service_data_aggregation_indication::ServiceDataAggregationIndication;
 use crate::service::service_data_aggregation_service::service_data_aggregation_transmission_request::ServiceDataAggregationTransmissionRequest;
-use crate::service::underlying_communication_protocol_service::SegmentRequest;
+use crate::service::underlying_communication_protocol_service::segment_request::SegmentRequest;
 
 /// RFC 5326 - 6 Internal Procedures
 enum Event<'b, Address> {
@@ -285,7 +285,7 @@ mod test {
     use crate::service::test::TestIndication;
     use crate::service::test::block;
     use crate::service::test::test_engines;
-    use crate::service::underlying_communication_protocol_service::SegmentRequest;
+    use crate::service::underlying_communication_protocol_service::segment_request::SegmentRequest;
 
     impl Alarm for TestClock {
         type Instant = Duration;

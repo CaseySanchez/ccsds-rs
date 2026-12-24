@@ -5,10 +5,10 @@ use ccsds_sss_rs::service::synchronization_service::EventSubscriptionsError;
 use ccsds_sss_rs::service::synchronization_service::StartStop;
 use ccsds_sss_rs::service::synchronization_service::SynchronizationServiceParameters;
 use ccsds_sss_rs::service::synchronization_service::event_subscriptions::EventSubscriptions;
-use ccsds_sss_rs::service::synchronization_service::primitive::event_indication::EventIndication;
-use ccsds_sss_rs::service::synchronization_service::primitive::event_request::EventRequest;
-use ccsds_sss_rs::service::synchronization_service::primitive::time_indication::TimeIndication;
-use ccsds_sss_rs::service::synchronization_service::primitive::time_request::TimeRequest;
+use ccsds_sss_rs::service::synchronization_service::event_indication::EventIndication;
+use ccsds_sss_rs::service::synchronization_service::event_request::EventRequest;
+use ccsds_sss_rs::service::synchronization_service::time_indication::TimeIndication;
+use ccsds_sss_rs::service::synchronization_service::time_request::TimeRequest;
 use ccsds_sss_rs::service::synchronization_service::synchronization_service_provider::SynchronizationServiceProvider;
 use ccsds_sss_rs::service::synchronization_service::synchronization_service_user::SynchronizationServiceUser;
 

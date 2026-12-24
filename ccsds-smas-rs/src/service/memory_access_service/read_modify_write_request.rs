@@ -40,7 +40,7 @@ impl<Parameters: MemoryAccessServiceParameters, Mask: AsRef<[u8]>, Data: AsRef<[
 #[cfg(test)]
 mod test {
     use crate::service::memory_access_service::ReadModifyWriteError;
-    use crate::service::memory_access_service::primitive::read_modify_write_request::ReadModifyWriteRequest;
+    use crate::service::memory_access_service::read_modify_write_request::ReadModifyWriteRequest;
     use crate::service::memory_access_service::test::TestParameters;
 
     fn read_modify_write_request<'a>(mask: &'a [u8], data: &'a [u8]) -> ReadModifyWriteRequest<TestParameters, &'a [u8], &'a [u8]> {

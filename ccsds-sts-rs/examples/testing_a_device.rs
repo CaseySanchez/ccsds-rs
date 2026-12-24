@@ -3,8 +3,8 @@
 use ccsds_sts_rs::service::test_service::GoNoGo;
 use ccsds_sts_rs::service::test_service::TestServiceParameters;
 use ccsds_sts_rs::service::test_service::TestStatus;
-use ccsds_sts_rs::service::test_service::primitive::test_indication::TestIndication;
-use ccsds_sts_rs::service::test_service::primitive::test_request::TestRequest;
+use ccsds_sts_rs::service::test_service::test_indication::TestIndication;
+use ccsds_sts_rs::service::test_service::test_request::TestRequest;
 use ccsds_sts_rs::service::test_service::test_service_provider::TestServiceProvider;
 use ccsds_sts_rs::service::test_service::test_service_user::TestServiceUser;
 

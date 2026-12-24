@@ -2,8 +2,8 @@ pub use crate::service::synchronization_service::EventSubscription;
 pub use crate::service::synchronization_service::StartStop;
 pub use crate::service::synchronization_service::SynchronizationServiceParameters;
 pub use crate::service::synchronization_service::EventSubscriptionsError;
-pub use crate::service::synchronization_service::primitive::event_indication::EventIndication;
-pub use crate::service::synchronization_service::primitive::event_request::EventRequest;
+pub use crate::service::synchronization_service::event_indication::EventIndication;
+pub use crate::service::synchronization_service::event_request::EventRequest;
 
 use core::slice::Iter;
 
@@ -116,7 +116,7 @@ mod test {
     use crate::service::synchronization_service::EventSubscription;
     use crate::service::synchronization_service::StartStop;
     use crate::service::synchronization_service::EventSubscriptionsError;
-    use crate::service::synchronization_service::primitive::event_request::EventRequest;
+    use crate::service::synchronization_service::event_request::EventRequest;
     use crate::service::synchronization_service::event_subscriptions::EventSubscriptions;
     use crate::service::synchronization_service::test::TestParameters;
 

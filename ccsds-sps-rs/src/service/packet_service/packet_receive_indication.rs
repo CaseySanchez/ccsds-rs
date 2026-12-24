@@ -33,7 +33,7 @@ impl<ServiceAccessPointAddress, Channel, Data: AsRef<[u8]>> PacketReceiveIndicat
 mod test {
     use crate::service::packet_service::PacketServiceError;
     use crate::service::packet_service::ServiceClass;
-    use crate::service::packet_service::primitive::packet_receive_indication::PacketReceiveIndication;
+    use crate::service::packet_service::packet_receive_indication::PacketReceiveIndication;
 
     #[test]
     fn accepts_channel_for_guaranteed_service_class() {

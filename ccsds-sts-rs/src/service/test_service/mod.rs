@@ -1,4 +1,5 @@
-pub mod primitive;
+pub mod test_request;
+pub mod test_indication;
 pub mod test_service_provider;
 pub mod test_service_user;
 

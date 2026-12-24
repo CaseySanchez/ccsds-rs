@@ -19,8 +19,8 @@ use crate::service::asynchronous_message_service::message_indication::MessageInd
 use crate::service::asynchronous_message_service::send_request::SendRequest;
 use crate::service::remote_ams_gateway::remote_ams_gateway::RemoteAmsGatewayOutput;
 use crate::service::remote_ams_gateway::remote_ams_gateway::RemoteAmsGatewayOutputs;
-use crate::service::transport_service::TransportIndication;
-use crate::service::transport_service::TransportRequest;
+use crate::service::transport_service::transport_indication::TransportIndication;
+use crate::service::transport_service::transport_request::TransportRequest;
 
 /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
 enum Event<'b, Neighbor> {

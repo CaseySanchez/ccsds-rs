@@ -8,7 +8,7 @@ pub struct TimeRequest<Parameters: SynchronizationServiceParameters> {
 #[cfg(test)]
 mod test {
     use crate::service::synchronization_service::test::TestParameters;
-    use crate::service::synchronization_service::primitive::time_request::TimeRequest;
+    use crate::service::synchronization_service::time_request::TimeRequest;
 
     #[test]
     fn carries_parameters() {

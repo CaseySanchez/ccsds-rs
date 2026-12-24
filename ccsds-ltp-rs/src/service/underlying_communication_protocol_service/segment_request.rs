@@ -17,7 +17,7 @@ impl<'a, Address> SegmentRequest<'a, Address> {
 
 #[cfg(test)]
 mod test {
-    use crate::service::underlying_communication_protocol_service::SegmentRequest;
+    use crate::service::underlying_communication_protocol_service::segment_request::SegmentRequest;
 
     #[test]
     fn carries_the_segment_and_address() {

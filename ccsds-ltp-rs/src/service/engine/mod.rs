@@ -6,7 +6,7 @@ use crate::function::licklider_transmission_protocol_authentication::LickliderTr
 use crate::function::service_data_aggregation::ServiceDataAggregationError;
 use crate::service::licklider_transmission_protocol_service::Indication;
 use crate::service::service_data_aggregation_service::service_data_aggregation_indication::ServiceDataAggregationIndication;
-use crate::service::underlying_communication_protocol_service::SegmentRequest;
+use crate::service::underlying_communication_protocol_service::segment_request::SegmentRequest;
 #[cfg(feature = "async")]
 use crate::service::licklider_transmission_protocol_service::cancel_reception_request::CancelReceptionRequest;
 #[cfg(feature = "async")]

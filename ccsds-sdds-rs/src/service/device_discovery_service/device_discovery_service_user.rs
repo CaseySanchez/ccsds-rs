@@ -1,6 +1,6 @@
 use crate::service::device_discovery_service::DeviceDiscoveryServiceParameters;
-use crate::service::device_discovery_service::primitive::device_discovery_indication::DeviceDiscoveryIndication;
-use crate::service::device_discovery_service::primitive::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
+use crate::service::device_discovery_service::device_discovery_indication::DeviceDiscoveryIndication;
+use crate::service::device_discovery_service::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
 
 /// CCSDS 854.0-M-1 - 3 Subnetwork Device Discovery Service
 pub trait DeviceDiscoveryServiceUser<Parameters: DeviceDiscoveryServiceParameters> {
@@ -16,8 +16,8 @@ pub trait DeviceDiscoveryServiceUser<Parameters: DeviceDiscoveryServiceParameter
 #[cfg(test)]
 mod test {
     use crate::service::device_discovery_service::device_discovery_service_user::DeviceDiscoveryServiceUser;
-    use crate::service::device_discovery_service::primitive::device_discovery_indication::DeviceDiscoveryIndication;
-    use crate::service::device_discovery_service::primitive::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
+    use crate::service::device_discovery_service::device_discovery_indication::DeviceDiscoveryIndication;
+    use crate::service::device_discovery_service::device_discovery_loss_indication::DeviceDiscoveryLossIndication;
     use crate::service::device_discovery_service::test::TestParameters;
 
     struct RecordingUser {

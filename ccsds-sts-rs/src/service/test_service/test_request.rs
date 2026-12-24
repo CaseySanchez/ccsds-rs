@@ -9,7 +9,7 @@ pub struct TestRequest<Parameters: TestServiceParameters> {
 #[cfg(test)]
 mod test {
     use crate::service::test_service::test::TestParameters;
-    use crate::service::test_service::primitive::test_request::TestRequest;
+    use crate::service::test_service::test_request::TestRequest;
 
     #[test]
     fn carries_parameters() {

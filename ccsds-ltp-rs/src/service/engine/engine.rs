@@ -64,7 +64,7 @@ use crate::service::licklider_transmission_protocol_service::transmission_sessio
 use crate::service::licklider_transmission_protocol_service::transmission_session_start_indication::TransmissionSessionStartIndication;
 use crate::service::service_data_aggregation_service::service_data_aggregation_indication::ServiceDataAggregationIndication;
 use crate::service::service_data_aggregation_service::service_data_aggregation_transmission_request::ServiceDataAggregationTransmissionRequest;
-use crate::service::underlying_communication_protocol_service::SegmentRequest;
+use crate::service::underlying_communication_protocol_service::segment_request::SegmentRequest;
 
 /// RFC 5326 - 6 Internal Procedures
 pub struct Engine<'s, Mib: ManagementInformationBase, EngineClock, Random, Cryptography, DataUnitLength> {

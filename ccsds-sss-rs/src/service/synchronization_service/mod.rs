@@ -1,4 +1,7 @@
-pub mod primitive;
+pub mod time_request;
+pub mod time_indication;
+pub mod event_request;
+pub mod event_indication;
 pub mod event_subscriptions;
 pub mod synchronization_service_provider;
 pub mod synchronization_service_user;

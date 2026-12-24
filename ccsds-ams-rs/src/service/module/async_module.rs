@@ -28,8 +28,8 @@ use crate::service::asynchronous_message_service::unregister_request::Unregister
 use crate::service::module::Clock;
 use crate::service::module::module::ModuleOutput;
 use crate::service::module::module::ModuleOutputs;
-use crate::service::transport_service::TransportIndication;
-use crate::service::transport_service::TransportRequest;
+use crate::service::transport_service::transport_indication::TransportIndication;
+use crate::service::transport_service::transport_request::TransportRequest;
 
 /// CCSDS 735.1-B-1 - 4.3 Application AMS Communication Procedures
 enum Event<'b, Address> {

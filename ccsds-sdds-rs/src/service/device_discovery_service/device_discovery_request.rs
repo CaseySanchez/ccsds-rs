@@ -7,7 +7,7 @@ pub struct DeviceDiscoveryRequest<Parameters: DeviceDiscoveryServiceParameters> 
 
 #[cfg(test)]
 mod test {
-    use crate::service::device_discovery_service::primitive::device_discovery_request::DeviceDiscoveryRequest;
+    use crate::service::device_discovery_service::device_discovery_request::DeviceDiscoveryRequest;
     use crate::service::device_discovery_service::test::TestParameters;
 
     #[test]

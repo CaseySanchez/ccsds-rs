@@ -1,5 +1,5 @@
-use crate::service::packet_service::primitive::packet_failure_indication::PacketFailureIndication;
-use crate::service::packet_service::primitive::packet_receive_indication::PacketReceiveIndication;
+use crate::service::packet_service::packet_failure_indication::PacketFailureIndication;
+use crate::service::packet_service::packet_receive_indication::PacketReceiveIndication;
 
 /// CCSDS 851.0-M-1 - 3 Subnetwork Packet Service
 pub trait PacketServiceUser<ServiceAccessPointAddress> {
@@ -15,8 +15,8 @@ pub trait PacketServiceUser<ServiceAccessPointAddress> {
 #[cfg(test)]
 mod test {
     use crate::service::packet_service::packet_service_user::PacketServiceUser;
-    use crate::service::packet_service::primitive::packet_failure_indication::PacketFailureIndication;
-    use crate::service::packet_service::primitive::packet_receive_indication::PacketReceiveIndication;
+    use crate::service::packet_service::packet_failure_indication::PacketFailureIndication;
+    use crate::service::packet_service::packet_receive_indication::PacketReceiveIndication;
 
     struct RecordingUser {
         data: [u8; 2],
