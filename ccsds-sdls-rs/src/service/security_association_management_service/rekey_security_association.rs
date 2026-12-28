@@ -57,7 +57,7 @@ impl<'a, Parameters: SpaceDataLinkSecurityParameters> RekeySecurityAssociation<'
             Err(extended_procedures_data_field_error) => return Err(extended_procedures_data_field_error),
         };
 
-        let new_initialization_vector = if service_type.encryption() {
+        let new_initialization_vector = if service_type.encryption() && managed_parameters.initialization_vector_length > 0 {
             match data_field_reader.take(managed_parameters.initialization_vector_length) {
                 Ok(new_initialization_vector) => Some(new_initialization_vector),
                 Err(extended_procedures_data_field_error) => return Err(extended_procedures_data_field_error),
@@ -132,6 +132,7 @@ fn decode_optional_key_identifier<Parameters: SpaceDataLinkSecurityParameters>(d
 
 #[cfg(test)]
 mod test {
+    use crate::function::managed_parameters::ManagedParameters;
     use crate::function::managed_parameters::test::managed_parameters;
     use crate::service::ExtendedProceduresDataFieldError;
     use crate::service::security_association_management_service::SecurityAssociationServiceType;
@@ -154,6 +155,16 @@ mod test {
             assert_eq!(RekeySecurityAssociation::<TestParameters>::security_parameter_index(&data_field), Ok(1));
             assert_eq!(RekeySecurityAssociation::<TestParameters>::decode(&data_field[..length], &managed_parameters, service_type), Ok(rekey_security_association));
         }
+    }
+
+    #[test]
+    fn omits_an_initialization_vector_of_managed_length_0() {
+        let managed_parameters = ManagedParameters { initialization_vector_length: 0, ..managed_parameters() };
+        let rekey_security_association = RekeySecurityAssociation::<TestParameters> { security_parameter_index: 1, new_encryption_key_identifier: None, new_authentication_key_identifier: Some(22), new_anti_replay_sequence_number: &[0, 0, 0, 5], new_initialization_vector: None };
+        let mut data_field = [0u8; 16];
+
+        assert_eq!(rekey_security_association.encode(&managed_parameters, &mut data_field), Ok(8));
+        assert_eq!(RekeySecurityAssociation::<TestParameters>::decode(&data_field[..8], &managed_parameters, SecurityAssociationServiceType::AuthenticatedEncryption), Ok(rekey_security_association));
     }
 
     #[test]

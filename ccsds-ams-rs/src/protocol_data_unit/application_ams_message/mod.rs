@@ -1,6 +1,8 @@
 pub mod application_ams_message_header;
 pub mod application_ams_message;
 pub mod application_ams_message_mut;
+#[cfg(feature = "async")]
+pub mod application_ams_message_framing;
 
 use crate::protocol_data_unit::application_ams_message::application_ams_message_header::ApplicationAmsMessageHeaderError;
 

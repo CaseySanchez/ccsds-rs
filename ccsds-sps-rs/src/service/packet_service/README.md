@@ -1,6 +1,6 @@
 # packet_service
 
-Implements the Subnetwork Packet Service parameters (3.1), primitives (3.2), and provider and user traits.
+Implements the Subnetwork Packet Service parameters (3.1), whose types `PacketServiceParameters` defines, primitives (3.2), and provider and user traits.
 
 ## Submodules
 

@@ -15,7 +15,7 @@ None. CCSDS 851.0-M-1 contains no normative references (1.7).
 
 ## Examples
 
-The service is a pair of traits. The protocol providing the service implements `PacketServiceProvider`, and the user implements `PacketServiceUser`. `PacketSendRequest::validate_maximum_transmission_unit` checks the size of the Data against the MTU of the subnetwork (3.1.5.2).
+The service is a pair of traits. The protocol providing the service implements `PacketServiceProvider`, and the user implements `PacketServiceUser`. Both take their parameter types, including the Failure Metadata (3.1.8), from one `PacketServiceParameters` implementation. `PacketSendRequest::validate_maximum_transmission_unit` checks the size of the Data against the MTU of the subnetwork (3.1.5.2).
 
 | Name | Description |
 | --- | --- |
