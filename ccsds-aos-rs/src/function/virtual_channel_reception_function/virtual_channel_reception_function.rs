@@ -83,8 +83,11 @@ impl<'c, Security: ProcessSecurity> VirtualChannelReceptionFunction<'c, Security
         let transfer_frame_layout = self.transfer_frame_layout;
         let global_virtual_channel_identifier = self.global_virtual_channel_identifier;
 
+        let secured_start = 0usize;
+        let secured_end = transfer_frame_layout.operational_control_field_start();
+
         if self.virtual_channel.space_data_link_security.is_some()
-            && let Err(process_security_error) = self.space_data_link_security.process_security(transfer_frame, transfer_frame_layout.security_header_start(), &global_virtual_channel_identifier)
+            && let Err(process_security_error) = self.space_data_link_security.process_security(&mut transfer_frame[secured_start..secured_end], transfer_frame_layout.security_header_start(), &global_virtual_channel_identifier)
         {
             return Err(VirtualChannelReceptionFunctionError::ProcessSecurityError(process_security_error));
         }
@@ -133,6 +136,22 @@ mod test {
     use crate::function::virtual_channel_reception_function::virtual_channel_reception_function::VirtualChannelReceptionFunction;
     use crate::service::GlobalVirtualChannelIdentifier;
     use crate::service::test::global_virtual_channel_identifier;
+
+    /// Accepts a payload of `payload_length` octets.
+    struct PayloadSecurity {
+        payload_length: usize,
+    }
+
+    impl ProcessSecurity for PayloadSecurity {
+        type Error = usize;
+
+        fn process_security<'b>(&mut self, transfer_frame: &'b mut [u8], _security_header_start: usize, _global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier) -> Result<&'b mut [u8], Self::Error> {
+            match transfer_frame.len() == self.payload_length {
+                true => Ok(transfer_frame),
+                false => Err(transfer_frame.len()),
+            }
+        }
+    }
 
     struct TestSecurity {
         verified: bool,
@@ -226,5 +245,18 @@ mod test {
 
         assert_eq!(verified.receive(&mut transfer_frame_1).map(|output| output.data_unit), Ok(VirtualChannelReceptionDataUnit::VirtualChannelAccessServiceDataUnit(&[0xA0, 0xA0, 0xA0, 0xA0])));
         assert!(matches!(rejected.receive(&mut transfer_frame_2), Err(VirtualChannelReceptionFunctionError::ProcessSecurityError(()))));
+    }
+
+    #[test]
+    fn ends_the_process_security_payload_with_the_security_trailer() {
+        let space_data_link_security = SpaceDataLinkSecurityManagedParameters { length_of_space_data_link_security_header: 2, length_of_space_data_link_security_trailer: Some(8) };
+
+        let mut virtual_channel_reception_function = virtual_channel_reception_function(26, DataFieldContent::VirtualChannelAccessServiceDataUnit, true, Some(space_data_link_security), PayloadSecurity { payload_length: 20 });
+        let mut transfer_frame = [0u8; 26];
+
+        transfer_frame[..2].copy_from_slice(&[0x40, 0x41]);
+
+        // The Operational Control Field and the Frame Error Control Field follow the payload.
+        assert_eq!(virtual_channel_reception_function.receive(&mut transfer_frame).map(|output| output.operational_control_field_service_data_unit), Ok(Some(&[0u8; 4][..])));
     }
 }
