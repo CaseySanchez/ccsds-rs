@@ -4,6 +4,11 @@ use core::time::Duration;
 
 use ccsds_io_rs::alarm::Alarm;
 use ccsds_io_rs::deliver::Deliver;
+use ccsds_io_rs::provider_error::DeliverProviderErrors;
+use ccsds_io_rs::provider_error::FailedExpiration;
+use ccsds_io_rs::provider_error::HandleProviderError;
+use ccsds_io_rs::provider_error::Polling;
+use ccsds_io_rs::provider_error::ReturnProviderErrors;
 use ccsds_io_rs::receive::Receive;
 use ccsds_io_rs::select::Selected2;
 use ccsds_io_rs::select::select2;
@@ -13,6 +18,7 @@ pub use crate::service::configuration_server::configuration_server::Configuratio
 
 use crate::function::MetaAmsIndication;
 use crate::function::management_information_base::ConfigurationServerManagementInformationBase;
+use crate::service::configuration_server::ConfigurationServerError;
 use crate::service::configuration_server::configuration_server::ConfigurationServerOutput;
 use crate::service::configuration_server::configuration_server::ConfigurationServerOutputs;
 use crate::service::module::Clock;
@@ -82,24 +88,31 @@ where
 
         let configuration_server_outputs = self.configuration_server.transport_indication(transport_indication);
 
-        Self::deliver(configuration_server_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(configuration_server_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
     pub async fn expire_timers(&mut self) -> Result<(), AsyncConfigurationServerError<ManagementInformationBase::Error, Lower::Error, User::Error>> {
         let configuration_server_outputs = self.configuration_server.expire_timers();
 
-        Self::deliver(configuration_server_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(configuration_server_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
-    pub async fn run(&mut self, transport_buffer: &mut [u8]) -> AsyncConfigurationServerError<ManagementInformationBase::Error, Lower::Error, User::Error> {
+    pub async fn run(&mut self, transport_buffer: &mut [u8]) -> AsyncConfigurationServerError<ManagementInformationBase::Error, Lower::Error, User::Error>
+    where
+        User: Deliver<ConfigurationServerError<ManagementInformationBase::Error>>,
+    {
+        let mut failed_expiration = FailedExpiration::new();
+
         loop {
             let next_expiration = self.configuration_server.next_expiration();
+            let awaited_expiration = failed_expiration.awaited(next_expiration);
+            let mut deliver_provider_errors = DeliverProviderErrors::new();
 
             let event = {
                 let transport_indication = pin!(self.lower.receive(&mut *transport_buffer));
-                let expiration = pin!(Self::wait_until(&mut self.configuration_server.clock, next_expiration));
+                let expiration = pin!(Self::wait_until(&mut self.configuration_server.clock, awaited_expiration));
 
                 match select2(transport_indication, expiration).await {
                     Selected2::First(Ok(transport_indication)) => Event::TransportIndication(transport_indication),
@@ -108,17 +121,25 @@ where
                 }
             };
 
+            let is_expiration = matches!(event, Event::Expiration);
+
             let result = match event {
                 Event::TransportIndication(transport_indication) => {
                     let configuration_server_outputs = self.configuration_server.transport_indication(transport_indication);
 
-                    Self::deliver(configuration_server_outputs, &mut self.lower, &mut self.user).await
+                    Self::deliver(configuration_server_outputs, &mut self.lower, &mut self.user, &mut deliver_provider_errors).await
                 },
-                Event::Expiration => self.expire_timers().await,
+                Event::Expiration => Self::deliver(self.configuration_server.expire_timers(), &mut self.lower, &mut self.user, &mut deliver_provider_errors).await,
             };
 
             if let Err(async_configuration_server_error) = result {
                 return async_configuration_server_error;
+            }
+
+            if !is_expiration {
+                failed_expiration.reset();
+            } else if deliver_provider_errors.count() > 0 {
+                failed_expiration.record(next_expiration);
             }
         }
     }
@@ -132,12 +153,16 @@ where
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
-    async fn deliver(mut configuration_server_outputs: ConfigurationServerOutputs<'_, 's, Address, ManagementInformationBase::Error>, lower: &mut Lower, user: &mut User) -> Result<(), AsyncConfigurationServerError<ManagementInformationBase::Error, Lower::Error, User::Error>> {
+    async fn deliver<Handler: HandleProviderError<ConfigurationServerError<ManagementInformationBase::Error>, User>>(mut configuration_server_outputs: ConfigurationServerOutputs<'_, 's, Address, ManagementInformationBase::Error>, lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), AsyncConfigurationServerError<ManagementInformationBase::Error, Lower::Error, User::Error>> {
         loop {
             let configuration_server_output = match configuration_server_outputs.poll() {
                 Ok(Some(configuration_server_output)) => configuration_server_output,
                 Ok(None) => return Ok(()),
-                Err(configuration_server_error) => return Err(AsyncConfigurationServerError::ConfigurationServerError(configuration_server_error)),
+                Err(configuration_server_error) => match provider_error_handler.handle(configuration_server_error, user).await {
+                    Ok(Polling::Continue) => continue,
+                    Ok(Polling::Stop) => return Ok(()),
+                    Err(unhandled_error) => return Err(AsyncConfigurationServerError::from(unhandled_error)),
+                },
             };
 
             let transmitted = match configuration_server_output {
@@ -184,6 +209,7 @@ mod test {
     use crate::service::configuration_server::configuration_server::ConfigurationServer;
     use crate::service::test::CONFIGURATION_SERVER_ADDRESS;
     use crate::service::test::ConfigurationServerPools;
+    use crate::service::test::PROVIDER_ERRORS_CAPACITY;
     use crate::service::test::RecordingMetaAmsUser;
     use crate::service::test::TestClock;
     use crate::service::test::TestIoError;
@@ -286,6 +312,23 @@ mod test {
 
         assert_eq!(block_on(async_configuration_server.run(&mut buffer)), AsyncConfigurationServerError::UserError(TestIoError::Rejected));
         assert_eq!(async_configuration_server.configuration_server().clock.now, Duration::ZERO);
+    }
+
+    #[test]
+    fn delivers_the_error_of_each_expiration_while_running() {
+        let mut noted_registrars: [Option<NotedCellRegistrar<u32>>; 1] = [None];
+        let mut outbox_buffer = [0u8; 4];
+        let mut transmissions: [Option<Transmission<u32>>; 1] = [None];
+        let mut indications: [Option<MetaAmsIndication>; 1] = [None];
+        let configuration_server_state = ConfigurationServerState::new(0, &mut noted_registrars, Duration::ZERO);
+        let outbox = Outbox::new(&mut outbox_buffer, &mut transmissions, &mut indications);
+        let configuration_server = ConfigurationServer::new(TestManagementInformationBase, TestClock { now: Duration::ZERO }, configuration_server_state, meta_ams_configuration(true), outbox);
+        let mut async_configuration_server = AsyncConfigurationServer::new(configuration_server, TestTransport::new(CONFIGURATION_SERVER_ADDRESS), RecordingMetaAmsUser::default());
+        let mut buffer = [0u8; 256];
+
+        assert_eq!(block_on(async_configuration_server.run(&mut buffer)), AsyncConfigurationServerError::UserError(TestIoError::Rejected));
+        assert_eq!(async_configuration_server.user().provider_errors, PROVIDER_ERRORS_CAPACITY);
+        assert!(async_configuration_server.configuration_server().clock.now > Duration::ZERO);
     }
 
     #[test]

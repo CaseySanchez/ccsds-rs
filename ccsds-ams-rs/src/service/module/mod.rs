@@ -6,6 +6,9 @@ pub mod async_module;
 use core::convert::Infallible;
 use core::time::Duration;
 
+#[cfg(feature = "async")]
+use ccsds_io_rs::provider_error::UnhandledError;
+
 use crate::function::MetaAmsProcedureError;
 use crate::function::message_transmission_procedure::MessageTransmissionProcedureError;
 use crate::function::module_state::ModuleStateError;
@@ -59,6 +62,16 @@ pub enum AsyncModuleError<ManagementInformationBaseError, LowerError = Infallibl
     MetaAmsLowerError(MetaAmsLowerError),
     UserError(UserError),
     InputError(InputError),
+}
+
+#[cfg(feature = "async")]
+impl<ManagementInformationBaseError, LowerError, MetaAmsLowerError, UserError, InputError> From<UnhandledError<ModuleError<ManagementInformationBaseError>, UserError>> for AsyncModuleError<ManagementInformationBaseError, LowerError, MetaAmsLowerError, UserError, InputError> {
+    fn from(unhandled_error: UnhandledError<ModuleError<ManagementInformationBaseError>, UserError>) -> Self {
+        match unhandled_error {
+            UnhandledError::ProviderError(module_error) => AsyncModuleError::ModuleError(module_error),
+            UnhandledError::UserError(user_error) => AsyncModuleError::UserError(user_error),
+        }
+    }
 }
 
 /// CCSDS 735.1-B-1 - 3.1.1 Summary of Primitives

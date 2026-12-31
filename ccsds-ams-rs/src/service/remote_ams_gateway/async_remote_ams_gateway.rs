@@ -1,6 +1,10 @@
 use core::pin::pin;
 
 use ccsds_io_rs::deliver::Deliver;
+use ccsds_io_rs::provider_error::DeliverProviderErrors;
+use ccsds_io_rs::provider_error::HandleProviderError;
+use ccsds_io_rs::provider_error::Polling;
+use ccsds_io_rs::provider_error::ReturnProviderErrors;
 use ccsds_io_rs::receive::Receive;
 use ccsds_io_rs::select::Selected2;
 use ccsds_io_rs::select::select2;
@@ -17,6 +21,7 @@ use crate::service::asynchronous_message_service::cancel_subscription_indication
 use crate::service::asynchronous_message_service::cancel_subscription_request::CancelSubscriptionRequest;
 use crate::service::asynchronous_message_service::message_indication::MessageIndication;
 use crate::service::asynchronous_message_service::send_request::SendRequest;
+use crate::service::remote_ams_gateway::RemoteAmsGatewayError;
 use crate::service::remote_ams_gateway::remote_ams_gateway::RemoteAmsGatewayOutput;
 use crate::service::remote_ams_gateway::remote_ams_gateway::RemoteAmsGatewayOutputs;
 use crate::service::transport_service::transport_indication::TransportIndication;
@@ -78,28 +83,28 @@ where
     pub async fn declare(&mut self) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
         let remote_ams_gateway_outputs = self.remote_ams_gateway.declare();
 
-        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module).await
+        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.4.2.2.1 Subsequent Declaration Activity
     pub async fn insert_neighbor(&mut self, known_neighbor: KnownNeighbor<ManagementInformationBase::Neighbor>) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
         let remote_ams_gateway_outputs = self.remote_ams_gateway.insert_neighbor(known_neighbor);
 
-        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module).await
+        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.4.2.2.2 Subsequent Declaration Activity
     pub async fn remove_neighbor(&mut self, neighbor: &ManagementInformationBase::Neighbor) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
         let remote_ams_gateway_outputs = self.remote_ams_gateway.remove_neighbor(neighbor);
 
-        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module).await
+        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.4.2.2.3 Subsequent Declaration Activity
     pub async fn terminate(&mut self) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
         let remote_ams_gateway_outputs = self.remote_ams_gateway.terminate();
 
-        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module).await
+        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.4.1 Overview
@@ -111,67 +116,44 @@ where
 
         let remote_ams_gateway_outputs = self.remote_ams_gateway.transport_indication(transport_indication);
 
-        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module).await
+        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.4.8 Forwarding of Private and Announced Messages via RAMS
     pub async fn message_indication<ApplicationData: AsRef<[u8]>>(&mut self, message_indication: MessageIndication<ApplicationData>) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
         let remote_ams_gateway_outputs = self.remote_ams_gateway.message_indication(message_indication);
 
-        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module).await
+        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.4.4 Assertion Reporting
     pub async fn assert_subscription_indication(&mut self, assert_subscription_indication: AssertSubscriptionIndication) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
         let remote_ams_gateway_outputs = self.remote_ams_gateway.assert_subscription_indication(assert_subscription_indication);
 
-        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module).await
+        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.4.5 Cancellation Reporting
     pub async fn cancel_subscription_indication(&mut self, cancel_subscription_indication: CancelSubscriptionIndication) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
         let remote_ams_gateway_outputs = self.remote_ams_gateway.cancel_subscription_indication(cancel_subscription_indication);
 
-        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module).await
+        Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
     pub async fn input<ApplicationData: AsRef<[u8]>>(&mut self, remote_ams_gateway_input: RemoteAmsGatewayInput<ManagementInformationBase::Neighbor, ApplicationData>) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
-        match remote_ams_gateway_input {
-            RemoteAmsGatewayInput::Declare => self.declare().await,
-            RemoteAmsGatewayInput::InsertNeighbor(known_neighbor) => self.insert_neighbor(known_neighbor).await,
-            RemoteAmsGatewayInput::RemoveNeighbor(neighbor) => self.remove_neighbor(&neighbor).await,
-            RemoteAmsGatewayInput::Terminate => self.terminate().await,
-            RemoteAmsGatewayInput::MessageIndication(message_indication) => self.message_indication(message_indication).await,
-            RemoteAmsGatewayInput::AssertSubscriptionIndication(assert_subscription_indication) => self.assert_subscription_indication(assert_subscription_indication).await,
-            RemoteAmsGatewayInput::CancelSubscriptionIndication(cancel_subscription_indication) => self.cancel_subscription_indication(cancel_subscription_indication).await,
-            RemoteAmsGatewayInput::RegisterIndication(register_indication) => match self.remote_ams_gateway.register_indication(register_indication) {
-                Ok(()) => Ok(()),
-                Err(remote_ams_gateway_error) => Err(AsyncRemoteAmsGatewayError::RemoteAmsGatewayError(remote_ams_gateway_error)),
-            },
-            RemoteAmsGatewayInput::UnregisterIndication(unregister_indication) => {
-                self.remote_ams_gateway.unregister_indication(unregister_indication);
-
-                Ok(())
-            },
-            RemoteAmsGatewayInput::AssertInvitationIndication(assert_invitation_indication) => match self.remote_ams_gateway.assert_invitation_indication(assert_invitation_indication) {
-                Ok(()) => Ok(()),
-                Err(remote_ams_gateway_error) => Err(AsyncRemoteAmsGatewayError::RemoteAmsGatewayError(remote_ams_gateway_error)),
-            },
-            RemoteAmsGatewayInput::CancelInvitationIndication(cancel_invitation_indication) => {
-                self.remote_ams_gateway.cancel_invitation_indication(cancel_invitation_indication);
-
-                Ok(())
-            },
-        }
+        self.apply(remote_ams_gateway_input, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
     pub async fn run<Inputs>(&mut self, inputs: &mut Inputs, input_buffer: &mut [u8], transport_buffer: &mut [u8]) -> AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error, Inputs::Error>
     where
         Inputs: for<'b> Receive<Item<'b> = RemoteAmsGatewayInput<ManagementInformationBase::Neighbor, &'b [u8]>>,
+        AmsModule: Deliver<RemoteAmsGatewayError<ManagementInformationBase::Error>>,
     {
         loop {
+            let mut deliver_provider_errors = DeliverProviderErrors::new();
+
             let event = {
                 let remote_ams_gateway_input = pin!(inputs.receive(&mut *input_buffer));
                 let transport_indication = pin!(self.lower.receive(&mut *transport_buffer));
@@ -185,11 +167,11 @@ where
             };
 
             let result = match event {
-                Event::RemoteAmsGatewayInput(remote_ams_gateway_input) => self.input(remote_ams_gateway_input).await,
+                Event::RemoteAmsGatewayInput(remote_ams_gateway_input) => self.apply(remote_ams_gateway_input, &mut deliver_provider_errors).await,
                 Event::TransportIndication(transport_indication) => {
                     let remote_ams_gateway_outputs = self.remote_ams_gateway.transport_indication(transport_indication);
 
-                    Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module).await
+                    Self::deliver(remote_ams_gateway_outputs, &mut self.lower, &mut self.module, &mut deliver_provider_errors).await
                 },
             };
 
@@ -204,12 +186,53 @@ where
     }
 
     /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
-    async fn deliver(mut remote_ams_gateway_outputs: RemoteAmsGatewayOutputs<'_, 's, ManagementInformationBase::Neighbor, ManagementInformationBase::Error>, lower: &mut Lower, module: &mut AmsModule) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
+    async fn apply<ApplicationData: AsRef<[u8]>, Handler: HandleProviderError<RemoteAmsGatewayError<ManagementInformationBase::Error>, AmsModule>>(&mut self, remote_ams_gateway_input: RemoteAmsGatewayInput<ManagementInformationBase::Neighbor, ApplicationData>, provider_error_handler: &mut Handler) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
+        match remote_ams_gateway_input {
+            RemoteAmsGatewayInput::Declare => Self::deliver(self.remote_ams_gateway.declare(), &mut self.lower, &mut self.module, provider_error_handler).await,
+            RemoteAmsGatewayInput::InsertNeighbor(known_neighbor) => Self::deliver(self.remote_ams_gateway.insert_neighbor(known_neighbor), &mut self.lower, &mut self.module, provider_error_handler).await,
+            RemoteAmsGatewayInput::RemoveNeighbor(neighbor) => Self::deliver(self.remote_ams_gateway.remove_neighbor(&neighbor), &mut self.lower, &mut self.module, provider_error_handler).await,
+            RemoteAmsGatewayInput::Terminate => Self::deliver(self.remote_ams_gateway.terminate(), &mut self.lower, &mut self.module, provider_error_handler).await,
+            RemoteAmsGatewayInput::MessageIndication(message_indication) => Self::deliver(self.remote_ams_gateway.message_indication(message_indication), &mut self.lower, &mut self.module, provider_error_handler).await,
+            RemoteAmsGatewayInput::AssertSubscriptionIndication(assert_subscription_indication) => Self::deliver(self.remote_ams_gateway.assert_subscription_indication(assert_subscription_indication), &mut self.lower, &mut self.module, provider_error_handler).await,
+            RemoteAmsGatewayInput::CancelSubscriptionIndication(cancel_subscription_indication) => Self::deliver(self.remote_ams_gateway.cancel_subscription_indication(cancel_subscription_indication), &mut self.lower, &mut self.module, provider_error_handler).await,
+            RemoteAmsGatewayInput::RegisterIndication(register_indication) => match self.remote_ams_gateway.register_indication(register_indication) {
+                Ok(()) => Ok(()),
+                Err(remote_ams_gateway_error) => match provider_error_handler.handle(remote_ams_gateway_error, &mut self.module).await {
+                    Ok(_) => Ok(()),
+                    Err(unhandled_error) => Err(AsyncRemoteAmsGatewayError::from(unhandled_error)),
+                },
+            },
+            RemoteAmsGatewayInput::UnregisterIndication(unregister_indication) => {
+                self.remote_ams_gateway.unregister_indication(unregister_indication);
+
+                Ok(())
+            },
+            RemoteAmsGatewayInput::AssertInvitationIndication(assert_invitation_indication) => match self.remote_ams_gateway.assert_invitation_indication(assert_invitation_indication) {
+                Ok(()) => Ok(()),
+                Err(remote_ams_gateway_error) => match provider_error_handler.handle(remote_ams_gateway_error, &mut self.module).await {
+                    Ok(_) => Ok(()),
+                    Err(unhandled_error) => Err(AsyncRemoteAmsGatewayError::from(unhandled_error)),
+                },
+            },
+            RemoteAmsGatewayInput::CancelInvitationIndication(cancel_invitation_indication) => {
+                self.remote_ams_gateway.cancel_invitation_indication(cancel_invitation_indication);
+
+                Ok(())
+            },
+        }
+    }
+
+    /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures
+    async fn deliver<Handler: HandleProviderError<RemoteAmsGatewayError<ManagementInformationBase::Error>, AmsModule>>(mut remote_ams_gateway_outputs: RemoteAmsGatewayOutputs<'_, 's, ManagementInformationBase::Neighbor, ManagementInformationBase::Error>, lower: &mut Lower, module: &mut AmsModule, provider_error_handler: &mut Handler) -> Result<(), AsyncRemoteAmsGatewayError<ManagementInformationBase::Error, Lower::Error, AmsModule::Error>> {
         loop {
             let remote_ams_gateway_output = match remote_ams_gateway_outputs.poll() {
                 Ok(Some(remote_ams_gateway_output)) => remote_ams_gateway_output,
                 Ok(None) => return Ok(()),
-                Err(remote_ams_gateway_error) => return Err(AsyncRemoteAmsGatewayError::RemoteAmsGatewayError(remote_ams_gateway_error)),
+                Err(remote_ams_gateway_error) => match provider_error_handler.handle(remote_ams_gateway_error, module).await {
+                    Ok(Polling::Continue) => continue,
+                    Ok(Polling::Stop) => return Ok(()),
+                    Err(unhandled_error) => return Err(AsyncRemoteAmsGatewayError::from(unhandled_error)),
+                },
             };
 
             match remote_ams_gateway_output {
@@ -373,6 +396,20 @@ mod test {
 
         assert_eq!(block_on(async_remote_ams_gateway.run(&mut inputs, &mut input_buffer, &mut transport_buffer)), AsyncRemoteAmsGatewayError::LowerError(TestIoError::Exhausted));
         assert_eq!(async_remote_ams_gateway.module().assert_subscription_requests[1].unwrap().subject_number, -2);
+    }
+
+    #[test]
+    fn delivers_remote_ams_gateway_errors_while_running() {
+        let mut remote_ams_pools = RemoteAmsPools::new();
+        let mut async_remote_ams_gateway = async_remote_ams_gateway(&mut remote_ams_pools);
+        let mut inputs = TestInputs::new(Some(RemoteAmsGatewayInput::Declare), false);
+        let mut input_buffer = [0u8; 16];
+        let mut transport_buffer = [0u8; 256];
+
+        async_remote_ams_gateway.remote_ams_gateway_mut().outbox.length = async_remote_ams_gateway.remote_ams_gateway().outbox.buffer.len();
+
+        assert_eq!(block_on(async_remote_ams_gateway.run(&mut inputs, &mut input_buffer, &mut transport_buffer)), AsyncRemoteAmsGatewayError::InputError(TestIoError::Exhausted));
+        assert_eq!(async_remote_ams_gateway.module().provider_errors, 1);
     }
 
     #[test]

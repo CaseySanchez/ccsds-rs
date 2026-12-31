@@ -9,6 +9,7 @@ pub mod receive;
 pub mod alarm;
 pub mod select;
 pub mod framing;
+pub mod provider_error;
 
 #[cfg(any(feature = "embassy-channel", feature = "embassy-udp"))]
 pub mod embassy;

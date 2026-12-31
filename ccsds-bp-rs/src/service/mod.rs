@@ -567,11 +567,13 @@ pub(crate) mod async_test {
     use ccsds_io_rs::receive::Receive;
 
     use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
+    use crate::service::bundle_protocol_agent::BundleProtocolAgentError;
     use crate::service::bundle_protocol_agent::BundleProtocolAgentInput;
     use crate::service::bundle_protocol_agent::ConvergenceLayerRequest;
     use crate::service::bundle_protocol_service::bundle_delivery_indication::BundleDeliveryIndication;
     use crate::service::bundle_protocol_service::local_bundle_identifier_indication::LocalBundleIdentifierIndication;
     use crate::service::bundle_protocol_service::send_request;
+    use crate::service::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntityError;
     use crate::service::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntityInput;
     use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::test::BundleProtocolRecorder;
     use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::test::TestClock as EntityTestClock;
@@ -700,6 +702,7 @@ pub(crate) mod async_test {
         pub(crate) local_bundle_identifiers: [Option<LocalBundleIdentifierIndication>; CAPACITY],
         pub(crate) local_bundle_identifier_count: usize,
         pub(crate) failing: bool,
+        pub(crate) provider_errors: usize,
     }
 
     impl TestApplication {
@@ -709,6 +712,7 @@ pub(crate) mod async_test {
                 local_bundle_identifiers: [None; CAPACITY],
                 local_bundle_identifier_count: 0,
                 failing: false,
+                provider_errors: 0,
             }
         }
     }
@@ -737,6 +741,18 @@ pub(crate) mod async_test {
 
             self.local_bundle_identifiers[self.local_bundle_identifier_count] = Some(local_bundle_identifier_indication);
             self.local_bundle_identifier_count += 1;
+
+            ready(Ok(()))
+        }
+    }
+
+    impl Deliver<BundleProtocolAgentError> for TestApplication {
+        fn deliver(&mut self, _bundle_protocol_agent_error: BundleProtocolAgentError) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.provider_errors += 1;
 
             ready(Ok(()))
         }
@@ -795,6 +811,7 @@ pub(crate) mod async_test {
     pub(crate) struct TestUserApplication {
         pub(crate) items: EntityUserRecorder,
         pub(crate) failing: bool,
+        pub(crate) provider_errors: usize,
     }
 
     impl TestUserApplication {
@@ -802,6 +819,7 @@ pub(crate) mod async_test {
             Self {
                 items: EntityUserRecorder::new(),
                 failing: false,
+                provider_errors: 0,
             }
         }
     }
@@ -829,6 +847,18 @@ pub(crate) mod async_test {
             }
 
             self.items.fault = Some(fault_indication.fault_expression);
+
+            ready(Ok(()))
+        }
+    }
+
+    impl Deliver<DelayTolerantPayloadConditioningEntityError> for TestUserApplication {
+        fn deliver(&mut self, _delay_tolerant_payload_conditioning_entity_error: DelayTolerantPayloadConditioningEntityError) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.provider_errors += 1;
 
             ready(Ok(()))
         }

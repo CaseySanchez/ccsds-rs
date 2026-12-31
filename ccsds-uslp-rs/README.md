@@ -40,7 +40,8 @@ With `async`:
 - The Channel Coding Sublayer at the sending end implements `Deliver<&'a ChannelCodingRequest<'a>>`, so any `ccsds-io-rs` octet link delivers it through `ChannelCodingRequest: AsRef<[u8]>`; at the receiving end it implements `Receive` with `Item<'b> = &'b mut [u8]`, which every `ccsds-io-rs` receiver returns. The COP Management user implements `Deliver<CommunicationsOperationProcedureNotification<Parameters>>`, and the service users implement `Deliver<Indication<'a>>`.
 - A Transfer Frame that the Channel Coding Sublayer rejects is reported to FOP-1 through `response(false)`, and the resulting notifications are delivered to the COP Management user; the lower-layer error is not returned. A rejected VCF or MCF request, which has no COP, returns `LowerError`.
 - FOP-1 timers stay caller-implemented through `ccsds_cop1_rs::function::Timer`. The caller reports an expiration as `SendingEndInput::TimerExpired`, and the CLCW from the return link as `CommunicationsLinkControlWordReport`. `MasterChannelOperationalControlFieldRequest` and `InsertRequest` produce no output and are applied by `input` without an async method of their own; `Release` releases the pending Transfer Frame Data Fields.
-- `run` receives each `SendingEndInput` with `Item<'b> = SendingEndInput<'b, &'b [u8], Parameters>`, applies it, delivers every output, and repeats until an error. The receiving end has one input and no `run`.
+- `run` receives each `SendingEndInput` with `Item<'b> = SendingEndInput<'b, &'b [u8], Parameters>`, applies it, delivers every output, and repeats until an I/O error. The receiving end has one input and no `run`.
+- An error of the provider does not end `run`: it is delivered to the user, which implements `Deliver<SendingEndError<...>>` for `run`, and `run` continues unless the user returns an error. The other methods return it.
 - Spawning `run` as a task requires `'static` pools (e.g., `static_cell::StaticCell` or `Box::leak`).
 
 ## Examples

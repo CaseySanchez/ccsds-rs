@@ -18,6 +18,7 @@ use ccsds_bp_rs::protocol_data_unit::bundle_processing_control_flags::bundle_pro
 use ccsds_bp_rs::protocol_data_unit::endpoint_identifier::endpoint_identifier::EndpointIdentifier;
 use ccsds_bp_rs::protocol_data_unit::endpoint_identifier::interplanetary_network_endpoint_identifier::InterplanetaryNetworkEndpointIdentifier;
 use ccsds_bp_rs::protocol_data_unit::extended_class_of_service_block::extended_class_of_service_block::ExtendedClassOfServiceBlock;
+use ccsds_bp_rs::service::bundle_protocol_agent::BundleProtocolAgentError;
 use ccsds_bp_rs::service::bundle_protocol_agent::BundleProtocolAgentInput;
 use ccsds_bp_rs::service::bundle_protocol_agent::Clock;
 use ccsds_bp_rs::service::bundle_protocol_agent::ConvergenceLayerRequest;
@@ -223,6 +224,15 @@ impl<'a> Deliver<BundleDeliveryIndication<'a, &'a [u8]>> for Application {
 impl Deliver<LocalBundleIdentifierIndication> for Application {
     async fn deliver(&mut self, local_bundle_identifier_indication: LocalBundleIdentifierIndication) -> Result<(), Self::Error> {
         println!("bundle_udp_tokio: LocalBundleIdentifier.indication {local_bundle_identifier_indication:?}");
+
+        Ok(())
+    }
+}
+
+// `AsyncBundleProtocolAgent::run` delivers an error of its provider here and continues.
+impl Deliver<BundleProtocolAgentError> for Application {
+    async fn deliver(&mut self, bundle_protocol_agent_error: BundleProtocolAgentError) -> Result<(), Self::Error> {
+        println!("bundle_udp_tokio: {bundle_protocol_agent_error:?}");
 
         Ok(())
     }

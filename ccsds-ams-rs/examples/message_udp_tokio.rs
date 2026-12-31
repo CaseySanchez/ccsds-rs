@@ -1,5 +1,6 @@
 //! Publishes one message through the `ccsds-ams-rs` async wrappers of a configuration server, a registrar, and a publishing and a subscribing module, each driven by `run` over `ccsds-io-rs` `tokio-udp` links on loopback, on a tokio current-thread runtime.
 
+use core::fmt::Debug;
 use core::future::pending;
 use core::future::poll_fn;
 use core::task::Poll;
@@ -32,13 +33,16 @@ use ccsds_ams_rs::service::asynchronous_message_service::ServiceMode;
 use ccsds_ams_rs::service::asynchronous_message_service::assert_subscription_request::AssertSubscriptionRequest;
 use ccsds_ams_rs::service::asynchronous_message_service::publish_request::PublishRequest;
 use ccsds_ams_rs::service::asynchronous_message_service::register_request::RegisterRequest;
+use ccsds_ams_rs::service::configuration_server::ConfigurationServerError;
 use ccsds_ams_rs::service::configuration_server::async_configuration_server::AsyncConfigurationServer;
 use ccsds_ams_rs::service::configuration_server::configuration_server::ConfigurationServer;
 use ccsds_ams_rs::service::module::AsyncModuleError;
 use ccsds_ams_rs::service::module::Clock;
+use ccsds_ams_rs::service::module::ModuleError;
 use ccsds_ams_rs::service::module::ModuleInput;
 use ccsds_ams_rs::service::module::async_module::AsyncModule;
 use ccsds_ams_rs::service::module::module::Module;
+use ccsds_ams_rs::service::registrar::RegistrarError;
 use ccsds_ams_rs::service::registrar::async_registrar::AsyncRegistrar;
 use ccsds_ams_rs::service::registrar::registrar::Registrar;
 use ccsds_ams_rs::service::transport_service::transport_indication::TransportIndication;
@@ -325,7 +329,8 @@ impl<const PEERS: usize> Receive for UdpTransportService<PEERS> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UserError {
     FaultIndication,
-    // `run` returns at the first error, so the subscriber's user ends it once the message is delivered.
+    ProviderError,
+    // `run` returns when the user rejects an indication, so the subscriber's user ends it once the message is delivered.
     MessageDelivered,
 }
 
@@ -350,6 +355,15 @@ impl<'a> Deliver<Indication<'a>> for ModuleUser {
     }
 }
 
+// `AsyncModule::run` delivers an error of its provider here, and ends when the user rejects it.
+impl<ManagementInformationBaseError: Debug> Deliver<ModuleError<ManagementInformationBaseError>> for ModuleUser {
+    async fn deliver(&mut self, module_error: ModuleError<ManagementInformationBaseError>) -> Result<(), UserError> {
+        println!("message_udp_tokio: {} {module_error:?}", self.name);
+
+        Err(UserError::ProviderError)
+    }
+}
+
 /// Prints each indication delivered to the user of a registrar or a configuration server.
 struct MetaAmsUser {
     name: &'static str,
@@ -367,6 +381,24 @@ impl Deliver<MetaAmsIndication> for MetaAmsUser {
             MetaAmsIndication::FaultIndication(_) => Err(UserError::FaultIndication),
             _ => Ok(()),
         }
+    }
+}
+
+// `AsyncRegistrar::run` delivers an error of its provider here, and ends when the user rejects it.
+impl<ManagementInformationBaseError: Debug> Deliver<RegistrarError<ManagementInformationBaseError>> for MetaAmsUser {
+    async fn deliver(&mut self, registrar_error: RegistrarError<ManagementInformationBaseError>) -> Result<(), UserError> {
+        println!("message_udp_tokio: {} {registrar_error:?}", self.name);
+
+        Err(UserError::ProviderError)
+    }
+}
+
+// `AsyncConfigurationServer::run` delivers an error of its provider here, and ends when the user rejects it.
+impl<ManagementInformationBaseError: Debug> Deliver<ConfigurationServerError<ManagementInformationBaseError>> for MetaAmsUser {
+    async fn deliver(&mut self, configuration_server_error: ConfigurationServerError<ManagementInformationBaseError>) -> Result<(), UserError> {
+        println!("message_udp_tokio: {} {configuration_server_error:?}", self.name);
+
+        Err(UserError::ProviderError)
     }
 }
 

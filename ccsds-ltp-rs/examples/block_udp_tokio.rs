@@ -22,6 +22,7 @@ use ccsds_ltp_rs::function::transmission_session::transmission_session::Transmis
 use ccsds_ltp_rs::protocol_data_unit::segment::extension::authentication_extension::Ciphersuite;
 use ccsds_ltp_rs::protocol_data_unit::segment::report_segment::reception_claim::ReceptionClaim;
 use ccsds_ltp_rs::service::engine::Clock;
+use ccsds_ltp_rs::service::engine::EngineError;
 use ccsds_ltp_rs::service::engine::EngineInput;
 use ccsds_ltp_rs::service::engine::async_engine::AsyncEngine;
 use ccsds_ltp_rs::service::engine::engine::Engine;
@@ -256,6 +257,15 @@ impl<'a> Deliver<Indication<'a>> for ClientServiceIndications<'_> {
 impl<'a> Deliver<ServiceDataAggregationIndication<Indication<'a>>> for ClientServiceIndications<'_> {
     async fn deliver(&mut self, service_data_aggregation_indication: ServiceDataAggregationIndication<Indication<'a>>) -> Result<(), Self::Error> {
         println!("block_udp_tokio: {} {service_data_aggregation_indication:02X?}", self.engine_name);
+
+        Ok(())
+    }
+}
+
+// `AsyncEngine::run` delivers an error of its provider here and continues.
+impl Deliver<EngineError> for ClientServiceIndications<'_> {
+    async fn deliver(&mut self, engine_error: EngineError) -> Result<(), Self::Error> {
+        println!("block_udp_tokio: {} {engine_error:?}", self.engine_name);
 
         Ok(())
     }

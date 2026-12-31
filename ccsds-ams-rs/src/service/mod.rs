@@ -227,6 +227,19 @@ pub(crate) mod test {
     }
 
     #[cfg(feature = "async")]
+    impl<ManagementInformationBaseError> Deliver<ModuleError<ManagementInformationBaseError>> for RecordingUser {
+        fn deliver(&mut self, _module_error: ModuleError<ManagementInformationBaseError>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing || self.provider_errors == PROVIDER_ERRORS_CAPACITY {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.provider_errors += 1;
+
+            ready(Ok(()))
+        }
+    }
+
+    #[cfg(feature = "async")]
     impl ErrorType for RecordingMetaAmsUser {
         type Error = TestIoError;
     }
@@ -239,6 +252,32 @@ pub(crate) mod test {
             }
 
             self.record(meta_ams_indication);
+
+            ready(Ok(()))
+        }
+    }
+
+    #[cfg(feature = "async")]
+    impl<ManagementInformationBaseError> Deliver<RegistrarError<ManagementInformationBaseError>> for RecordingMetaAmsUser {
+        fn deliver(&mut self, _registrar_error: RegistrarError<ManagementInformationBaseError>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing || self.provider_errors == PROVIDER_ERRORS_CAPACITY {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.provider_errors += 1;
+
+            ready(Ok(()))
+        }
+    }
+
+    #[cfg(feature = "async")]
+    impl<ManagementInformationBaseError> Deliver<ConfigurationServerError<ManagementInformationBaseError>> for RecordingMetaAmsUser {
+        fn deliver(&mut self, _configuration_server_error: ConfigurationServerError<ManagementInformationBaseError>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing || self.provider_errors == PROVIDER_ERRORS_CAPACITY {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.provider_errors += 1;
 
             ready(Ok(()))
         }
@@ -283,6 +322,19 @@ pub(crate) mod test {
             }
 
             self.record_send_request(send_request);
+
+            ready(Ok(()))
+        }
+    }
+
+    #[cfg(feature = "async")]
+    impl<ManagementInformationBaseError> Deliver<RemoteAmsGatewayError<ManagementInformationBaseError>> for RecordingLocalModule {
+        fn deliver(&mut self, _remote_ams_gateway_error: RemoteAmsGatewayError<ManagementInformationBaseError>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.provider_errors += 1;
 
             ready(Ok(()))
         }
@@ -440,12 +492,18 @@ pub(crate) mod test {
         }
     }
 
+    /// The errors of a provider that a recording user accepts before it rejects them.
+    #[cfg(feature = "async")]
+    pub(crate) const PROVIDER_ERRORS_CAPACITY: usize = 10;
+
     #[derive(Default)]
     pub(crate) struct RecordingMetaAmsUser {
         pub(crate) indications: [Option<MetaAmsIndication>; 8],
         pub(crate) count: usize,
         #[cfg(feature = "async")]
         pub(crate) failing: bool,
+        #[cfg(feature = "async")]
+        pub(crate) provider_errors: usize,
     }
 
     impl RecordingMetaAmsUser {
@@ -476,6 +534,8 @@ pub(crate) mod test {
         pub(crate) application_data_length: usize,
         #[cfg(feature = "async")]
         pub(crate) failing: bool,
+        #[cfg(feature = "async")]
+        pub(crate) provider_errors: usize,
     }
 
     impl RecordingUser {
@@ -728,6 +788,8 @@ pub(crate) mod test {
         pub(crate) last_application_data_length: usize,
         #[cfg(feature = "async")]
         pub(crate) failing: bool,
+        #[cfg(feature = "async")]
+        pub(crate) provider_errors: usize,
     }
 
     impl RecordingLocalModule {
