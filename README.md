@@ -9,6 +9,7 @@ A workspace of implementations of CCSDS publications.
 | [ccsds-ams-rs](./ccsds-ams-rs/) | Implements the [CCSDS 735.1-B-1 Asynchronous Message Service](https://ccsds.org/publications/bluebooks/entry/3149/) standard. |
 | [ccsds-aos-rs](./ccsds-aos-rs/) | Implements the [CCSDS 732.0-B-5 AOS Space Data Link Protocol](https://ccsds.org/publications/bluebooks/entry/4547/) standard. |
 | [ccsds-bp-rs](./ccsds-bp-rs/) | Implements the [CCSDS 734.2-B-1 Bundle Protocol Specification](https://ccsds.org/publications/bluebooks/entry/3164/) standard. |
+| [ccsds-cfdp-rs](./ccsds-cfdp-rs/) | Implements the [CCSDS 727.0-B-5 CCSDS File Delivery Protocol (CFDP)](https://ccsds.org/searchpubs/entry/3151/) standard. |
 | [ccsds-cop1-rs](./ccsds-cop1-rs/) | Implements the [CCSDS 232.1-B-2 Communications Operation Procedure-1](https://ccsds.org/publications/bluebooks/entry/3269/) standard. |
 | [ccsds-epp-rs](./ccsds-epp-rs/) | Implements the [CCSDS 133.1-B-3 Encapsulation Packet Protocol](https://ccsds.org/publications/bluebooks/entry/3261/) standard. |
 | [ccsds-io-rs](./ccsds-io-rs/) | Defines the async I/O traits used by the opt-in `async` feature of each crate. |
