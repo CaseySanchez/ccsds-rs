@@ -39,9 +39,10 @@ mod test {
         type Error = ();
 
         fn test_request(&mut self, test_request: &TestRequest<TestParameters>) -> Result<(), Self::Error> {
-            let go_no_go = match test_request.test_address == self.failed_test_address {
-                true => GoNoGo::NoGo,
-                false => GoNoGo::Go,
+            let go_no_go = if test_request.test_address == self.failed_test_address {
+                GoNoGo::NoGo
+            } else {
+                GoNoGo::Go
             };
 
             self.user.test_indication(TestIndication {

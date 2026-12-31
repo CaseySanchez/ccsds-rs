@@ -8,5 +8,6 @@ members = ["ccsds-ams-rs","ccsds-aos-rs", "ccsds-bp-rs","ccsds-cop1-rs","ccsds-e
 edition = "2024"
 
 [workspace.lints.clippy]
+match_bool = "warn"
 module_inception = "allow"
 question_mark = "allow"
