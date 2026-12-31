@@ -3,6 +3,11 @@ use core::pin::pin;
 
 use ccsds_io_rs::alarm::Alarm;
 use ccsds_io_rs::deliver::Deliver;
+use ccsds_io_rs::provider_error::DeliverProviderErrors;
+use ccsds_io_rs::provider_error::FailedExpiration;
+use ccsds_io_rs::provider_error::HandleProviderError;
+use ccsds_io_rs::provider_error::Polling;
+use ccsds_io_rs::provider_error::ReturnProviderErrors;
 use ccsds_io_rs::receive::Receive;
 use ccsds_io_rs::receive::ReceivedOctets;
 use ccsds_io_rs::select::Selected3;
@@ -15,6 +20,7 @@ pub use crate::service::bundle_protocol_agent::bundle_protocol_agent::BundleProt
 use crate::function::Routing;
 use crate::function::management_information_base::ManagementInformationBase;
 use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
+use crate::service::bundle_protocol_agent::BundleProtocolAgentError;
 use crate::service::bundle_protocol_agent::BundleProtocolAgentOutput;
 use crate::service::bundle_protocol_agent::Clock;
 use crate::service::bundle_protocol_agent::ConvergenceLayerRequest;
@@ -85,29 +91,23 @@ where
 
     /// CCSDS 734.2-B-1 - 4.4.1 Register.request
     pub async fn register_request(&mut self, register_request: RegisterRequest) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
-        if let Err(bundle_protocol_agent_error) = self.bundle_protocol_agent.register_request(register_request) {
-            return Err(AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error));
-        }
+        let result = self.bundle_protocol_agent.register_request(register_request);
 
-        Self::deliver(&mut self.bundle_protocol_agent, &mut self.lower, &mut self.user).await
+        Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 734.2-B-1 - 4.4.2 Deregister.request
     pub async fn deregister_request(&mut self, deregister_request: DeregisterRequest) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
-        if let Err(bundle_protocol_agent_error) = self.bundle_protocol_agent.deregister_request(deregister_request) {
-            return Err(AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error));
-        }
+        let result = self.bundle_protocol_agent.deregister_request(deregister_request);
 
-        Self::deliver(&mut self.bundle_protocol_agent, &mut self.lower, &mut self.user).await
+        Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 734.2-B-1 - 4.4.3 ChangeRegistrationState.request
     pub async fn change_registration_state_request(&mut self, change_registration_state_request: ChangeRegistrationStateRequest) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
-        if let Err(bundle_protocol_agent_error) = self.bundle_protocol_agent.change_registration_state_request(change_registration_state_request) {
-            return Err(AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error));
-        }
+        let result = self.bundle_protocol_agent.change_registration_state_request(change_registration_state_request);
 
-        Self::deliver(&mut self.bundle_protocol_agent, &mut self.lower, &mut self.user).await
+        Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 734.2-B-1 - 4.4.4 Send.request
@@ -117,7 +117,7 @@ where
             Err(bundle_protocol_agent_error) => return Err(AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error)),
         };
 
-        match Self::deliver(&mut self.bundle_protocol_agent, &mut self.lower, &mut self.user).await {
+        match Self::deliver(&mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await {
             Ok(()) => Ok(local_bundle_identifier_indication),
             Err(async_bundle_protocol_agent_error) => Err(async_bundle_protocol_agent_error),
         }
@@ -125,20 +125,16 @@ where
 
     /// CCSDS 734.2-B-1 - 4.4.5 Cancel.request
     pub async fn cancel_request(&mut self, cancel_request: CancelRequest) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
-        if let Err(bundle_protocol_agent_error) = self.bundle_protocol_agent.cancel_request(cancel_request) {
-            return Err(AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error));
-        }
+        let result = self.bundle_protocol_agent.cancel_request(cancel_request);
 
-        Self::deliver(&mut self.bundle_protocol_agent, &mut self.lower, &mut self.user).await
+        Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 734.2-B-1 - 4.4.6 Poll.request
     pub async fn poll_request(&mut self, poll_request: PollRequest) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
-        if let Err(bundle_protocol_agent_error) = self.bundle_protocol_agent.poll_request(poll_request) {
-            return Err(AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error));
-        }
+        let result = self.bundle_protocol_agent.poll_request(poll_request);
 
-        Self::deliver(&mut self.bundle_protocol_agent, &mut self.lower, &mut self.user).await
+        Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5050 - 7.2 Summary of Convergence Layer Services
@@ -148,52 +144,38 @@ where
             Err(lower_error) => return Err(AsyncBundleProtocolAgentError::LowerError(lower_error)),
         };
 
-        Self::receive_bundle(&mut self.bundle_protocol_agent, bundle, &mut self.lower, &mut self.user).await
+        Self::receive_bundle(&mut self.bundle_protocol_agent, bundle, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5050 - 5.5 Bundle Expiration
     pub async fn expire_timers(&mut self) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
-        if let Err(bundle_protocol_agent_error) = self.bundle_protocol_agent.expire_timers() {
-            return Err(AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error));
-        }
+        let result = self.bundle_protocol_agent.expire_timers();
 
-        Self::deliver(&mut self.bundle_protocol_agent, &mut self.lower, &mut self.user).await
+        Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5050 - 5 Bundle Processing
     pub async fn input<ApplicationDataUnit: AsRef<[u8]>>(&mut self, bundle_protocol_agent_input: BundleProtocolAgentInput<'_, ApplicationDataUnit>) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
-        match bundle_protocol_agent_input {
-            BundleProtocolAgentInput::RegisterRequest(register_request) => self.register_request(register_request).await,
-            BundleProtocolAgentInput::DeregisterRequest(deregister_request) => self.deregister_request(deregister_request).await,
-            BundleProtocolAgentInput::ChangeRegistrationStateRequest(change_registration_state_request) => self.change_registration_state_request(change_registration_state_request).await,
-            BundleProtocolAgentInput::SendRequest(send_request) => {
-                let local_bundle_identifier_indication = match self.send_request(send_request).await {
-                    Ok(local_bundle_identifier_indication) => local_bundle_identifier_indication,
-                    Err(async_bundle_protocol_agent_error) => return Err(async_bundle_protocol_agent_error),
-                };
-
-                match self.user.deliver(local_bundle_identifier_indication).await {
-                    Ok(()) => Ok(()),
-                    Err(user_error) => Err(AsyncBundleProtocolAgentError::UserError(user_error)),
-                }
-            },
-            BundleProtocolAgentInput::CancelRequest(cancel_request) => self.cancel_request(cancel_request).await,
-            BundleProtocolAgentInput::PollRequest(poll_request) => self.poll_request(poll_request).await,
-        }
+        self.apply(bundle_protocol_agent_input, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5050 - 5 Bundle Processing
     pub async fn run<Inputs>(&mut self, inputs: &mut Inputs, input_buffer: &mut [u8], bundle_buffer: &mut [u8]) -> AsyncBundleProtocolAgentError<Lower::Error, User::Error, Inputs::Error>
     where
         Inputs: for<'b> Receive<Item<'b> = BundleProtocolAgentInput<'b, &'b [u8]>>,
+        User: Deliver<BundleProtocolAgentError>,
     {
+        let mut failed_expiration = FailedExpiration::new();
+
         loop {
             let next_expiration = self.bundle_protocol_agent.next_expiration();
+            let awaited_expiration = failed_expiration.awaited(next_expiration);
+            let mut deliver_provider_errors = DeliverProviderErrors::new();
 
             let event = {
                 let bundle_protocol_agent_input = pin!(inputs.receive(&mut *input_buffer));
                 let bundle = pin!(self.lower.receive(&mut *bundle_buffer));
-                let expiration = pin!(Self::wait_until(&mut self.bundle_protocol_agent.clock, next_expiration));
+                let expiration = pin!(Self::wait_until(&mut self.bundle_protocol_agent.clock, awaited_expiration));
 
                 match select3(bundle_protocol_agent_input, bundle, expiration).await {
                     Selected3::First(Ok(bundle_protocol_agent_input)) => Event::BundleProtocolAgentInput(bundle_protocol_agent_input),
@@ -204,10 +186,16 @@ where
                 }
             };
 
+            let is_expiration = matches!(event, Event::Expiration);
+
             let result = match event {
-                Event::BundleProtocolAgentInput(bundle_protocol_agent_input) => self.input(bundle_protocol_agent_input).await,
-                Event::Bundle(bundle) => Self::receive_bundle(&mut self.bundle_protocol_agent, bundle, &mut self.lower, &mut self.user).await,
-                Event::Expiration => self.expire_timers().await,
+                Event::BundleProtocolAgentInput(bundle_protocol_agent_input) => self.apply(bundle_protocol_agent_input, &mut deliver_provider_errors).await,
+                Event::Bundle(bundle) => Self::receive_bundle(&mut self.bundle_protocol_agent, bundle, &mut self.lower, &mut self.user, &mut deliver_provider_errors).await,
+                Event::Expiration => {
+                    let result = self.bundle_protocol_agent.expire_timers();
+
+                    Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, &mut deliver_provider_errors).await
+                },
             };
 
             if let Err(async_bundle_protocol_agent_error) = result {
@@ -217,6 +205,63 @@ where
                     AsyncBundleProtocolAgentError::UserError(user_error) => AsyncBundleProtocolAgentError::UserError(user_error),
                 };
             }
+
+            if !is_expiration {
+                failed_expiration.reset();
+            } else if deliver_provider_errors.count() > 0 {
+                failed_expiration.record(next_expiration);
+            }
+        }
+    }
+
+    /// RFC 5050 - 5 Bundle Processing
+    async fn apply<ApplicationDataUnit: AsRef<[u8]>, Handler: HandleProviderError<BundleProtocolAgentError, User>>(&mut self, bundle_protocol_agent_input: BundleProtocolAgentInput<'_, ApplicationDataUnit>, provider_error_handler: &mut Handler) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
+        match bundle_protocol_agent_input {
+            BundleProtocolAgentInput::RegisterRequest(register_request) => {
+                let result = self.bundle_protocol_agent.register_request(register_request);
+
+                Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, provider_error_handler).await
+            },
+            BundleProtocolAgentInput::DeregisterRequest(deregister_request) => {
+                let result = self.bundle_protocol_agent.deregister_request(deregister_request);
+
+                Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, provider_error_handler).await
+            },
+            BundleProtocolAgentInput::ChangeRegistrationStateRequest(change_registration_state_request) => {
+                let result = self.bundle_protocol_agent.change_registration_state_request(change_registration_state_request);
+
+                Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, provider_error_handler).await
+            },
+            BundleProtocolAgentInput::SendRequest(send_request) => {
+                let (result, local_bundle_identifier_indication) = match self.bundle_protocol_agent.send_request(send_request) {
+                    Ok(local_bundle_identifier_indication) => (Ok(()), Some(local_bundle_identifier_indication)),
+                    Err(bundle_protocol_agent_error) => (Err(bundle_protocol_agent_error), None),
+                };
+
+                if let Err(async_bundle_protocol_agent_error) = Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, provider_error_handler).await {
+                    return Err(async_bundle_protocol_agent_error);
+                }
+
+                let local_bundle_identifier_indication = match local_bundle_identifier_indication {
+                    Some(local_bundle_identifier_indication) => local_bundle_identifier_indication,
+                    None => return Ok(()),
+                };
+
+                match self.user.deliver(local_bundle_identifier_indication).await {
+                    Ok(()) => Ok(()),
+                    Err(user_error) => Err(AsyncBundleProtocolAgentError::UserError(user_error)),
+                }
+            },
+            BundleProtocolAgentInput::CancelRequest(cancel_request) => {
+                let result = self.bundle_protocol_agent.cancel_request(cancel_request);
+
+                Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, provider_error_handler).await
+            },
+            BundleProtocolAgentInput::PollRequest(poll_request) => {
+                let result = self.bundle_protocol_agent.poll_request(poll_request);
+
+                Self::conclude(result, &mut self.bundle_protocol_agent, &mut self.lower, &mut self.user, provider_error_handler).await
+            },
         }
     }
 
@@ -229,21 +274,34 @@ where
     }
 
     /// RFC 5050 - 7.2 Summary of Convergence Layer Services
-    async fn receive_bundle(bundle_protocol_agent: &mut BundleProtocolAgent<'s, Mib, AgentClock, Route>, bundle: &[u8], lower: &mut Lower, user: &mut User) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
-        if let Err(bundle_protocol_agent_error) = bundle_protocol_agent.receive(bundle) {
-            return Err(AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error));
-        }
+    async fn receive_bundle<Handler: HandleProviderError<BundleProtocolAgentError, User>>(bundle_protocol_agent: &mut BundleProtocolAgent<'s, Mib, AgentClock, Route>, bundle: &[u8], lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
+        let result = bundle_protocol_agent.receive(bundle);
 
-        Self::deliver(bundle_protocol_agent, lower, user).await
+        Self::conclude(result, bundle_protocol_agent, lower, user, provider_error_handler).await
     }
 
     /// RFC 5050 - 5 Bundle Processing
-    async fn deliver(bundle_protocol_agent: &mut BundleProtocolAgent<'s, Mib, AgentClock, Route>, lower: &mut Lower, user: &mut User) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
+    async fn conclude<Handler: HandleProviderError<BundleProtocolAgentError, User>>(result: Result<(), BundleProtocolAgentError>, bundle_protocol_agent: &mut BundleProtocolAgent<'s, Mib, AgentClock, Route>, lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
+        if let Err(bundle_protocol_agent_error) = result
+            && let Err(unhandled_error) = provider_error_handler.handle(bundle_protocol_agent_error, user).await
+        {
+            return Err(AsyncBundleProtocolAgentError::from(unhandled_error));
+        }
+
+        Self::deliver(bundle_protocol_agent, lower, user, provider_error_handler).await
+    }
+
+    /// RFC 5050 - 5 Bundle Processing
+    async fn deliver<Handler: HandleProviderError<BundleProtocolAgentError, User>>(bundle_protocol_agent: &mut BundleProtocolAgent<'s, Mib, AgentClock, Route>, lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), AsyncBundleProtocolAgentError<Lower::Error, User::Error>> {
         loop {
             let bundle_protocol_agent_output = match bundle_protocol_agent.poll() {
                 Ok(Some(bundle_protocol_agent_output)) => bundle_protocol_agent_output,
                 Ok(None) => return Ok(()),
-                Err(bundle_protocol_agent_error) => return Err(AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error)),
+                Err(bundle_protocol_agent_error) => match provider_error_handler.handle(bundle_protocol_agent_error, user).await {
+                    Ok(Polling::Continue) => continue,
+                    Ok(Polling::Stop) => return Ok(()),
+                    Err(unhandled_error) => return Err(AsyncBundleProtocolAgentError::from(unhandled_error)),
+                },
             };
 
             match bundle_protocol_agent_output {
@@ -264,6 +322,12 @@ where
 
 #[cfg(test)]
 mod test {
+    use core::future::ready;
+    use core::pin::pin;
+
+    use ccsds_io_rs::provider_error::PROVIDER_ERRORS_MAXIMUM;
+    use ccsds_io_rs::select::Selected2;
+    use ccsds_io_rs::select::select2;
     use ccsds_io_rs::test_support::block_on;
 
     use crate::function::ProcedureError;
@@ -482,6 +546,48 @@ mod test {
 
         assert_eq!(block_on(async_receiver.run(&mut inputs, &mut input_buffer, &mut bundle_buffer)), AsyncBundleProtocolAgentError::LowerError(TestIoError::Exhausted));
         assert_eq!(async_receiver.user().bundles.payload(0), b"hello");
+    }
+
+    #[test]
+    fn run_delivers_bundle_protocol_agent_errors_and_continues() {
+        agents!(sender, _receiver, forward_to(2));
+
+        let mut async_sender = AsyncBundleProtocolAgent::new(sender.agent, TestConvergenceLayer::new(), TestApplication::new());
+        let mut inputs = TestInputs::new(Some(BundleProtocolAgentInput::ChangeRegistrationStateRequest(activate())), false);
+
+        inputs.inputs[1] = Some(BundleProtocolAgentInput::SendRequest(send_request(SINGLETON, 100, b"hello")));
+
+        assert_eq!(block_on(async_sender.run(&mut inputs, &mut [0; 64], &mut [0; 512])), AsyncBundleProtocolAgentError::InputError(TestIoError::Exhausted));
+        assert_eq!(async_sender.user().provider_errors, 1);
+        assert_eq!(async_sender.lower().sent.count, 1);
+
+        let mut inputs = TestInputs::new(Some(BundleProtocolAgentInput::ChangeRegistrationStateRequest(activate())), false);
+
+        async_sender.user_mut().failing = true;
+
+        assert_eq!(block_on(async_sender.run(&mut inputs, &mut [0; 64], &mut [0; 512])), AsyncBundleProtocolAgentError::UserError(TestIoError::Rejected));
+    }
+
+    #[test]
+    fn run_waits_for_another_event_when_an_expiration_keeps_failing() {
+        agents!(sender, _receiver, forward_to(2));
+
+        let mut async_sender = AsyncBundleProtocolAgent::new(sender.agent, TestConvergenceLayer::new(), TestApplication::new());
+        let mut inputs = TestInputs::<BundleProtocolAgentInput<'static, &'static [u8]>>::new(None, true);
+        let mut input_buffer = [0u8; 64];
+        let mut bundle_buffer = [0u8; 512];
+
+        assert_eq!(block_on(async_sender.send_request(send_request(SINGLETON | CUSTODY_TRANSFER_REQUESTED, 1000, b"custody"))), Ok(LocalBundleIdentifierIndication::new(0)));
+
+        async_sender.bundle_protocol_agent_mut().state.stored_bundles[0].length = 1;
+
+        {
+            let run = pin!(async_sender.run(&mut inputs, &mut input_buffer, &mut bundle_buffer));
+
+            assert!(matches!(block_on(select2(run, pin!(ready(())))), Selected2::Second(())));
+        }
+
+        assert_eq!(async_sender.user().provider_errors, PROVIDER_ERRORS_MAXIMUM);
     }
 
     #[test]

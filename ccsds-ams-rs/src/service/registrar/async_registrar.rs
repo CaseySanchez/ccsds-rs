@@ -4,6 +4,11 @@ use core::time::Duration;
 
 use ccsds_io_rs::alarm::Alarm;
 use ccsds_io_rs::deliver::Deliver;
+use ccsds_io_rs::provider_error::DeliverProviderErrors;
+use ccsds_io_rs::provider_error::FailedExpiration;
+use ccsds_io_rs::provider_error::HandleProviderError;
+use ccsds_io_rs::provider_error::Polling;
+use ccsds_io_rs::provider_error::ReturnProviderErrors;
 use ccsds_io_rs::receive::Receive;
 use ccsds_io_rs::select::Selected2;
 use ccsds_io_rs::select::select2;
@@ -14,6 +19,7 @@ pub use crate::service::registrar::registrar::Registrar;
 use crate::function::MetaAmsIndication;
 use crate::function::management_information_base::RegistrarManagementInformationBase;
 use crate::service::module::Clock;
+use crate::service::registrar::RegistrarError;
 use crate::service::registrar::registrar::RegistrarOutput;
 use crate::service::registrar::registrar::RegistrarOutputs;
 use crate::service::transport_service::transport_indication::TransportIndication;
@@ -82,24 +88,31 @@ where
 
         let registrar_outputs = self.registrar.transport_indication(transport_indication);
 
-        Self::deliver(registrar_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(registrar_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
     pub async fn expire_timers(&mut self) -> Result<(), AsyncRegistrarError<ManagementInformationBase::Error, Lower::Error, User::Error>> {
         let registrar_outputs = self.registrar.expire_timers();
 
-        Self::deliver(registrar_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(registrar_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
-    pub async fn run(&mut self, transport_buffer: &mut [u8]) -> AsyncRegistrarError<ManagementInformationBase::Error, Lower::Error, User::Error> {
+    pub async fn run(&mut self, transport_buffer: &mut [u8]) -> AsyncRegistrarError<ManagementInformationBase::Error, Lower::Error, User::Error>
+    where
+        User: Deliver<RegistrarError<ManagementInformationBase::Error>>,
+    {
+        let mut failed_expiration = FailedExpiration::new();
+
         loop {
             let next_expiration = self.registrar.next_expiration();
+            let awaited_expiration = failed_expiration.awaited(next_expiration);
+            let mut deliver_provider_errors = DeliverProviderErrors::new();
 
             let event = {
                 let transport_indication = pin!(self.lower.receive(&mut *transport_buffer));
-                let expiration = pin!(Self::wait_until(&mut self.registrar.clock, next_expiration));
+                let expiration = pin!(Self::wait_until(&mut self.registrar.clock, awaited_expiration));
 
                 match select2(transport_indication, expiration).await {
                     Selected2::First(Ok(transport_indication)) => Event::TransportIndication(transport_indication),
@@ -108,17 +121,25 @@ where
                 }
             };
 
+            let is_expiration = matches!(event, Event::Expiration);
+
             let result = match event {
                 Event::TransportIndication(transport_indication) => {
                     let registrar_outputs = self.registrar.transport_indication(transport_indication);
 
-                    Self::deliver(registrar_outputs, &mut self.lower, &mut self.user).await
+                    Self::deliver(registrar_outputs, &mut self.lower, &mut self.user, &mut deliver_provider_errors).await
                 },
-                Event::Expiration => self.expire_timers().await,
+                Event::Expiration => Self::deliver(self.registrar.expire_timers(), &mut self.lower, &mut self.user, &mut deliver_provider_errors).await,
             };
 
             if let Err(async_registrar_error) = result {
                 return async_registrar_error;
+            }
+
+            if !is_expiration {
+                failed_expiration.reset();
+            } else if deliver_provider_errors.count() > 0 {
+                failed_expiration.record(next_expiration);
             }
         }
     }
@@ -132,12 +153,16 @@ where
     }
 
     /// CCSDS 735.1-B-1 - 4.2 Meta-AMS Configuration Procedures
-    async fn deliver(mut registrar_outputs: RegistrarOutputs<'_, 's, Address, ManagementInformationBase::Error>, lower: &mut Lower, user: &mut User) -> Result<(), AsyncRegistrarError<ManagementInformationBase::Error, Lower::Error, User::Error>> {
+    async fn deliver<Handler: HandleProviderError<RegistrarError<ManagementInformationBase::Error>, User>>(mut registrar_outputs: RegistrarOutputs<'_, 's, Address, ManagementInformationBase::Error>, lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), AsyncRegistrarError<ManagementInformationBase::Error, Lower::Error, User::Error>> {
         loop {
             let registrar_output = match registrar_outputs.poll() {
                 Ok(Some(registrar_output)) => registrar_output,
                 Ok(None) => return Ok(()),
-                Err(registrar_error) => return Err(AsyncRegistrarError::RegistrarError(registrar_error)),
+                Err(registrar_error) => match provider_error_handler.handle(registrar_error, user).await {
+                    Ok(Polling::Continue) => continue,
+                    Ok(Polling::Stop) => return Ok(()),
+                    Err(unhandled_error) => return Err(AsyncRegistrarError::from(unhandled_error)),
+                },
             };
 
             let transmitted = match registrar_output {
@@ -185,6 +210,7 @@ mod test {
     use crate::service::registrar::async_registrar::AsyncRegistrar;
     use crate::service::registrar::registrar::Registrar;
     use crate::service::test::CONFIGURATION_SERVER_ADDRESS;
+    use crate::service::test::PROVIDER_ERRORS_CAPACITY;
     use crate::service::test::RecordingMetaAmsUser;
     use crate::service::test::REGISTRAR_ADDRESS;
     use crate::service::test::REGISTRAR_ENDPOINT_NAME;
@@ -297,6 +323,24 @@ mod test {
 
         assert_eq!(block_on(async_registrar.run(&mut buffer)), AsyncRegistrarError::UserError(TestIoError::Rejected));
         assert_eq!(async_registrar.registrar().clock.now, Duration::ZERO);
+    }
+
+    #[test]
+    fn delivers_the_error_of_each_expiration_while_running() {
+        let mut registered_modules: [Option<RegisteredModule<u32>>; 1] = [None];
+        let mut noted_registrars: [Option<NotedRegistrar<u32>>; 1] = [None];
+        let mut outbox_buffer = [0u8; 4];
+        let mut transmissions: [Option<Transmission<u32>>; 1] = [None];
+        let mut indications: [Option<MetaAmsIndication>; 1] = [None];
+        let registrar_state = RegistrarState::new(VENTURE_NUMBER, 0, REGISTRAR_ENDPOINT_NAME, &mut registered_modules, &mut noted_registrars, Duration::ZERO);
+        let outbox = Outbox::new(&mut outbox_buffer, &mut transmissions, &mut indications);
+        let registrar = Registrar::new(TestManagementInformationBase, TestClock { now: Duration::ZERO }, registrar_state, meta_ams_configuration(true), outbox);
+        let mut async_registrar = AsyncRegistrar::new(registrar, TestTransport::new(REGISTRAR_ADDRESS), RecordingMetaAmsUser::default());
+        let mut buffer = [0u8; 256];
+
+        assert_eq!(block_on(async_registrar.run(&mut buffer)), AsyncRegistrarError::UserError(TestIoError::Rejected));
+        assert_eq!(async_registrar.user().provider_errors, PROVIDER_ERRORS_CAPACITY);
+        assert!(async_registrar.registrar().clock.now > Duration::ZERO);
     }
 
     #[test]

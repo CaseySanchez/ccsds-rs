@@ -4,6 +4,11 @@ use core::time::Duration;
 
 use ccsds_io_rs::alarm::Alarm;
 use ccsds_io_rs::deliver::Deliver;
+use ccsds_io_rs::provider_error::DeliverProviderErrors;
+use ccsds_io_rs::provider_error::FailedExpiration;
+use ccsds_io_rs::provider_error::HandleProviderError;
+use ccsds_io_rs::provider_error::Polling;
+use ccsds_io_rs::provider_error::ReturnProviderErrors;
 use ccsds_io_rs::receive::Receive;
 use ccsds_io_rs::select::Selected3;
 use ccsds_io_rs::select::select3;
@@ -17,6 +22,7 @@ use crate::function::licklider_transmission_protocol_authentication::Authenticat
 use crate::function::management_information_base::ManagementInformationBase;
 use crate::function::service_data_aggregation::ClientDataUnitLength;
 use crate::service::engine::Clock;
+use crate::service::engine::EngineError;
 use crate::service::engine::EngineOutput;
 use crate::service::engine::engine::EngineOutputs;
 use crate::service::licklider_transmission_protocol_service::Indication;
@@ -88,63 +94,63 @@ where
     pub async fn transmission_request<ClientServiceData: AsRef<[u8]>>(&mut self, transmission_request: TransmissionRequest<ClientServiceData>) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         let engine_outputs = self.engine.transmission_request(transmission_request);
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 734.1-B-1 - 7.2.3.4.1 Transmission Initiation
     pub async fn service_data_aggregation_transmission_request<ClientServiceData: AsRef<[u8]>>(&mut self, service_data_aggregation_transmission_request: ServiceDataAggregationTransmissionRequest<ClientServiceData>) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         let engine_outputs = self.engine.service_data_aggregation_transmission_request(service_data_aggregation_transmission_request);
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 4.2 Cancellation Request
     pub async fn cancel_transmission_request(&mut self, cancel_transmission_request: CancelTransmissionRequest) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         let engine_outputs = self.engine.cancel_transmission_request(cancel_transmission_request);
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 4.2 Cancellation Request
     pub async fn cancel_reception_request(&mut self, cancel_reception_request: CancelReceptionRequest) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         let engine_outputs = self.engine.cancel_reception_request(cancel_reception_request);
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 6.1 Start Transmission
     pub async fn start_transmission(&mut self, remote_engine_identifier: u64) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         let engine_outputs = self.engine.start_transmission(remote_engine_identifier);
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 6.4 Stop Transmission
     pub async fn stop_transmission(&mut self, remote_engine_identifier: u64) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         let engine_outputs = self.engine.stop_transmission(remote_engine_identifier);
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 6.6 Resume Timers
     pub async fn start_reception(&mut self, remote_engine_identifier: u64) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         let engine_outputs = self.engine.start_reception(remote_engine_identifier);
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 6.5 Suspend Timers
     pub async fn stop_reception(&mut self, remote_engine_identifier: u64) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         let engine_outputs = self.engine.stop_reception(remote_engine_identifier);
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 6 Internal Procedures
     pub async fn expire_timers(&mut self) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         let engine_outputs = self.engine.expire_timers();
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 6 Internal Procedures
@@ -156,35 +162,31 @@ where
 
         let engine_outputs = self.engine.receive(segment, underlying_communication_protocols_address);
 
-        Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 6 Internal Procedures
     pub async fn input<ClientServiceData: AsRef<[u8]>>(&mut self, engine_input: EngineInput<ClientServiceData>) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
-        match engine_input {
-            EngineInput::TransmissionRequest(transmission_request) => self.transmission_request(transmission_request).await,
-            EngineInput::ServiceDataAggregationTransmissionRequest(service_data_aggregation_transmission_request) => self.service_data_aggregation_transmission_request(service_data_aggregation_transmission_request).await,
-            EngineInput::CancelTransmissionRequest(cancel_transmission_request) => self.cancel_transmission_request(cancel_transmission_request).await,
-            EngineInput::CancelReceptionRequest(cancel_reception_request) => self.cancel_reception_request(cancel_reception_request).await,
-            EngineInput::StartTransmission(remote_engine_identifier) => self.start_transmission(remote_engine_identifier).await,
-            EngineInput::StopTransmission(remote_engine_identifier) => self.stop_transmission(remote_engine_identifier).await,
-            EngineInput::StartReception(remote_engine_identifier) => self.start_reception(remote_engine_identifier).await,
-            EngineInput::StopReception(remote_engine_identifier) => self.stop_reception(remote_engine_identifier).await,
-        }
+        self.apply(engine_input, &mut ReturnProviderErrors).await
     }
 
     /// RFC 5326 - 6 Internal Procedures
     pub async fn run<Inputs>(&mut self, inputs: &mut Inputs, input_buffer: &mut [u8], segment_buffer: &mut [u8]) -> AsyncEngineError<Cryptography::Error, Lower::Error, User::Error, Inputs::Error>
     where
         Inputs: for<'b> Receive<Item<'b> = EngineInput<&'b [u8]>>,
+        User: Deliver<EngineError<Cryptography::Error>>,
     {
+        let mut failed_expiration = FailedExpiration::new();
+
         loop {
             let next_expiration = self.engine.next_expiration();
+            let awaited_expiration = failed_expiration.awaited(next_expiration);
+            let mut deliver_provider_errors = DeliverProviderErrors::new();
 
             let event = {
                 let engine_input = pin!(inputs.receive(&mut *input_buffer));
                 let received = pin!(self.lower.receive(&mut *segment_buffer));
-                let expiration = pin!(Self::wait_until(&mut self.engine.clock, next_expiration));
+                let expiration = pin!(Self::wait_until(&mut self.engine.clock, awaited_expiration));
 
                 match select3(engine_input, received, expiration).await {
                     Selected3::First(Ok(engine_input)) => Event::EngineInput(engine_input),
@@ -195,14 +197,16 @@ where
                 }
             };
 
+            let is_expiration = matches!(event, Event::Expiration);
+
             let result = match event {
-                Event::EngineInput(engine_input) => self.input(engine_input).await,
+                Event::EngineInput(engine_input) => self.apply(engine_input, &mut deliver_provider_errors).await,
                 Event::Segment(segment, underlying_communication_protocols_address) => {
                     let engine_outputs = self.engine.receive(segment, underlying_communication_protocols_address);
 
-                    Self::deliver(engine_outputs, &mut self.lower, &mut self.user).await
+                    Self::deliver(engine_outputs, &mut self.lower, &mut self.user, &mut deliver_provider_errors).await
                 },
-                Event::Expiration => self.expire_timers().await,
+                Event::Expiration => Self::deliver(self.engine.expire_timers(), &mut self.lower, &mut self.user, &mut deliver_provider_errors).await,
             };
 
             if let Err(async_engine_error) = result {
@@ -212,6 +216,26 @@ where
                     AsyncEngineError::UserError(user_error) => AsyncEngineError::UserError(user_error),
                 };
             }
+
+            if !is_expiration {
+                failed_expiration.reset();
+            } else if deliver_provider_errors.count() > 0 {
+                failed_expiration.record(next_expiration);
+            }
+        }
+    }
+
+    /// RFC 5326 - 6 Internal Procedures
+    async fn apply<ClientServiceData: AsRef<[u8]>, Handler: HandleProviderError<EngineError<Cryptography::Error>, User>>(&mut self, engine_input: EngineInput<ClientServiceData>, provider_error_handler: &mut Handler) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
+        match engine_input {
+            EngineInput::TransmissionRequest(transmission_request) => Self::deliver(self.engine.transmission_request(transmission_request), &mut self.lower, &mut self.user, provider_error_handler).await,
+            EngineInput::ServiceDataAggregationTransmissionRequest(service_data_aggregation_transmission_request) => Self::deliver(self.engine.service_data_aggregation_transmission_request(service_data_aggregation_transmission_request), &mut self.lower, &mut self.user, provider_error_handler).await,
+            EngineInput::CancelTransmissionRequest(cancel_transmission_request) => Self::deliver(self.engine.cancel_transmission_request(cancel_transmission_request), &mut self.lower, &mut self.user, provider_error_handler).await,
+            EngineInput::CancelReceptionRequest(cancel_reception_request) => Self::deliver(self.engine.cancel_reception_request(cancel_reception_request), &mut self.lower, &mut self.user, provider_error_handler).await,
+            EngineInput::StartTransmission(remote_engine_identifier) => Self::deliver(self.engine.start_transmission(remote_engine_identifier), &mut self.lower, &mut self.user, provider_error_handler).await,
+            EngineInput::StopTransmission(remote_engine_identifier) => Self::deliver(self.engine.stop_transmission(remote_engine_identifier), &mut self.lower, &mut self.user, provider_error_handler).await,
+            EngineInput::StartReception(remote_engine_identifier) => Self::deliver(self.engine.start_reception(remote_engine_identifier), &mut self.lower, &mut self.user, provider_error_handler).await,
+            EngineInput::StopReception(remote_engine_identifier) => Self::deliver(self.engine.stop_reception(remote_engine_identifier), &mut self.lower, &mut self.user, provider_error_handler).await,
         }
     }
 
@@ -224,12 +248,16 @@ where
     }
 
     /// RFC 5326 - 6 Internal Procedures
-    async fn deliver(mut engine_outputs: EngineOutputs<'_, 's, '_, Mib, EngineClock, Random, Cryptography, DataUnitLength>, lower: &mut Lower, user: &mut User) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
+    async fn deliver<Handler: HandleProviderError<EngineError<Cryptography::Error>, User>>(mut engine_outputs: EngineOutputs<'_, 's, '_, Mib, EngineClock, Random, Cryptography, DataUnitLength>, lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), AsyncEngineError<Cryptography::Error, Lower::Error, User::Error>> {
         loop {
             let engine_output = match engine_outputs.poll() {
                 Ok(Some(engine_output)) => engine_output,
                 Ok(None) => return Ok(()),
-                Err(engine_error) => return Err(AsyncEngineError::EngineError(engine_error)),
+                Err(engine_error) => match provider_error_handler.handle(engine_error, user).await {
+                    Ok(Polling::Continue) => continue,
+                    Ok(Polling::Stop) => return Ok(()),
+                    Err(unhandled_error) => return Err(AsyncEngineError::from(unhandled_error)),
+                },
             };
 
             match engine_output {
@@ -257,14 +285,20 @@ where
 mod test {
     use core::convert::Infallible;
     use core::future::pending;
+    use core::future::ready;
+    use core::pin::pin;
     use core::time::Duration;
 
     use ccsds_io_rs::alarm::Alarm;
     use ccsds_io_rs::deliver::Deliver;
     use ccsds_io_rs::error_type::ErrorType;
+    use ccsds_io_rs::provider_error::PROVIDER_ERRORS_MAXIMUM;
     use ccsds_io_rs::receive::Receive;
+    use ccsds_io_rs::select::Selected2;
+    use ccsds_io_rs::select::select2;
     use ccsds_io_rs::test_support::block_on;
 
+    use crate::function::ProcedureError;
     use crate::function::test::CLIENT_SERVICE_IDENTIFIER;
     use crate::function::test::LOCAL_ENGINE_IDENTIFIER;
     use crate::function::test::REMOTE_ENGINE_IDENTIFIER;
@@ -273,6 +307,7 @@ mod test {
     use crate::function::test::TestManagementInformationBase;
     use crate::function::test::TestRandomNumberGenerator;
     use crate::service::engine::AsyncEngineError;
+    use crate::service::engine::EngineError;
     use crate::service::engine::EngineInput;
     use crate::service::engine::async_engine::AsyncEngine;
     use crate::service::licklider_transmission_protocol_service::Indication;
@@ -310,6 +345,14 @@ mod test {
     impl<'a> Deliver<ServiceDataAggregationIndication<Indication<'a>>> for Recorder {
         async fn deliver(&mut self, service_data_aggregation_indication: ServiceDataAggregationIndication<Indication<'a>>) -> Result<(), Self::Error> {
             self.record(Some(service_data_aggregation_indication.service_access_point.client_service_identifier), service_data_aggregation_indication.indication);
+
+            Ok(())
+        }
+    }
+
+    impl<CryptographyError> Deliver<EngineError<CryptographyError>> for Recorder {
+        async fn deliver(&mut self, _engine_error: EngineError<CryptographyError>) -> Result<(), Self::Error> {
+            self.provider_errors += 1;
 
             Ok(())
         }
@@ -577,6 +620,73 @@ mod test {
         assert!(async_receiver.user().indications().eq([TestIndication::ReceptionSessionStart, TestIndication::RedPartReception { length: 40, end_of_block: true }]));
         assert_eq!(async_receiver.lower().outgoing.count, 1);
         assert_eq!(async_receiver.user().block[..40], block);
+    }
+
+    #[test]
+    fn run_delivers_engine_errors_and_continues() {
+        test_engines!(sender, receiver);
+
+        let block = block();
+        let engine_inputs = [EngineInput::TransmissionRequest(transmission_request(&block)); 4];
+        let mut inputs = TestInputs { engine_inputs: &engine_inputs, index: 0, pending_when_exhausted: false };
+        let mut async_sender = AsyncEngine::new(sender.engine, TestLower::new(LOCAL_ENGINE_IDENTIFIER, 32), Recorder::new());
+
+        assert_eq!(block_on(async_sender.run(&mut inputs, &mut [0; 64], &mut [0; 1024])), AsyncEngineError::InputError(TestInputsError::Exhausted));
+        assert_eq!(async_sender.user().provider_errors, 2);
+        assert_eq!(block_on(async_sender.transmission_request(transmission_request(&block))), Err(AsyncEngineError::EngineError(EngineError::ProcedureError(ProcedureError::TransmissionSessionPoolFull))));
+        assert_eq!(async_sender.user().provider_errors, 2);
+        assert_eq!(receiver.loopback.count, 0);
+    }
+
+    #[test]
+    fn run_continues_when_the_reception_session_pool_is_full() {
+        test_engines!(sender, receiver);
+
+        let block = block();
+        let mut async_sender = AsyncEngine::new(sender.engine, TestLower::new(LOCAL_ENGINE_IDENTIFIER, 32), Recorder::new());
+        let mut async_receiver = AsyncEngine::new(receiver.engine, TestLower::new(REMOTE_ENGINE_IDENTIFIER, 32), Recorder::new());
+        let mut inputs = TestInputs { engine_inputs: &[], index: 0, pending_when_exhausted: true };
+        let mut input_buffer = [0u8; 64];
+        let mut segment_buffer = [0u8; 1024];
+
+        assert_eq!(block_on(async_sender.transmission_request(transmission_request(&block))), Ok(()));
+
+        let segment_length = async_sender.lower().outgoing.lengths[0];
+
+        async_receiver.lower_mut().incoming.store(&async_sender.lower().outgoing.segments[0][..segment_length]);
+        async_receiver.engine_mut().engine_state.reception_sessions = &mut [];
+
+        {
+            let run = pin!(async_receiver.run(&mut inputs, &mut input_buffer, &mut segment_buffer));
+
+            assert!(matches!(block_on(select2(run, pin!(ready(())))), Selected2::Second(())));
+        }
+
+        assert_eq!(async_receiver.user().provider_errors, 1);
+    }
+
+    #[test]
+    fn run_waits_for_another_event_when_an_expiration_keeps_failing() {
+        test_engines!(sender, receiver);
+
+        let block = block();
+        let mut async_sender = AsyncEngine::new(sender.engine, TestLower::new(LOCAL_ENGINE_IDENTIFIER, 32), Recorder::new());
+        let mut inputs = TestInputs { engine_inputs: &[], index: 0, pending_when_exhausted: true };
+        let mut input_buffer = [0u8; 64];
+        let mut segment_buffer = [0u8; 1024];
+
+        assert_eq!(block_on(async_sender.transmission_request(transmission_request(&block))), Ok(()));
+
+        async_sender.engine_mut().engine_state.queue = &mut [];
+
+        {
+            let run = pin!(async_sender.run(&mut inputs, &mut input_buffer, &mut segment_buffer));
+
+            assert!(matches!(block_on(select2(run, pin!(ready(())))), Selected2::Second(())));
+        }
+
+        assert_eq!(async_sender.user().provider_errors, PROVIDER_ERRORS_MAXIMUM);
+        assert_eq!(receiver.loopback.count, 0);
     }
 
     #[test]

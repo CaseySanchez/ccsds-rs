@@ -1,6 +1,9 @@
 #[cfg(feature = "async")]
 use core::convert::Infallible;
 
+#[cfg(feature = "async")]
+use ccsds_io_rs::provider_error::UnhandledError;
+
 use crate::function::ProcedureError;
 use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_time::DelayTolerantNetworkingTime;
 use crate::service::bundle_protocol_service::bundle_delivery_indication::BundleDeliveryIndication;
@@ -53,6 +56,16 @@ pub enum AsyncBundleProtocolAgentError<LowerError = Infallible, UserError = Infa
     LowerError(LowerError),
     UserError(UserError),
     InputError(InputError),
+}
+
+#[cfg(feature = "async")]
+impl<LowerError, UserError, InputError> From<UnhandledError<BundleProtocolAgentError, UserError>> for AsyncBundleProtocolAgentError<LowerError, UserError, InputError> {
+    fn from(unhandled_error: UnhandledError<BundleProtocolAgentError, UserError>) -> Self {
+        match unhandled_error {
+            UnhandledError::ProviderError(bundle_protocol_agent_error) => AsyncBundleProtocolAgentError::BundleProtocolAgentError(bundle_protocol_agent_error),
+            UnhandledError::UserError(user_error) => AsyncBundleProtocolAgentError::UserError(user_error),
+        }
+    }
 }
 
 /// RFC 5050 - 5 Bundle Processing

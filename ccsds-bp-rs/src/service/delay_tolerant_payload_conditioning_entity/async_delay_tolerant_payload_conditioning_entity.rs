@@ -3,6 +3,11 @@ use core::pin::pin;
 
 use ccsds_io_rs::alarm::Alarm;
 use ccsds_io_rs::deliver::Deliver;
+use ccsds_io_rs::provider_error::DeliverProviderErrors;
+use ccsds_io_rs::provider_error::FailedExpiration;
+use ccsds_io_rs::provider_error::HandleProviderError;
+use ccsds_io_rs::provider_error::Polling;
+use ccsds_io_rs::provider_error::ReturnProviderErrors;
 use ccsds_io_rs::receive::Receive;
 use ccsds_io_rs::select::Selected3;
 use ccsds_io_rs::select::select3;
@@ -16,6 +21,7 @@ use crate::protocol_data_unit::administrative_record::delay_tolerant_networking_
 use crate::service::bundle_protocol_agent::Clock;
 use crate::service::bundle_protocol_service::bundle_delivery_indication::BundleDeliveryIndication;
 use crate::service::bundle_protocol_service::send_request;
+use crate::service::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntityError;
 use crate::service::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntityOutput;
 use crate::service::delay_tolerant_payload_conditioning_entity::delay_tolerant_payload_conditioning_entity::DelayTolerantPayloadConditioningEntityOutputs;
 use crate::service::delay_tolerant_payload_conditioning_service::UserApplicationIndication;
@@ -95,7 +101,7 @@ where
     pub async fn send_request<ApplicationDataItem: AsRef<[u8]>>(&mut self, send_request: SendRequest<'_, ApplicationDataItem>) -> Result<(), AsyncDelayTolerantPayloadConditioningEntityError<Lower::Error, User::Error>> {
         let delay_tolerant_payload_conditioning_entity_outputs = self.delay_tolerant_payload_conditioning_entity.send_request(send_request);
 
-        Self::deliver(delay_tolerant_payload_conditioning_entity_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(delay_tolerant_payload_conditioning_entity_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 734.2-B-1 - E3.8 Reception Procedures
@@ -107,41 +113,38 @@ where
 
         let delay_tolerant_payload_conditioning_entity_outputs = self.delay_tolerant_payload_conditioning_entity.bundle_delivery_indication(bundle_delivery_indication);
 
-        Self::deliver(delay_tolerant_payload_conditioning_entity_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(delay_tolerant_payload_conditioning_entity_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 734.2-B-1 - E3.6 Payload Time Limit Check
     pub async fn expire_timers(&mut self) -> Result<(), AsyncDelayTolerantPayloadConditioningEntityError<Lower::Error, User::Error>> {
         let delay_tolerant_payload_conditioning_entity_outputs = self.delay_tolerant_payload_conditioning_entity.expire_timers();
 
-        Self::deliver(delay_tolerant_payload_conditioning_entity_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(delay_tolerant_payload_conditioning_entity_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint
     pub async fn input<ApplicationDataItem: AsRef<[u8]>>(&mut self, delay_tolerant_payload_conditioning_entity_input: DelayTolerantPayloadConditioningEntityInput<'_, ApplicationDataItem>) -> Result<(), AsyncDelayTolerantPayloadConditioningEntityError<Lower::Error, User::Error>> {
-        match delay_tolerant_payload_conditioning_entity_input {
-            DelayTolerantPayloadConditioningEntityInput::RegisterRequest(register_request) => self.register_request(register_request).await,
-            DelayTolerantPayloadConditioningEntityInput::UnregisterRequest(unregister_request) => {
-                self.delay_tolerant_payload_conditioning_entity.unregister_request(unregister_request);
-
-                Ok(())
-            },
-            DelayTolerantPayloadConditioningEntityInput::SendRequest(send_request) => self.send_request(send_request).await,
-        }
+        self.apply(delay_tolerant_payload_conditioning_entity_input, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint
     pub async fn run<Inputs>(&mut self, inputs: &mut Inputs, input_buffer: &mut [u8], bundle_delivery_indication_buffer: &mut [u8]) -> AsyncDelayTolerantPayloadConditioningEntityError<Lower::Error, User::Error, Inputs::Error>
     where
         Inputs: for<'b> Receive<Item<'b> = DelayTolerantPayloadConditioningEntityInput<'b, &'b [u8]>>,
+        User: Deliver<DelayTolerantPayloadConditioningEntityError>,
     {
+        let mut failed_expiration = FailedExpiration::new();
+
         loop {
             let next_expiration = self.delay_tolerant_payload_conditioning_entity.next_expiration();
+            let awaited_expiration = failed_expiration.awaited(next_expiration);
+            let mut deliver_provider_errors = DeliverProviderErrors::new();
 
             let event = {
                 let delay_tolerant_payload_conditioning_entity_input = pin!(inputs.receive(&mut *input_buffer));
                 let bundle_delivery_indication = pin!(self.lower.receive(&mut *bundle_delivery_indication_buffer));
-                let expiration = pin!(Self::wait_until(&mut self.delay_tolerant_payload_conditioning_entity.clock, next_expiration));
+                let expiration = pin!(Self::wait_until(&mut self.delay_tolerant_payload_conditioning_entity.clock, awaited_expiration));
 
                 match select3(delay_tolerant_payload_conditioning_entity_input, bundle_delivery_indication, expiration).await {
                     Selected3::First(Ok(delay_tolerant_payload_conditioning_entity_input)) => Event::DelayTolerantPayloadConditioningEntityInput(delay_tolerant_payload_conditioning_entity_input),
@@ -152,14 +155,16 @@ where
                 }
             };
 
+            let is_expiration = matches!(event, Event::Expiration);
+
             let result = match event {
-                Event::DelayTolerantPayloadConditioningEntityInput(delay_tolerant_payload_conditioning_entity_input) => self.input(delay_tolerant_payload_conditioning_entity_input).await,
+                Event::DelayTolerantPayloadConditioningEntityInput(delay_tolerant_payload_conditioning_entity_input) => self.apply(delay_tolerant_payload_conditioning_entity_input, &mut deliver_provider_errors).await,
                 Event::BundleDeliveryIndication(bundle_delivery_indication) => {
                     let delay_tolerant_payload_conditioning_entity_outputs = self.delay_tolerant_payload_conditioning_entity.bundle_delivery_indication(bundle_delivery_indication);
 
-                    Self::deliver(delay_tolerant_payload_conditioning_entity_outputs, &mut self.lower, &mut self.user).await
+                    Self::deliver(delay_tolerant_payload_conditioning_entity_outputs, &mut self.lower, &mut self.user, &mut deliver_provider_errors).await
                 },
-                Event::Expiration => self.expire_timers().await,
+                Event::Expiration => Self::deliver(self.delay_tolerant_payload_conditioning_entity.expire_timers(), &mut self.lower, &mut self.user, &mut deliver_provider_errors).await,
             };
 
             if let Err(async_delay_tolerant_payload_conditioning_entity_error) = result {
@@ -169,6 +174,25 @@ where
                     AsyncDelayTolerantPayloadConditioningEntityError::UserError(user_error) => AsyncDelayTolerantPayloadConditioningEntityError::UserError(user_error),
                 };
             }
+
+            if !is_expiration {
+                failed_expiration.reset();
+            } else if deliver_provider_errors.count() > 0 {
+                failed_expiration.record(next_expiration);
+            }
+        }
+    }
+
+    /// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint
+    async fn apply<ApplicationDataItem: AsRef<[u8]>, Handler: HandleProviderError<DelayTolerantPayloadConditioningEntityError, User>>(&mut self, delay_tolerant_payload_conditioning_entity_input: DelayTolerantPayloadConditioningEntityInput<'_, ApplicationDataItem>, provider_error_handler: &mut Handler) -> Result<(), AsyncDelayTolerantPayloadConditioningEntityError<Lower::Error, User::Error>> {
+        match delay_tolerant_payload_conditioning_entity_input {
+            DelayTolerantPayloadConditioningEntityInput::RegisterRequest(register_request) => self.register_request(register_request).await,
+            DelayTolerantPayloadConditioningEntityInput::UnregisterRequest(unregister_request) => {
+                self.delay_tolerant_payload_conditioning_entity.unregister_request(unregister_request);
+
+                Ok(())
+            },
+            DelayTolerantPayloadConditioningEntityInput::SendRequest(send_request) => Self::deliver(self.delay_tolerant_payload_conditioning_entity.send_request(send_request), &mut self.lower, &mut self.user, provider_error_handler).await,
         }
     }
 
@@ -181,12 +205,16 @@ where
     }
 
     /// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint
-    async fn deliver(mut delay_tolerant_payload_conditioning_entity_outputs: DelayTolerantPayloadConditioningEntityOutputs<'_, 's, '_, EntityClock, Elision>, lower: &mut Lower, user: &mut User) -> Result<(), AsyncDelayTolerantPayloadConditioningEntityError<Lower::Error, User::Error>> {
+    async fn deliver<Handler: HandleProviderError<DelayTolerantPayloadConditioningEntityError, User>>(mut delay_tolerant_payload_conditioning_entity_outputs: DelayTolerantPayloadConditioningEntityOutputs<'_, 's, '_, EntityClock, Elision>, lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), AsyncDelayTolerantPayloadConditioningEntityError<Lower::Error, User::Error>> {
         loop {
             let delay_tolerant_payload_conditioning_entity_output = match delay_tolerant_payload_conditioning_entity_outputs.poll() {
                 Ok(Some(delay_tolerant_payload_conditioning_entity_output)) => delay_tolerant_payload_conditioning_entity_output,
                 Ok(None) => return Ok(()),
-                Err(delay_tolerant_payload_conditioning_entity_error) => return Err(AsyncDelayTolerantPayloadConditioningEntityError::DelayTolerantPayloadConditioningEntityError(delay_tolerant_payload_conditioning_entity_error)),
+                Err(delay_tolerant_payload_conditioning_entity_error) => match provider_error_handler.handle(delay_tolerant_payload_conditioning_entity_error, user).await {
+                    Ok(Polling::Continue) => continue,
+                    Ok(Polling::Stop) => return Ok(()),
+                    Err(unhandled_error) => return Err(AsyncDelayTolerantPayloadConditioningEntityError::from(unhandled_error)),
+                },
             };
 
             match delay_tolerant_payload_conditioning_entity_output {
@@ -436,6 +464,25 @@ mod test {
 
         assert_eq!(block_on(async_entity.run(&mut inputs, &mut input_buffer, &mut bundle_delivery_indication_buffer)), AsyncDelayTolerantPayloadConditioningEntityError::LowerError(TestIoError::Exhausted));
         assert_eq!(async_entity.user().items.item(0), b"a");
+    }
+
+    #[test]
+    fn run_delivers_delay_tolerant_payload_conditioning_entity_errors_and_continues() {
+        let mut transmission_profiles = transmission_profiles();
+
+        transmission_profiles[2].delivery_options.extended_class_of_service = Some(ExtendedClassOfServiceBlock {
+            flags: 0x04,
+            ordinal: 0,
+            flow_label: None,
+        });
+
+        async_entity!(async_entity, b"1.1", &transmission_profiles);
+
+        let mut inputs = TestInputs::new(Some(DelayTolerantPayloadConditioningEntityInput::SendRequest(SendRequest::new(&b"a"[..], 7, endpoint_identifier(b"2.1"), UNCONDITIONED))), false);
+
+        assert_eq!(block_on(async_entity.run(&mut inputs, &mut [0; 64], &mut [0; 64])), AsyncDelayTolerantPayloadConditioningEntityError::InputError(TestIoError::Exhausted));
+        assert_eq!(async_entity.user().provider_errors, 1);
+        assert_eq!(async_entity.lower().sent.count, 0);
     }
 
     #[test]

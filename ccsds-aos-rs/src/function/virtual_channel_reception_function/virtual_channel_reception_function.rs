@@ -146,9 +146,10 @@ mod test {
         type Error = usize;
 
         fn process_security<'b>(&mut self, transfer_frame: &'b mut [u8], _security_header_start: usize, _global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier) -> Result<&'b mut [u8], Self::Error> {
-            match transfer_frame.len() == self.payload_length {
-                true => Ok(transfer_frame),
-                false => Err(transfer_frame.len()),
+            if transfer_frame.len() == self.payload_length {
+                Ok(transfer_frame)
+            } else {
+                Err(transfer_frame.len())
             }
         }
     }

@@ -32,7 +32,8 @@ With `async`:
 
 - The underlying communication protocol implements `Deliver<SegmentRequest<'a, Address>>` and `Receive` with `Item<'b> = (&'b [u8], Address)`. The client service implements `Deliver<Indication<'a>>` and `Deliver<ServiceDataAggregationIndication<Indication<'a>>>`.
 - The `Engine`'s `Clock` also implements `Alarm<Instant = Duration>`, so the wrapper waits on the same clock the `Engine` reads.
-- `AsyncEngine::run` waits for the first of an `EngineInput`, a received segment, and `Engine::next_expiration`, applies it, delivers every output, and repeats until an error. The inputs implement `Receive` with `Item<'b> = EngineInput<&'b [u8]>`, copying any client service data into the buffer passed to `receive`.
+- `AsyncEngine::run` waits for the first of an `EngineInput`, a received segment, and `Engine::next_expiration`, applies it, delivers every output, and repeats until an I/O error. The inputs implement `Receive` with `Item<'b> = EngineInput<&'b [u8]>`, copying any client service data into the buffer passed to `receive`.
+- An error of the provider does not end `run`: it is delivered to the user, which implements `Deliver<EngineError<...>>` for `run`, and `run` continues unless the user returns an error. The other methods return it. An expiration that fails and stays due is not repeated after 8 failures until another event.
 - `run` drops the two receptions that did not complete, so the inputs and the underlying communication protocol must not lose a data unit when a `receive` future is dropped before it completes.
 - Spawning `run` as a task requires `'static` pools (e.g., `static_cell::StaticCell` or `Box::leak`).
 

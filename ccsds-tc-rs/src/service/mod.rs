@@ -642,6 +642,7 @@ pub(crate) mod async_test {
     use crate::function::ChannelCodingRequest;
     use crate::function::virtual_channel_generation_function::CommunicationsOperationProcedureNotification;
     use crate::service::receiving_end::Indication;
+    use crate::service::sending_end::SendingEndError;
     use crate::service::sending_end::SendingEndInput;
     use crate::service::test::Loopback;
     use crate::service::test::NotificationRecorder;
@@ -687,11 +688,12 @@ pub(crate) mod async_test {
     pub(crate) struct TestNotifications {
         pub(crate) notifications: NotificationRecorder,
         pub(crate) failing: bool,
+        pub(crate) provider_errors: usize,
     }
 
     impl TestNotifications {
         pub(crate) fn new() -> Self {
-            Self { notifications: NotificationRecorder::new(), failing: false }
+            Self { notifications: NotificationRecorder::new(), failing: false, provider_errors: 0 }
         }
     }
 
@@ -706,6 +708,18 @@ pub(crate) mod async_test {
             }
 
             self.notifications.record(&communications_operation_procedure_notification);
+
+            ready(Ok(()))
+        }
+    }
+
+    impl<ApplySecurityError> Deliver<SendingEndError<ApplySecurityError>> for TestNotifications {
+        fn deliver(&mut self, _sending_end_error: SendingEndError<ApplySecurityError>) -> impl Future<Output = Result<(), TestIoError>> {
+            if self.failing {
+                return ready(Err(TestIoError::Rejected));
+            }
+
+            self.provider_errors += 1;
 
             ready(Ok(()))
         }

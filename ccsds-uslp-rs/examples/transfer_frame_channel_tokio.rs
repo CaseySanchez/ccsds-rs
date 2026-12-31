@@ -21,6 +21,7 @@ use ccsds_io_rs::receive::Receive;
 use ccsds_io_rs::tokio::channel::ChannelDeliver;
 use ccsds_io_rs::tokio::channel::ChannelReceive;
 use ccsds_uslp_rs::function::NoSpaceDataLinkSecurity;
+use ccsds_uslp_rs::function::NoSpaceDataLinkSecurityError;
 use ccsds_uslp_rs::function::SpacePacketAndEncapsulationPacket;
 use ccsds_uslp_rs::function::all_frames_generation_function::all_frames_generation_function::AllFramesGenerationFunction;
 use ccsds_uslp_rs::function::all_frames_reception_function::all_frames_reception_function::AllFramesReceptionFunction;
@@ -50,6 +51,7 @@ use ccsds_uslp_rs::service::receiving_end::Indication;
 use ccsds_uslp_rs::service::receiving_end::async_receiving_end::AsyncReceivingEnd;
 use ccsds_uslp_rs::service::receiving_end::receiving_end::ReceivingEnd;
 use ccsds_uslp_rs::service::sending_end::AsyncSendingEndError;
+use ccsds_uslp_rs::service::sending_end::SendingEndError;
 use ccsds_uslp_rs::service::sending_end::SendingEndInput;
 use ccsds_uslp_rs::service::sending_end::async_sending_end::AsyncSendingEnd;
 use ccsds_uslp_rs::service::sending_end::sending_end::SendingEnd;
@@ -219,6 +221,15 @@ impl Deliver<CommunicationsOperationProcedureNotification<Parameters>> for Manag
         }
 
         Ok(())
+    }
+}
+
+// `AsyncSendingEnd::run` delivers an error of its provider here, and ends when the user rejects it.
+impl Deliver<SendingEndError<NoSpaceDataLinkSecurityError>> for Management {
+    async fn deliver(&mut self, sending_end_error: SendingEndError<NoSpaceDataLinkSecurityError>) -> Result<(), Self::Error> {
+        println!("transfer_frame_channel_tokio: {sending_end_error:?}");
+
+        Err("unexpected sending end error")
     }
 }
 

@@ -1,0 +1,238 @@
+pub use crate::protocol_data_unit::cfdp_protocol_data_unit::CfdpProtocolDataUnitError;
+
+use crate::protocol_data_unit::cfdp_protocol_data_unit::CFDP_PROTOCOL_DATA_UNIT_MAXIMUM_LENGTH;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::CFDP_PROTOCOL_DATA_UNIT_MINIMUM_LENGTH;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::CYCLIC_REDUNDANCY_CHECK_LENGTH;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::ProtocolDataUnitDataField;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::file_data::file_data::FileData;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::file_directive::file_directive::FileDirective;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::protocol_data_unit_header::CYCLIC_REDUNDANCY_CHECK_FLAG_NOT_PRESENT;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::protocol_data_unit_header::CyclicRedundancyCheckFlag;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::protocol_data_unit_header::PROTOCOL_DATA_UNIT_HEADER_MINIMUM_LENGTH;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::protocol_data_unit_header::ProtocolDataUnitType;
+use crate::protocol_data_unit::cfdp_protocol_data_unit::protocol_data_unit_header::protocol_data_unit_header::ProtocolDataUnitHeader;
+
+/// CCSDS 727.0-B-5 - 5.1.1 General
+pub struct CfdpProtocolDataUnit<'a> {
+    buffer: &'a [u8],
+}
+
+impl<'a> CfdpProtocolDataUnit<'a> {
+    /// CCSDS 727.0-B-5 - 5.1.1 General
+    pub fn new(buffer: &'a [u8]) -> Result<Self, CfdpProtocolDataUnitError> {
+        if buffer.len() < CFDP_PROTOCOL_DATA_UNIT_MINIMUM_LENGTH || buffer.len() > CFDP_PROTOCOL_DATA_UNIT_MAXIMUM_LENGTH {
+            return Err(CfdpProtocolDataUnitError::InvalidLength);
+        }
+
+        Ok(Self { buffer })
+    }
+
+    /// CCSDS 727.0-B-5 - 5.1.1 General
+    pub fn buffer(&self) -> &'a [u8] {
+        self.buffer
+    }
+
+    /// CCSDS 727.0-B-5 - 5.1.1 General
+    pub fn validate(&self) -> Result<(), CfdpProtocolDataUnitError> {
+        let protocol_data_unit_header = match self.protocol_data_unit_header() {
+            Ok(protocol_data_unit_header) => protocol_data_unit_header,
+            Err(cfdp_protocol_data_unit_error) => return Err(cfdp_protocol_data_unit_error),
+        };
+
+        if let Err(protocol_data_unit_header_error) = protocol_data_unit_header.validate() {
+            return Err(CfdpProtocolDataUnitError::ProtocolDataUnitHeaderError(protocol_data_unit_header_error));
+        }
+
+        if protocol_data_unit_header.header_length() + usize::from(protocol_data_unit_header.protocol_data_unit_data_field_length()) != self.buffer.len() {
+            return Err(CfdpProtocolDataUnitError::LengthMismatch);
+        }
+
+        match self.protocol_data_unit_data_field() {
+            Ok(ProtocolDataUnitDataField::FileDirective(file_directive)) => match file_directive.validate() {
+                Ok(()) => Ok(()),
+                Err(file_directive_error) => Err(CfdpProtocolDataUnitError::FileDirectiveError(file_directive_error)),
+            },
+            Ok(ProtocolDataUnitDataField::FileData(file_data)) => match file_data.validate() {
+                Ok(()) => Ok(()),
+                Err(file_data_error) => Err(CfdpProtocolDataUnitError::FileDataError(file_data_error)),
+            },
+            Err(cfdp_protocol_data_unit_error) => Err(cfdp_protocol_data_unit_error),
+        }
+    }
+
+    /// CCSDS 727.0-B-5 - 5.1.1 General
+    pub fn protocol_data_unit_header(&self) -> Result<ProtocolDataUnitHeader<'a>, CfdpProtocolDataUnitError> {
+        let mut length_of_entity_identifiers = 0u8;
+
+        length_of_entity_identifiers |= (self.buffer[3] & 0b0111_0000) >> 4;
+
+        let mut length_of_transaction_sequence_number = 0u8;
+
+        length_of_transaction_sequence_number |= self.buffer[3] & 0b0000_0111;
+
+        let protocol_data_unit_header_start = 0usize;
+        let protocol_data_unit_header_end = protocol_data_unit_header_start + PROTOCOL_DATA_UNIT_HEADER_MINIMUM_LENGTH + 2 * usize::from(length_of_entity_identifiers) + usize::from(length_of_transaction_sequence_number);
+
+        let protocol_data_unit_header_buffer = match self.buffer.get(protocol_data_unit_header_start..protocol_data_unit_header_end) {
+            Some(protocol_data_unit_header_buffer) => protocol_data_unit_header_buffer,
+            None => return Err(CfdpProtocolDataUnitError::InvalidLength),
+        };
+
+        match ProtocolDataUnitHeader::new(protocol_data_unit_header_buffer) {
+            Ok(protocol_data_unit_header) => Ok(protocol_data_unit_header),
+            Err(_) => Err(CfdpProtocolDataUnitError::InvalidLength),
+        }
+    }
+
+    /// CCSDS 727.0-B-5 - 5.1.7 PDU Data Field
+    pub fn protocol_data_unit_data_field(&self) -> Result<ProtocolDataUnitDataField<'a>, CfdpProtocolDataUnitError> {
+        let protocol_data_unit_header = match self.protocol_data_unit_header() {
+            Ok(protocol_data_unit_header) => protocol_data_unit_header,
+            Err(cfdp_protocol_data_unit_error) => return Err(cfdp_protocol_data_unit_error),
+        };
+
+        let protocol_data_unit_type = protocol_data_unit_header.protocol_data_unit_type();
+        let segment_metadata_flag = protocol_data_unit_header.segment_metadata_flag();
+        let large_file_flag = protocol_data_unit_header.large_file_flag();
+
+        let cyclic_redundancy_check_length = match protocol_data_unit_header.cyclic_redundancy_check_flag() {
+            CyclicRedundancyCheckFlag::NotPresent => 0,
+            CyclicRedundancyCheckFlag::Present => CYCLIC_REDUNDANCY_CHECK_LENGTH,
+        };
+
+        let protocol_data_unit_data_field_start = protocol_data_unit_header.header_length();
+        let protocol_data_unit_data_field_end = self.buffer.len() - cyclic_redundancy_check_length;
+
+        let protocol_data_unit_data_field = match self.buffer.get(protocol_data_unit_data_field_start..protocol_data_unit_data_field_end) {
+            Some(protocol_data_unit_data_field) => protocol_data_unit_data_field,
+            None => return Err(CfdpProtocolDataUnitError::InvalidLength),
+        };
+
+        match protocol_data_unit_type {
+            ProtocolDataUnitType::FileDirective => match FileDirective::new(protocol_data_unit_data_field, large_file_flag) {
+                Ok(file_directive) => Ok(ProtocolDataUnitDataField::FileDirective(file_directive)),
+                Err(file_directive_error) => Err(CfdpProtocolDataUnitError::FileDirectiveError(file_directive_error)),
+            },
+            ProtocolDataUnitType::FileData => match FileData::new(protocol_data_unit_data_field, segment_metadata_flag, large_file_flag) {
+                Ok(file_data) => Ok(ProtocolDataUnitDataField::FileData(file_data)),
+                Err(file_data_error) => Err(CfdpProtocolDataUnitError::FileDataError(file_data_error)),
+            },
+        }
+    }
+
+    /// CCSDS 727.0-B-5 - 4.1.3.2 CRC Validation Procedure
+    pub fn cyclic_redundancy_check(&self) -> Option<u16> {
+        let mut cyclic_redundancy_check_flag = 0u8;
+
+        cyclic_redundancy_check_flag |= (self.buffer[0] & 0b0000_0010) >> 1;
+
+        if cyclic_redundancy_check_flag == CYCLIC_REDUNDANCY_CHECK_FLAG_NOT_PRESENT {
+            return None;
+        }
+
+        let cyclic_redundancy_check_start = self.buffer.len() - CYCLIC_REDUNDANCY_CHECK_LENGTH;
+
+        let mut cyclic_redundancy_check = 0u16;
+
+        cyclic_redundancy_check |= (self.buffer[cyclic_redundancy_check_start] as u16) << 8;
+        cyclic_redundancy_check |= self.buffer[cyclic_redundancy_check_start + 1] as u16;
+
+        Some(cyclic_redundancy_check)
+    }
+
+    /// CCSDS 727.0-B-5 - 5.1.1 General
+    pub fn into_protocol_data_unit_header(self) -> Result<ProtocolDataUnitHeader<'a>, CfdpProtocolDataUnitError> {
+        let mut length_of_entity_identifiers = 0u8;
+
+        length_of_entity_identifiers |= (self.buffer[3] & 0b0111_0000) >> 4;
+
+        let mut length_of_transaction_sequence_number = 0u8;
+
+        length_of_transaction_sequence_number |= self.buffer[3] & 0b0000_0111;
+
+        let protocol_data_unit_header_start = 0usize;
+        let protocol_data_unit_header_end = protocol_data_unit_header_start + PROTOCOL_DATA_UNIT_HEADER_MINIMUM_LENGTH + 2 * usize::from(length_of_entity_identifiers) + usize::from(length_of_transaction_sequence_number);
+
+        let protocol_data_unit_header_buffer = match self.buffer.get(protocol_data_unit_header_start..protocol_data_unit_header_end) {
+            Some(protocol_data_unit_header_buffer) => protocol_data_unit_header_buffer,
+            None => return Err(CfdpProtocolDataUnitError::InvalidLength),
+        };
+
+        match ProtocolDataUnitHeader::new(protocol_data_unit_header_buffer) {
+            Ok(protocol_data_unit_header) => Ok(protocol_data_unit_header),
+            Err(_) => Err(CfdpProtocolDataUnitError::InvalidLength),
+        }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::protocol_data_unit::cfdp_protocol_data_unit::CfdpProtocolDataUnitError;
+    use crate::protocol_data_unit::cfdp_protocol_data_unit::ProtocolDataUnitDataField;
+    use crate::protocol_data_unit::cfdp_protocol_data_unit::cfdp_protocol_data_unit::CfdpProtocolDataUnit;
+    use crate::protocol_data_unit::cfdp_protocol_data_unit::file_data::FileDataError;
+    use crate::protocol_data_unit::cfdp_protocol_data_unit::file_directive::FileDirectiveError;
+    use crate::protocol_data_unit::cfdp_protocol_data_unit::protocol_data_unit_header::ProtocolDataUnitHeaderError;
+
+    const OCTETS: [u8; 11] = [0x22, 0x00, 0x04, 0x00, 0x01, 0x02, 0x03, 0x09, 0x80, 0xAB, 0xCD];
+
+    #[test]
+    fn reads_fields() {
+        let buffer = OCTETS;
+        let cfdp_protocol_data_unit = CfdpProtocolDataUnit::new(&buffer).unwrap();
+
+        assert_eq!(cfdp_protocol_data_unit.buffer(), &OCTETS);
+        assert_eq!(cfdp_protocol_data_unit.protocol_data_unit_header().unwrap().destination_entity_identifier().unwrap().value(), 3);
+        assert!(matches!(cfdp_protocol_data_unit.protocol_data_unit_data_field(), Ok(ProtocolDataUnitDataField::FileDirective(_))));
+        assert_eq!(cfdp_protocol_data_unit.cyclic_redundancy_check(), Some(0xABCD));
+        assert_eq!(cfdp_protocol_data_unit.validate(), Ok(()));
+    }
+
+    #[test]
+    fn views_file_data() {
+        let buffer = [0x30, 0, 5, 0, 1, 2, 3, 0, 0, 0, 4, 9];
+        let cfdp_protocol_data_unit = CfdpProtocolDataUnit::new(&buffer).unwrap();
+
+        match cfdp_protocol_data_unit.protocol_data_unit_data_field() {
+            Ok(ProtocolDataUnitDataField::FileData(file_data)) => assert_eq!(file_data.file_data(), Ok(&[9u8][..])),
+            _ => panic!("missing file data"),
+        }
+
+        assert!(cfdp_protocol_data_unit.cyclic_redundancy_check().is_none());
+        assert_eq!(cfdp_protocol_data_unit.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_nonconforming_protocol_data_units() {
+        let cases: [(&[u8], CfdpProtocolDataUnitError); 6] = [
+            (&[0x00, 0, 1, 0, 1, 2, 3, 9, 0], CfdpProtocolDataUnitError::ProtocolDataUnitHeaderError(ProtocolDataUnitHeaderError::InvalidVersion)),
+            (&[0x20, 0, 1, 0, 1, 2, 3, 9, 0], CfdpProtocolDataUnitError::LengthMismatch),
+            (&[0x20, 0, 1, 0x77, 1, 2, 3, 9], CfdpProtocolDataUnitError::InvalidLength),
+            (&[0x22, 0, 1, 0, 1, 2, 3, 9], CfdpProtocolDataUnitError::InvalidLength),
+            (&[0x20, 0, 1, 0, 1, 2, 3, 0], CfdpProtocolDataUnitError::FileDirectiveError(FileDirectiveError::InvalidDirectiveCode)),
+            (&[0x30, 0, 1, 0, 1, 2, 3, 0], CfdpProtocolDataUnitError::FileDataError(FileDataError::InvalidLength)),
+        ];
+
+        for (buffer, expected) in cases {
+            assert_eq!(CfdpProtocolDataUnit::new(buffer).unwrap().validate(), Err(expected));
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_lengths() {
+        assert_eq!(CfdpProtocolDataUnit::new(&[0u8; 0]).err(), Some(CfdpProtocolDataUnitError::InvalidLength));
+        assert_eq!(CfdpProtocolDataUnit::new(&[0u8; 7]).err(), Some(CfdpProtocolDataUnitError::InvalidLength));
+        assert_eq!(CfdpProtocolDataUnit::new(&[0u8; 65564]).err(), Some(CfdpProtocolDataUnitError::InvalidLength));
+    }
+
+    #[test]
+    fn into_subfields_outlive_view() {
+        {
+            let buffer = OCTETS;
+            let protocol_data_unit_header = CfdpProtocolDataUnit::new(&buffer).unwrap().into_protocol_data_unit_header().unwrap();
+            let expected_buffer = OCTETS;
+
+            assert_eq!(protocol_data_unit_header.buffer(), CfdpProtocolDataUnit::new(&expected_buffer).unwrap().protocol_data_unit_header().unwrap().buffer());
+        }
+    }
+}

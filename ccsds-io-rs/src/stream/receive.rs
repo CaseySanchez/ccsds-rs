@@ -113,9 +113,10 @@ impl<Reader: Read, DataUnitFraming: Framing, const LENGTH: usize> Receive for St
                 DataUnitLength::Complete(length) => (length, true),
             };
 
-            let consistent = match complete {
-                true => data_unit_end > 0 && data_unit_end >= self.filled,
-                false => data_unit_end > self.filled,
+            let consistent = if complete {
+                data_unit_end > 0 && data_unit_end >= self.filled
+            } else {
+                data_unit_end > self.filled
             };
 
             if !consistent {
@@ -125,9 +126,10 @@ impl<Reader: Read, DataUnitFraming: Framing, const LENGTH: usize> Receive for St
             }
 
             if data_unit_end > LENGTH {
-                self.discard = match complete {
-                    true => data_unit_end - self.filled,
-                    false => 0,
+                self.discard = if complete {
+                    data_unit_end - self.filled
+                } else {
+                    0
                 };
 
                 self.filled = 0;

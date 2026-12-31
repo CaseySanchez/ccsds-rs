@@ -1,6 +1,10 @@
 use ccsds_cop1_rs::function::Timer;
 use ccsds_io_rs::deliver::Deliver;
 use ccsds_io_rs::error_type::ErrorType;
+use ccsds_io_rs::provider_error::DeliverProviderErrors;
+use ccsds_io_rs::provider_error::HandleProviderError;
+use ccsds_io_rs::provider_error::Polling;
+use ccsds_io_rs::provider_error::ReturnProviderErrors;
 use ccsds_io_rs::receive::Receive;
 
 pub use crate::service::sending_end::AsyncSendingEndError;
@@ -17,6 +21,7 @@ use crate::service::communications_operation_procedure_management_service::direc
 use crate::service::master_channel_frame_service::master_channel_frame_request::MasterChannelFrameRequest;
 use crate::service::multiplexer_access_point_access_service::multiplexer_access_point_access_request::MultiplexerAccessPointAccessRequest;
 use crate::service::multiplexer_access_point_packet_service::multiplexer_access_point_packet_request::MultiplexerAccessPointPacketRequest;
+use crate::service::sending_end::SendingEndError;
 use crate::service::sending_end::SendingEndOutput;
 use crate::service::sending_end::sending_end::SendingEndOutputs;
 use crate::service::virtual_channel_access_service::virtual_channel_access_request::VirtualChannelAccessRequest;
@@ -74,106 +79,65 @@ where
 
     /// CCSDS 232.0-B-4 - 3.3.3.2.4 Effect On Receipt
     pub async fn multiplexer_access_point_packet_request<PacketBuffer: AsRef<[u8]>>(&mut self, multiplexer_access_point_packet_request: &MultiplexerAccessPointPacketRequest<PacketBuffer, Parameters>) -> Result<(), WrapperError<Security, Lower, User>> {
-        match self.sending_end.multiplexer_access_point_packet_request(multiplexer_access_point_packet_request) {
-            Ok(sending_end_outputs) => Self::deliver(sending_end_outputs, &mut self.lower, &mut self.user).await,
-            Err(sending_end_error) => Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
-        }
+        Self::deliver_result(self.sending_end.multiplexer_access_point_packet_request(multiplexer_access_point_packet_request), &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 3.4.3.2.4 Effect On Receipt
     pub async fn virtual_channel_packet_request<PacketBuffer: AsRef<[u8]>>(&mut self, virtual_channel_packet_request: &VirtualChannelPacketRequest<PacketBuffer, Parameters>) -> Result<(), WrapperError<Security, Lower, User>> {
-        match self.sending_end.virtual_channel_packet_request(virtual_channel_packet_request) {
-            Ok(sending_end_outputs) => Self::deliver(sending_end_outputs, &mut self.lower, &mut self.user).await,
-            Err(sending_end_error) => Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
-        }
+        Self::deliver_result(self.sending_end.virtual_channel_packet_request(virtual_channel_packet_request), &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 3.5.3.2.4 Effect On Receipt
     pub async fn multiplexer_access_point_access_request<MultiplexerAccessPointServiceDataUnitBuffer: AsRef<[u8]>>(&mut self, multiplexer_access_point_access_request: &MultiplexerAccessPointAccessRequest<MultiplexerAccessPointServiceDataUnitBuffer, Parameters>) -> Result<(), WrapperError<Security, Lower, User>> {
-        match self.sending_end.multiplexer_access_point_access_request(multiplexer_access_point_access_request) {
-            Ok(sending_end_outputs) => Self::deliver(sending_end_outputs, &mut self.lower, &mut self.user).await,
-            Err(sending_end_error) => Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
-        }
+        Self::deliver_result(self.sending_end.multiplexer_access_point_access_request(multiplexer_access_point_access_request), &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 3.6.3.2.4 Effect On Receipt
     pub async fn virtual_channel_access_request<VirtualChannelAccessServiceDataUnitBuffer: AsRef<[u8]>>(&mut self, virtual_channel_access_request: &VirtualChannelAccessRequest<VirtualChannelAccessServiceDataUnitBuffer, Parameters>) -> Result<(), WrapperError<Security, Lower, User>> {
-        match self.sending_end.virtual_channel_access_request(virtual_channel_access_request) {
-            Ok(sending_end_outputs) => Self::deliver(sending_end_outputs, &mut self.lower, &mut self.user).await,
-            Err(sending_end_error) => Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
-        }
+        Self::deliver_result(self.sending_end.virtual_channel_access_request(virtual_channel_access_request), &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 3.7.3.2.4 Effect On Receipt
     pub async fn virtual_channel_frame_request<TcTransferFrameBuffer: AsRef<[u8]>>(&mut self, virtual_channel_frame_request: &VirtualChannelFrameRequest<TcTransferFrameBuffer>, transfer_frame_buffer: &mut [u8]) -> Result<(), WrapperError<Security, Lower, User>> {
-        let channel_coding_request = match self.sending_end.virtual_channel_frame_request(virtual_channel_frame_request, transfer_frame_buffer) {
-            Ok(channel_coding_request) => channel_coding_request,
-            Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
-        };
-
-        match self.lower.deliver(&channel_coding_request).await {
-            Ok(()) => Ok(()),
-            Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
-        }
+        Self::deliver_channel_coding_request(self.sending_end.virtual_channel_frame_request(virtual_channel_frame_request, transfer_frame_buffer), &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 3.8.3.2.4 Effect On Receipt
     pub async fn master_channel_frame_request<TcTransferFrameBuffer: AsRef<[u8]>>(&mut self, master_channel_frame_request: &MasterChannelFrameRequest<TcTransferFrameBuffer>, transfer_frame_buffer: &mut [u8]) -> Result<(), WrapperError<Security, Lower, User>> {
-        let channel_coding_request = match self.sending_end.master_channel_frame_request(master_channel_frame_request, transfer_frame_buffer) {
-            Ok(channel_coding_request) => channel_coding_request,
-            Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
-        };
-
-        match self.lower.deliver(&channel_coding_request).await {
-            Ok(()) => Ok(()),
-            Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
-        }
+        Self::deliver_channel_coding_request(self.sending_end.master_channel_frame_request(master_channel_frame_request, transfer_frame_buffer), &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 3.9.3.2.4 Effect On Receipt
     pub async fn directive_request(&mut self, directive_request: DirectiveRequest<Parameters>) -> Result<(), WrapperError<Security, Lower, User>> {
-        match self.sending_end.directive_request(directive_request) {
-            Ok(sending_end_outputs) => Self::deliver(sending_end_outputs, &mut self.lower, &mut self.user).await,
-            Err(sending_end_error) => Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
-        }
+        Self::deliver_result(self.sending_end.directive_request(directive_request), &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 4.3.5.3 FOP-1 Procedure
     pub async fn communications_link_control_word_arrived(&mut self, master_channel_identifier: MasterChannelIdentifier, communications_link_control_word: &[u8]) -> Result<(), WrapperError<Security, Lower, User>> {
         let sending_end_outputs = self.sending_end.communications_link_control_word_arrived(master_channel_identifier, communications_link_control_word);
 
-        Self::deliver(sending_end_outputs, &mut self.lower, &mut self.user).await
+        Self::deliver(sending_end_outputs, &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 4.3.5.3 FOP-1 Procedure
     pub async fn timer_expired(&mut self, global_virtual_channel_identifier: &GlobalVirtualChannelIdentifier) -> Result<(), WrapperError<Security, Lower, User>> {
-        match self.sending_end.timer_expired(global_virtual_channel_identifier) {
-            Ok(sending_end_outputs) => Self::deliver(sending_end_outputs, &mut self.lower, &mut self.user).await,
-            Err(sending_end_error) => Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
-        }
+        Self::deliver_result(self.sending_end.timer_expired(global_virtual_channel_identifier), &mut self.lower, &mut self.user, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 4.3 Protocol Procedures at the Sending End
     pub async fn input<Buffer: AsRef<[u8]>>(&mut self, sending_end_input: SendingEndInput<'_, Buffer, Parameters>, transfer_frame_buffer: &mut [u8]) -> Result<(), WrapperError<Security, Lower, User>> {
-        match sending_end_input {
-            SendingEndInput::MultiplexerAccessPointPacketRequest(multiplexer_access_point_packet_request) => self.multiplexer_access_point_packet_request(&multiplexer_access_point_packet_request).await,
-            SendingEndInput::VirtualChannelPacketRequest(virtual_channel_packet_request) => self.virtual_channel_packet_request(&virtual_channel_packet_request).await,
-            SendingEndInput::MultiplexerAccessPointAccessRequest(multiplexer_access_point_access_request) => self.multiplexer_access_point_access_request(&multiplexer_access_point_access_request).await,
-            SendingEndInput::VirtualChannelAccessRequest(virtual_channel_access_request) => self.virtual_channel_access_request(&virtual_channel_access_request).await,
-            SendingEndInput::VirtualChannelFrameRequest(virtual_channel_frame_request) => self.virtual_channel_frame_request(&virtual_channel_frame_request, transfer_frame_buffer).await,
-            SendingEndInput::MasterChannelFrameRequest(master_channel_frame_request) => self.master_channel_frame_request(&master_channel_frame_request, transfer_frame_buffer).await,
-            SendingEndInput::DirectiveRequest(directive_request) => self.directive_request(directive_request).await,
-            SendingEndInput::CommunicationsLinkControlWordArrived { master_channel_identifier, communications_link_control_word } => self.communications_link_control_word_arrived(master_channel_identifier, communications_link_control_word).await,
-            SendingEndInput::TimerExpired(global_virtual_channel_identifier) => self.timer_expired(&global_virtual_channel_identifier).await,
-        }
+        self.apply(sending_end_input, transfer_frame_buffer, &mut ReturnProviderErrors).await
     }
 
     /// CCSDS 232.0-B-4 - 4.3 Protocol Procedures at the Sending End
     pub async fn run<Inputs>(&mut self, inputs: &mut Inputs, input_buffer: &mut [u8], transfer_frame_buffer: &mut [u8]) -> WrapperError<Security, Lower, User, Inputs::Error>
     where
         Inputs: for<'i> Receive<Item<'i> = SendingEndInput<'i, &'i [u8], Parameters>>,
+        User: Deliver<SendingEndError<Security::Error>>,
     {
         loop {
+            let mut deliver_provider_errors = DeliverProviderErrors::new();
+
             let sending_end_input = {
                 match inputs.receive(&mut *input_buffer).await {
                     Ok(sending_end_input) => sending_end_input,
@@ -181,7 +145,7 @@ where
                 }
             };
 
-            if let Err(async_sending_end_error) = self.input(sending_end_input, &mut *transfer_frame_buffer).await {
+            if let Err(async_sending_end_error) = self.apply(sending_end_input, &mut *transfer_frame_buffer, &mut deliver_provider_errors).await {
                 return match async_sending_end_error {
                     AsyncSendingEndError::SendingEndError(sending_end_error) => AsyncSendingEndError::SendingEndError(sending_end_error),
                     AsyncSendingEndError::LowerError(lower_error) => AsyncSendingEndError::LowerError(lower_error),
@@ -191,8 +155,52 @@ where
         }
     }
 
+    /// CCSDS 232.0-B-4 - 4.3 Protocol Procedures at the Sending End
+    async fn apply<Buffer: AsRef<[u8]>, Handler: HandleProviderError<SendingEndError<Security::Error>, User>>(&mut self, sending_end_input: SendingEndInput<'_, Buffer, Parameters>, transfer_frame_buffer: &mut [u8], provider_error_handler: &mut Handler) -> Result<(), WrapperError<Security, Lower, User>> {
+        match sending_end_input {
+            SendingEndInput::MultiplexerAccessPointPacketRequest(multiplexer_access_point_packet_request) => Self::deliver_result(self.sending_end.multiplexer_access_point_packet_request(&multiplexer_access_point_packet_request), &mut self.lower, &mut self.user, provider_error_handler).await,
+            SendingEndInput::VirtualChannelPacketRequest(virtual_channel_packet_request) => Self::deliver_result(self.sending_end.virtual_channel_packet_request(&virtual_channel_packet_request), &mut self.lower, &mut self.user, provider_error_handler).await,
+            SendingEndInput::MultiplexerAccessPointAccessRequest(multiplexer_access_point_access_request) => Self::deliver_result(self.sending_end.multiplexer_access_point_access_request(&multiplexer_access_point_access_request), &mut self.lower, &mut self.user, provider_error_handler).await,
+            SendingEndInput::VirtualChannelAccessRequest(virtual_channel_access_request) => Self::deliver_result(self.sending_end.virtual_channel_access_request(&virtual_channel_access_request), &mut self.lower, &mut self.user, provider_error_handler).await,
+            SendingEndInput::VirtualChannelFrameRequest(virtual_channel_frame_request) => Self::deliver_channel_coding_request(self.sending_end.virtual_channel_frame_request(&virtual_channel_frame_request, transfer_frame_buffer), &mut self.lower, &mut self.user, provider_error_handler).await,
+            SendingEndInput::MasterChannelFrameRequest(master_channel_frame_request) => Self::deliver_channel_coding_request(self.sending_end.master_channel_frame_request(&master_channel_frame_request, transfer_frame_buffer), &mut self.lower, &mut self.user, provider_error_handler).await,
+            SendingEndInput::DirectiveRequest(directive_request) => Self::deliver_result(self.sending_end.directive_request(directive_request), &mut self.lower, &mut self.user, provider_error_handler).await,
+            SendingEndInput::CommunicationsLinkControlWordArrived { master_channel_identifier, communications_link_control_word } => Self::deliver(self.sending_end.communications_link_control_word_arrived(master_channel_identifier, communications_link_control_word), &mut self.lower, &mut self.user, provider_error_handler).await,
+            SendingEndInput::TimerExpired(global_virtual_channel_identifier) => Self::deliver_result(self.sending_end.timer_expired(&global_virtual_channel_identifier), &mut self.lower, &mut self.user, provider_error_handler).await,
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.3 Protocol Procedures at the Sending End
+    async fn deliver_result<Handler: HandleProviderError<SendingEndError<Security::Error>, User>>(result: Result<SendingEndOutputs<'_, '_, 'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security>, SendingEndError<Security::Error>>, lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), WrapperError<Security, Lower, User>> {
+        match result {
+            Ok(sending_end_outputs) => Self::deliver(sending_end_outputs, lower, user, provider_error_handler).await,
+            Err(sending_end_error) => Self::reject(sending_end_error, user, provider_error_handler).await,
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.3 Protocol Procedures at the Sending End
+    async fn deliver_channel_coding_request<Handler: HandleProviderError<SendingEndError<Security::Error>, User>>(result: Result<ChannelCodingRequest<'_>, SendingEndError<Security::Error>>, lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), WrapperError<Security, Lower, User>> {
+        let channel_coding_request = match result {
+            Ok(channel_coding_request) => channel_coding_request,
+            Err(sending_end_error) => return Self::reject(sending_end_error, user, provider_error_handler).await,
+        };
+
+        match lower.deliver(&channel_coding_request).await {
+            Ok(()) => Ok(()),
+            Err(lower_error) => Err(AsyncSendingEndError::LowerError(lower_error)),
+        }
+    }
+
+    /// CCSDS 232.0-B-4 - 4.3 Protocol Procedures at the Sending End
+    async fn reject<Handler: HandleProviderError<SendingEndError<Security::Error>, User>>(sending_end_error: SendingEndError<Security::Error>, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), WrapperError<Security, Lower, User>> {
+        match provider_error_handler.handle(sending_end_error, user).await {
+            Ok(_) => Ok(()),
+            Err(unhandled_error) => Err(AsyncSendingEndError::from(unhandled_error)),
+        }
+    }
+
     /// CCSDS 232.1-B-2 - 3.2.3 FOP-1 Interface to Lower Procedures
-    async fn deliver(mut sending_end_outputs: SendingEndOutputs<'_, '_, 'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security>, lower: &mut Lower, user: &mut User) -> Result<(), WrapperError<Security, Lower, User>> {
+    async fn deliver<Handler: HandleProviderError<SendingEndError<Security::Error>, User>>(mut sending_end_outputs: SendingEndOutputs<'_, '_, 'p, 'c, 'b, 'q, 's, Parameters, TimerImplementation, Security>, lower: &mut Lower, user: &mut User, provider_error_handler: &mut Handler) -> Result<(), WrapperError<Security, Lower, User>> {
         loop {
             let accepted = match sending_end_outputs.poll() {
                 Ok(Some(SendingEndOutput::ChannelCodingRequest(channel_coding_request))) => lower.deliver(&channel_coding_request).await.is_ok(),
@@ -204,11 +212,19 @@ where
                     continue;
                 },
                 Ok(None) => return Ok(()),
-                Err(sending_end_error) => return Err(AsyncSendingEndError::SendingEndError(sending_end_error)),
+                Err(sending_end_error) => match provider_error_handler.handle(sending_end_error, user).await {
+                    Ok(Polling::Continue) => continue,
+                    Ok(Polling::Stop) => return Ok(()),
+                    Err(unhandled_error) => return Err(AsyncSendingEndError::from(unhandled_error)),
+                },
             };
 
             if let Err(sending_end_error) = sending_end_outputs.response(accepted) {
-                return Err(AsyncSendingEndError::SendingEndError(sending_end_error));
+                match provider_error_handler.handle(sending_end_error, user).await {
+                    Ok(Polling::Continue) => {},
+                    Ok(Polling::Stop) => return Ok(()),
+                    Err(unhandled_error) => return Err(AsyncSendingEndError::from(unhandled_error)),
+                }
             }
         }
     }
@@ -449,7 +465,23 @@ mod test {
     }
 
     #[test]
-    fn run_returns_the_sending_end_error() {
+    fn run_delivers_the_sending_end_error_and_continues() {
+        let master_channel_frame_service_access_points = [];
+
+        fixture!(sending_end, _receiving_end, &master_channel_frame_service_access_points);
+
+        let mut async_sending_end = AsyncSendingEnd::new(sending_end, TestChannelCoding::new(), TestNotifications::new());
+        let mut inputs = TestInputs::new([Some(SendingEndInput::TimerExpired(global_virtual_channel_identifier(SPACECRAFT_IDENTIFIER, 5))), Some(SendingEndInput::VirtualChannelAccessRequest(virtual_channel_access_request(4, &[1, 2], ServiceType::SequenceControlled))), None, None], false);
+        let mut input_buffer = [0u8; 64];
+        let mut transfer_frame_buffer = [0u8; 1024];
+
+        assert_eq!(block_on(async_sending_end.run(&mut inputs, &mut input_buffer, &mut transfer_frame_buffer)), AsyncSendingEndError::InputError(TestIoError::Exhausted));
+        assert_eq!(async_sending_end.user().provider_errors, 1);
+        assert_eq!(async_sending_end.lower().sent.count, 1);
+    }
+
+    #[test]
+    fn run_returns_the_user_error_when_the_sending_end_error_is_rejected() {
         let master_channel_frame_service_access_points = [];
 
         fixture!(sending_end, _receiving_end, &master_channel_frame_service_access_points);
@@ -459,7 +491,9 @@ mod test {
         let mut input_buffer = [0u8; 64];
         let mut transfer_frame_buffer = [0u8; 1024];
 
-        assert_eq!(block_on(async_sending_end.run(&mut inputs, &mut input_buffer, &mut transfer_frame_buffer)), AsyncSendingEndError::SendingEndError(SendingEndError::UnmanagedServiceAccessPoint));
+        async_sending_end.user_mut().failing = true;
+
+        assert_eq!(block_on(async_sending_end.run(&mut inputs, &mut input_buffer, &mut transfer_frame_buffer)), AsyncSendingEndError::UserError(TestIoError::Rejected));
     }
 
     #[test]

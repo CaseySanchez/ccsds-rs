@@ -1,0 +1,22 @@
+[package]
+name = "ccsds-cfdp-rs"
+version = "0.1.0"
+edition.workspace = true
+
+[features]
+async = ["dep:ccsds-io-rs"]
+
+[dependencies]
+ccsds-io-rs = { path = "../ccsds-io-rs", optional = true }
+ccsds-tc-rs = { path = "../ccsds-tc-rs" }
+
+[dev-dependencies]
+ccsds-io-rs = { path = "../ccsds-io-rs", features = ["test-support", "tokio-udp"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+
+[[example]]
+name = "file_udp_tokio"
+required-features = ["async"]
+
+[lints]
+workspace = true

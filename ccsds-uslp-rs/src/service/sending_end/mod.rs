@@ -5,6 +5,9 @@ pub mod async_sending_end;
 
 use core::convert::Infallible;
 
+#[cfg(feature = "async")]
+use ccsds_io_rs::provider_error::UnhandledError;
+
 use crate::function::ChannelCodingRequest;
 use crate::function::TransferFrameDataFieldConstructionError;
 use crate::function::all_frames_generation_function::AllFramesGenerationFunctionError;
@@ -72,6 +75,16 @@ pub enum AsyncSendingEndError<ApplySecurityError = Infallible, LowerError = Infa
     LowerError(LowerError),
     UserError(UserError),
     InputError(InputError),
+}
+
+#[cfg(feature = "async")]
+impl<ApplySecurityError, LowerError, UserError, InputError> From<UnhandledError<SendingEndError<ApplySecurityError>, UserError>> for AsyncSendingEndError<ApplySecurityError, LowerError, UserError, InputError> {
+    fn from(unhandled_error: UnhandledError<SendingEndError<ApplySecurityError>, UserError>) -> Self {
+        match unhandled_error {
+            UnhandledError::ProviderError(sending_end_error) => AsyncSendingEndError::SendingEndError(sending_end_error),
+            UnhandledError::UserError(user_error) => AsyncSendingEndError::UserError(user_error),
+        }
+    }
 }
 
 /// CCSDS 732.1-B-3 - 4.2 Protocol Procedures at the Sending End

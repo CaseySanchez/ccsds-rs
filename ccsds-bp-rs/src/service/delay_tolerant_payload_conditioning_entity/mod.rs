@@ -1,6 +1,9 @@
 #[cfg(feature = "async")]
 use core::convert::Infallible;
 
+#[cfg(feature = "async")]
+use ccsds_io_rs::provider_error::UnhandledError;
+
 use crate::service::bundle_protocol_service::BundleProtocolServiceError;
 use crate::service::bundle_protocol_service::ClassOfService;
 use crate::service::bundle_protocol_service::send_request::SendRequest;
@@ -45,6 +48,16 @@ pub enum AsyncDelayTolerantPayloadConditioningEntityError<LowerError = Infallibl
     LowerError(LowerError),
     UserError(UserError),
     InputError(InputError),
+}
+
+#[cfg(feature = "async")]
+impl<LowerError, UserError, InputError> From<UnhandledError<DelayTolerantPayloadConditioningEntityError, UserError>> for AsyncDelayTolerantPayloadConditioningEntityError<LowerError, UserError, InputError> {
+    fn from(unhandled_error: UnhandledError<DelayTolerantPayloadConditioningEntityError, UserError>) -> Self {
+        match unhandled_error {
+            UnhandledError::ProviderError(delay_tolerant_payload_conditioning_entity_error) => AsyncDelayTolerantPayloadConditioningEntityError::DelayTolerantPayloadConditioningEntityError(delay_tolerant_payload_conditioning_entity_error),
+            UnhandledError::UserError(user_error) => AsyncDelayTolerantPayloadConditioningEntityError::UserError(user_error),
+        }
+    }
 }
 
 /// CCSDS 734.2-B-1 - E1.3.1 DTPC Endpoint

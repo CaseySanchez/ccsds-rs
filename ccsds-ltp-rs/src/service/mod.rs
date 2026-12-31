@@ -86,6 +86,8 @@ pub(crate) mod test {
         pub(crate) indications: [Option<TestIndication>; SEGMENT_CAPACITY],
         pub(crate) count: usize,
         pub(crate) block: [u8; 64],
+        #[cfg(feature = "async")]
+        pub(crate) provider_errors: usize,
     }
 
     impl Recorder {
@@ -94,6 +96,8 @@ pub(crate) mod test {
                 indications: [None; SEGMENT_CAPACITY],
                 count: 0,
                 block: [0; 64],
+                #[cfg(feature = "async")]
+                provider_errors: 0,
             }
         }
 

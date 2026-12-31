@@ -5,6 +5,9 @@ pub mod async_remote_ams_gateway;
 #[cfg(feature = "async")]
 use core::convert::Infallible;
 
+#[cfg(feature = "async")]
+use ccsds_io_rs::provider_error::UnhandledError;
+
 use crate::function::RemoteAmsProcedureError;
 #[cfg(feature = "async")]
 use crate::function::remote_ams_gateway_state::KnownNeighbor;
@@ -39,6 +42,16 @@ pub enum AsyncRemoteAmsGatewayError<ManagementInformationBaseError, LowerError =
     LowerError(LowerError),
     ModuleError(ModuleError),
     InputError(InputError),
+}
+
+#[cfg(feature = "async")]
+impl<ManagementInformationBaseError, LowerError, ModuleError, InputError> From<UnhandledError<RemoteAmsGatewayError<ManagementInformationBaseError>, ModuleError>> for AsyncRemoteAmsGatewayError<ManagementInformationBaseError, LowerError, ModuleError, InputError> {
+    fn from(unhandled_error: UnhandledError<RemoteAmsGatewayError<ManagementInformationBaseError>, ModuleError>) -> Self {
+        match unhandled_error {
+            UnhandledError::ProviderError(remote_ams_gateway_error) => AsyncRemoteAmsGatewayError::RemoteAmsGatewayError(remote_ams_gateway_error),
+            UnhandledError::UserError(module_error) => AsyncRemoteAmsGatewayError::ModuleError(module_error),
+        }
+    }
 }
 
 /// CCSDS 735.1-B-1 - 4.4 Remote AMS Gateway Procedures

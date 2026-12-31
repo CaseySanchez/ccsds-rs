@@ -21,6 +21,7 @@ None without features. This crate has no source document. The runtime features d
 | [alarm](./src/alarm.rs) | Defines `Alarm`, which waits until an instant of the clock it is implemented for. |
 | [framing](./src/framing.rs) | Defines `Framing`, which determines where each data unit in an octet stream ends, and `FixedLengthFraming` for data units of one length. |
 | [select](./src/select.rs) | Defines `select2`, `select3`, and `select4` and their futures, which complete with the output of the first of two, three, or four futures to complete. |
+| [provider_error](./src/provider_error.rs) | Defines `HandleProviderError`, which decides whether a wrapper returns an error of its provider or delivers it to the user and continues, and `FailedExpiration`, which keeps a wrapper from repeating a failed expiration without end. |
 | [embassy](./src/embassy/) | Implements `Deliver` and `Receive` over embassy channels and UDP sockets (`embassy-channel` and `embassy-udp` features). |
 | [stream](./src/stream/) | Implements `Deliver` and `Receive` over `embedded-io-async` streams (`stream` feature). |
 | [tokio](./src/tokio/) | Implements `Deliver` and `Receive` over tokio channels and UDP sockets (`tokio-channel` and `tokio-udp` features). |

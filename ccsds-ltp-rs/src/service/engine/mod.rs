@@ -1,6 +1,9 @@
 use core::convert::Infallible;
 use core::time::Duration;
 
+#[cfg(feature = "async")]
+use ccsds_io_rs::provider_error::UnhandledError;
+
 use crate::function::ProcedureError;
 use crate::function::licklider_transmission_protocol_authentication::LickliderTransmissionProtocolAuthenticationError;
 use crate::function::service_data_aggregation::ServiceDataAggregationError;
@@ -48,6 +51,16 @@ pub enum AsyncEngineError<CryptographyError = Infallible, LowerError = Infallibl
     LowerError(LowerError),
     UserError(UserError),
     InputError(InputError),
+}
+
+#[cfg(feature = "async")]
+impl<CryptographyError, LowerError, UserError, InputError> From<UnhandledError<EngineError<CryptographyError>, UserError>> for AsyncEngineError<CryptographyError, LowerError, UserError, InputError> {
+    fn from(unhandled_error: UnhandledError<EngineError<CryptographyError>, UserError>) -> Self {
+        match unhandled_error {
+            UnhandledError::ProviderError(engine_error) => AsyncEngineError::EngineError(engine_error),
+            UnhandledError::UserError(user_error) => AsyncEngineError::UserError(user_error),
+        }
+    }
 }
 
 /// RFC 5326 - 6 Internal Procedures
